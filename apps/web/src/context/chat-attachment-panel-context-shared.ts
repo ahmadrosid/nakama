@@ -87,6 +87,12 @@ export interface ChatAttachmentPanelContextValue {
  */
 export const CodePanelTabsContext = createContext<ReactNode>(null);
 
+/**
+ * The Side panel button of a Code page. The open panel shows it at the right
+ * of its header, so it stays at the window edge.
+ */
+export const SidePanelToggleContext = createContext<ReactNode>(null);
+
 /** Which Code chat panels have a tab: the ones opened and not closed since. */
 export const CodeOpenTabsContext = createContext<{
   /** Closes the open panel as its own close button does. Its tab stays. */

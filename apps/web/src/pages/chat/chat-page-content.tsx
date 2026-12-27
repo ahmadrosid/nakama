@@ -26,9 +26,9 @@ import {
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
 import {
   CodeChangesCard,
-  CodeChangesControl,
   CodeChangesTab,
   useCodeChanges,
+  useCodeChangesShortcut,
   useShowChangesPanel,
 } from "@/components/CodeModeChanges";
 import {
@@ -40,13 +40,14 @@ import {
 } from "@/components/CodeModePlan";
 import { CodeRunProvider } from "@/components/CodeModeRunBlock";
 import {
-  CodeTerminalButton,
   CodeTerminalTab,
+  useCodeTerminalShortcut,
   useShowTerminalPanel,
 } from "@/components/CodeModeTerminal";
 import { AgentTodoPanel } from "@/components/chat/AgentTodoPanel";
 import { ArtifactStreamingPanelBridge } from "@/components/chat/artifact-streaming-panel-bridge";
 import {
+  ClosedPanelOnly,
   CodePanelRows,
   SidePanelToggle,
 } from "@/components/chat/attachment-detail-panel";
@@ -59,7 +60,7 @@ import { ChatCognitoControl } from "@/components/chat/chat-cognito-control";
 import { ChatComposer } from "@/components/chat/chat-composer";
 import { ChatMessageList } from "@/components/chat/chat-message-list";
 import {
-  CodeSimulatorButton,
+  useOpenSimulatorForAgent,
   useShowSimulatorPanel,
 } from "@/components/chat/code-simulator-panel";
 import { PermissionRequestCard } from "@/components/chat/permission-request-card";
@@ -208,6 +209,7 @@ export function ChatPageContent({
   const plan = useCodePlanProps(state);
 
   const codePanelTabs = renderCodePanelTabs(state, plan);
+  const sidePanelToggle = renderSidePanelToggle(state);
 
   const { visible: showUsage } = useChatUsageVisible();
   const sessionUsage = useMemo(() => sumChatUsage(messages), [messages]);
@@ -303,6 +305,7 @@ export function ChatPageContent({
       below={below}
       codePanelTabs={codePanelTabs}
       key={session?.id ?? "new"}
+      sidePanelToggle={sidePanelToggle}
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <NewChatTopBar
@@ -340,6 +343,7 @@ export function ChatPageContent({
       plan={plan}
       showSessionBar={!cognitoLocked}
       showUsage={showUsage}
+      sidePanelToggle={sidePanelToggle}
       state={state}
     />
   );
@@ -381,7 +385,11 @@ function EmptyChatActions({
   return (
     <div className="flex items-center gap-1">
       {cognitoToggle}
-      {sessionId ? <CodeSidePanelButton sessionId={sessionId} /> : null}
+      {sessionId ? (
+        <ClosedPanelOnly>
+          <CodeSidePanelButton sessionId={sessionId} />
+        </ClosedPanelOnly>
+      ) : null}
     </div>
   );
 }
@@ -455,6 +463,7 @@ function ChatConversation({
   plan,
   showSessionBar,
   showUsage,
+  sidePanelToggle,
   state,
 }: {
   below?: ReactNode;
@@ -466,6 +475,7 @@ function ChatConversation({
   plan: CodePlanProps;
   showSessionBar: boolean;
   showUsage: boolean;
+  sidePanelToggle: ReactNode;
   state: ChatPageState;
 }) {
   const {
@@ -555,6 +565,7 @@ function ChatConversation({
         codePanelTabs={codePanelTabs}
         key={conversationKey}
         rememberId={rememberId}
+        sidePanelToggle={sidePanelToggle}
       >
         <ArtifactStreamingPanelBridge
           messages={messages}
@@ -759,6 +770,13 @@ function renderCodePanelTabs(
   ) : undefined;
 }
 
+/** Undefined outside Code: a panel then shows its own close button. */
+function renderSidePanelToggle({ session, sessionChannel }: ChatPageState) {
+  return session && hasCodePanels(sessionChannel) ? (
+    <CodeSidePanelButton sessionId={session.id} />
+  ) : undefined;
+}
+
 /** Opens the list of the panels a Code chat can show. */
 function useShowCodePanels(sessionId: string) {
   const { show } = useChatAttachmentPanel();
@@ -869,15 +887,15 @@ function ChatSessionActions({
 }) {
   const { busy, messages, profileId, sessionChannel } = state;
 
+  // These panels have no button here: the Side panel button lists them.
+  useCodeChangesShortcut({ busy, channel: sessionChannel, sessionId });
+  useCodeTerminalShortcut({ channel: sessionChannel, sessionId });
+  useOpenSimulatorForAgent({ channel: sessionChannel, sessionId });
+
   return (
     <>
       {cognitoToggle}
       {sessionChannel === "code" ? <CodePlanControl {...plan} /> : null}
-      <CodeChangesControl
-        busy={busy}
-        channel={sessionChannel}
-        sessionId={sessionId}
-      />
       <SubAgentsButton
         channel={sessionChannel}
         messages={messages}
@@ -885,11 +903,11 @@ function ChatSessionActions({
         profileId={profileId}
       />
       <BackgroundJobsButton channel={sessionChannel} sessionId={sessionId} />
-      <CodeTerminalButton channel={sessionChannel} sessionId={sessionId} />
-      <CodeSimulatorButton channel={sessionChannel} sessionId={sessionId} />
       <ChatStatusButton />
       {sessionChannel === "code" ? (
-        <CodeSidePanelButton sessionId={sessionId} />
+        <ClosedPanelOnly>
+          <CodeSidePanelButton sessionId={sessionId} />
+        </ClosedPanelOnly>
       ) : null}
     </>
   );

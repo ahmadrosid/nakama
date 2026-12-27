@@ -17,7 +17,11 @@ import {
   useRef,
 } from "react";
 import { clampAttachmentPanelWidth } from "@/components/chat/attachment-panel-width";
-import { CodeOpenTabsContext } from "@/context/chat-attachment-panel-context-shared";
+import {
+  CodeOpenTabsContext,
+  SidePanelToggleContext,
+} from "@/context/chat-attachment-panel-context-shared";
+import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { isMacPlatform } from "@/lib/code-mode";
 
 interface AttachmentDetailPanelProps {
@@ -223,10 +227,14 @@ function PanelTitle({
  */
 export function PanelTabRow({ children }: { children: ReactNode }) {
   const { closePanel } = useContext(CodeOpenTabsContext);
+  const sidePanelToggle = useContext(SidePanelToggleContext);
 
   return (
-    <div className="flex h-12 shrink-0 items-center gap-1 border-border/50 border-b px-3">
+    <div className="flex h-12 shrink-0 items-center gap-1 border-border/50 border-b pr-4 pl-3">
       {children}
+      {sidePanelToggle ? (
+        <div className="ml-auto shrink-0 max-md:hidden">{sidePanelToggle}</div>
+      ) : null}
       <Button
         aria-label="Close panel"
         className="ml-auto shrink-0 text-muted-foreground md:hidden"
@@ -238,6 +246,11 @@ export function PanelTabRow({ children }: { children: ReactNode }) {
       </Button>
     </div>
   );
+}
+
+/** The page header's place for the Side panel button: an open panel has it. */
+export function ClosedPanelOnly({ children }: { children: ReactNode }) {
+  return useChatAttachmentPanel().isOpen ? null : children;
 }
 
 /** The button at the right of a Code mode header that opens the side panel. */
@@ -406,6 +419,8 @@ function PanelHeader({
   | "title"
   | "typeLabel"
 >) {
+  const sidePanelToggle = useContext(SidePanelToggleContext);
+
   return (
     <div
       className={cn(
@@ -429,15 +444,19 @@ function PanelHeader({
       {leading}
       <div className="flex shrink-0 items-center justify-end gap-1">
         {headerActions}
-        <Button
-          aria-label="Close attachment panel"
-          onClick={onClose}
-          size="icon-sm"
-          type="button"
-          variant="ghost"
-        >
-          <Cancel01Icon className="size-4" />
-        </Button>
+        {/* The Side panel button closes these panels, so it takes the place
+            of the close button. */}
+        {sidePanelToggle ?? (
+          <Button
+            aria-label="Close attachment panel"
+            onClick={onClose}
+            size="icon-sm"
+            type="button"
+            variant="ghost"
+          >
+            <Cancel01Icon className="size-4" />
+          </Button>
+        )}
       </div>
     </div>
   );

@@ -8,11 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
 import { cn } from "@nakama/ui/utils";
-import {
-  ArrowDown01Icon,
-  MoreHorizontalIcon,
-  SmartPhone01Icon,
-} from "hugeicons-react";
+import { ArrowDown01Icon, MoreHorizontalIcon } from "hugeicons-react";
 import {
   type RefObject,
   useEffect,
@@ -126,7 +122,8 @@ export function useShowSimulatorPanel(sessionId: string) {
     });
 }
 
-export function CodeSimulatorButton({
+/** Opens the Simulator panel when the agent launches an app in this chat. */
+export function useOpenSimulatorForAgent({
   channel,
   sessionId,
 }: {
@@ -145,13 +142,11 @@ export function CodeSimulatorButton({
     }
   }, [open, panel, supported]);
 
-  function showPanel() {
+  const showForAgent = useEffectEvent(() => {
     if (show && !open) {
       show();
     }
-  }
-
-  const showForAgent = useEffectEvent(showPanel);
+  });
 
   // The agent's launch opens the panel, also when this chat opens during it.
   useEffect(() => {
@@ -178,33 +173,6 @@ export function CodeSimulatorButton({
       stop?.();
     };
   }, [command, sessionId, supported]);
-
-  if (!(command && supported)) {
-    return null;
-  }
-
-  return (
-    <Button
-      aria-label="Simulator"
-      aria-pressed={open}
-      className={cn(
-        "text-muted-foreground",
-        open && "bg-accent text-foreground"
-      )}
-      onClick={() => {
-        if (open) {
-          panel.hide(PANEL_ID);
-        } else {
-          showPanel();
-        }
-      }}
-      size="icon-sm"
-      title="Simulator"
-      variant="ghost"
-    >
-      <SmartPhone01Icon aria-hidden className="size-4" />
-    </Button>
-  );
 }
 
 /** Plays the connected iPhone's video on the canvas. */

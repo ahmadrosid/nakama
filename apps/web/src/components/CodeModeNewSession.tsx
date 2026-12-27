@@ -18,6 +18,7 @@ import {
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { TaskBox } from "@/components/CodeModeTaskBox";
 import {
+  ClosedPanelOnly,
   CodePanelRows,
   SidePanelToggle,
 } from "@/components/chat/attachment-detail-panel";
@@ -211,14 +212,20 @@ export function CodeModeNewSession() {
   const MessageList = useMessageList();
 
   return (
-    <ChatAttachmentPanelProvider>
+    <ChatAttachmentPanelProvider
+      sidePanelToggle={
+        isCodeModeAvailable() ? <NewSessionPanelButton /> : undefined
+      }
+    >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="app-shell-header hidden gap-2 px-4 sm:flex">
           <h1 className="min-w-0 truncate px-1 font-semibold text-[15px] text-foreground tracking-tight">
             New session
           </h1>
           <div className="ml-auto flex shrink-0 items-center">
-            <NewSessionPanelButton />
+            <ClosedPanelOnly>
+              <NewSessionPanelButton />
+            </ClosedPanelOnly>
           </div>
         </header>
         {/* After a success the chat page is about to take over. */}
