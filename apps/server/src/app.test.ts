@@ -62,8 +62,10 @@ async function createMockAppWithWorkerManager(
 ) {
   const { app, databaseAdapter } = createMinimalHonoApp({
     agent: {
-      getProfile: async () => ({ profile: { id: "default" } }),
-      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+      profiles: {
+        getProfile: async () => ({ profile: { id: "default" } }),
+        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+      },
     },
     workerManager,
   });

@@ -74,6 +74,20 @@ const createCodeTerminalSchema = z.object({
   rows: z.number().int().optional(),
 });
 
+async function requireCodeProject(path = "") {
+  if (!isDesktopCodeMode()) {
+    throw new NakamaApiError("Not found", 404);
+  }
+
+  const project = await findSavedCodeProject(path);
+
+  if (!project) {
+    throw new NakamaApiError("Add this folder to Code mode first.", 400);
+  }
+
+  return project;
+}
+
 export function registerCodeSessionRoutes(
   app: HonoApp,
   options: ServerOptions
@@ -250,17 +264,7 @@ export function registerCodeSessionRoutes(
     const auth = requireOrgMemberFromContext(c);
     const orgId = requireActiveOrgIdFromContext(c);
 
-    if (!isDesktopCodeMode()) {
-      throw new NakamaApiError("Not found", 404);
-    }
-
-    const project = await findSavedCodeProject(
-      c.req.query("projectPath") ?? ""
-    );
-
-    if (!project) {
-      return errorResponse("Add this folder to Code mode first.", 400);
-    }
+    const project = await requireCodeProject(c.req.query("projectPath"));
 
     const query = c.req.query("q")?.trim() || undefined;
 
@@ -290,17 +294,7 @@ export function registerCodeSessionRoutes(
     const auth = requireOrgMemberFromContext(c);
     const orgId = requireActiveOrgIdFromContext(c);
 
-    if (!isDesktopCodeMode()) {
-      throw new NakamaApiError("Not found", 404);
-    }
-
-    const project = await findSavedCodeProject(
-      c.req.query("projectPath") ?? ""
-    );
-
-    if (!project) {
-      return errorResponse("Add this folder to Code mode first.", 400);
-    }
+    const project = await requireCodeProject(c.req.query("projectPath"));
 
     const { sessions } = await agent.listSessions(
       orgId,

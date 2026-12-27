@@ -436,7 +436,7 @@
       "count": 1
     },
     "guardrails/no-raw-error-response": {
-      "count": 5
+      "count": 2
     },
     "guardrails/no-silent-catch": {
       "count": 2
@@ -765,10 +765,10 @@
       "count": 2
     },
     "guardrails/no-silent-catch": {
-      "count": 12
+      "count": 10
     },
     "guardrails/required-org-id": {
-      "count": 6
+      "count": 1
     }
   },
   "apps/server/src/services/automation-service.ts": {

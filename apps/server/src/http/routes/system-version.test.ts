@@ -26,7 +26,9 @@ describe("GET /v1/system/version", () => {
 
   test("compares the running version with the newest release, platform admins only", async () => {
     const { app, authService, databaseAdapter } = createMinimalHonoApp({
-      agent: { listProfiles: async () => ({ profiles: [] }) },
+      agent: {
+        profiles: { listProfiles: async () => ({ profiles: [] }) },
+      },
       databaseAdapter: createInMemoryDatabaseAdapter(),
     });
 
@@ -76,7 +78,9 @@ describe("GET /v1/system/version", () => {
     process.env.NAKAMA_DISABLE_UPDATE_CHECK = "true";
 
     const { app, databaseAdapter } = createMinimalHonoApp({
-      agent: { listProfiles: async () => ({ profiles: [] }) },
+      agent: {
+        profiles: { listProfiles: async () => ({ profiles: [] }) },
+      },
       databaseAdapter: createInMemoryDatabaseAdapter(),
     });
 
@@ -171,7 +175,9 @@ describe("GET /v1/system/version", () => {
 
   test("the Update button hands a newer version to a running updater, platform admins only, not org admins or members", async () => {
     const { app, authService, databaseAdapter } = createMinimalHonoApp({
-      agent: { listProfiles: async () => ({ profiles: [] }) },
+      agent: {
+        profiles: { listProfiles: async () => ({ profiles: [] }) },
+      },
       databaseAdapter: createInMemoryDatabaseAdapter(),
     });
 
@@ -299,7 +305,9 @@ describe("GET /v1/system/version", () => {
 
   test("previous versions list the newest archive first, also past a version with more digits", async () => {
     const { app, databaseAdapter } = createMinimalHonoApp({
-      agent: { listProfiles: async () => ({ profiles: [] }) },
+      agent: {
+        profiles: { listProfiles: async () => ({ profiles: [] }) },
+      },
       databaseAdapter: createInMemoryDatabaseAdapter(),
     });
 

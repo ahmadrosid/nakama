@@ -11,7 +11,7 @@ import { createHonoApp } from "./app";
 import type { ServerOptions } from "./context";
 
 const defaultAgent = {
-  listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+  profiles: { listProfiles: async () => ({ profiles: [{ id: "default" }] }) },
 };
 
 const defaultSystemStatus = {
@@ -119,7 +119,10 @@ export function createServerOptions() {
     agent: {
       assertSessionProfileAccess: async () => {},
       createSession: async () => "session_1",
-      getProfile: async () => ({ profile: { id: "default" } }),
+      profiles: {
+        getProfile: async () => ({ profile: { id: "default" } }),
+        listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+      },
       getSessionMessages: async () => ({
         channel: "web",
         contextUsage: null,
@@ -132,8 +135,6 @@ export function createServerOptions() {
       getSessionPlan: async () => null,
       getSessionQuestionnaire: async () => null,
       getSessionTodos: async () => [],
-      getWhatsAppSettings: async () => ({ enabled: false }),
-      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
       listSessions: async (
         _orgId: string,
         profileId: string,
@@ -141,7 +142,7 @@ export function createServerOptions() {
       ) => ({
         sessions: [{ id: `${profileId}-${channel}` }],
       }),
-      listSkills: async () => ({ skills: [] }),
+      skills: { listSkills: async () => ({ skills: [] }) },
       providerConfigured: true,
       turns: {
         start: async (

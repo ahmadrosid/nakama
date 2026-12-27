@@ -6,6 +6,7 @@ import {
   getProfileSoulDir,
   NakamaApiError,
 } from "@nakama/core";
+import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { AgentService } from "../../services/agent-service";
 import { claimLegacyCustomTools } from "../../services/custom-tool-handlers";
 import {
@@ -28,32 +29,40 @@ import {
 
 setupTestConfigDir("nakama-tools-route-test-");
 
-function createApp(agentOverrides: Partial<AgentService> = {}) {
+function createApp(
+  agentOverrides: Omit<Partial<AgentService>, "profiles"> & {
+    profiles?: Partial<AgentService["profiles"]>;
+  } = {},
+  databaseAdapter = createInMemoryDatabaseAdapter()
+) {
   const result = createMinimalHonoApp({
     agent: {
-      getTool: async (toolId: string) => ({
-        tool: {
-          createdAt: new Date().toISOString(),
-          description: "Echo tool",
-          handlerConfig: { modulePath: "echo.js" },
-          handlerType: "javascript",
-          id: toolId,
-          name: "echo",
-          updatedAt: new Date().toISOString(),
-        },
-      }),
-      getToolSource: async () => ({
-        content: "export async function run() {}",
-        language: "javascript" as const,
-        path: "echo.js",
-      }),
-      listTools: async () => ({ tools: [] }),
+      profiles: {
+        getTool: async (toolId: string) => ({
+          tool: {
+            createdAt: new Date().toISOString(),
+            description: "Echo tool",
+            handlerConfig: { modulePath: "echo.js" },
+            handlerType: "javascript",
+            id: toolId,
+            name: "echo",
+            updatedAt: new Date().toISOString(),
+          },
+        }),
+        getToolSource: async () => ({
+          content: "export async function run() {}",
+          language: "javascript" as const,
+          path: "echo.js",
+        }),
+        listTools: async () => ({ tools: [] }),
+      },
       runToolPlayground: async () => ({ ok: true, result: { echo: "hello" } }),
       suggestToolPlaygroundParams: async () => ({
         parameters: { query: "hello" },
       }),
       ...agentOverrides,
     },
+    databaseAdapter,
   });
 
   setToolSecrets(
@@ -70,31 +79,19 @@ describe("tool playground routes", () => {
   test.each(["javascript", "python"])(
     "published parent tool playground and credentials use the active team for %s",
     async (handlerType) => {
-      let service: ProfileService;
-      let executor: AgentService;
+      const db = createInMemoryDatabaseAdapter();
+      const service = new ProfileService(db);
+      const executor = new AgentService(null, null, db);
 
-      const {
-        app,
-        authService,
-        databaseAdapter: db,
-      } = createApp({
-        listTools: (orgId) => service.listTools(orgId),
-        getTool: (toolId, orgId) => service.getTool(toolId, orgId),
-        getToolSource: (toolId, orgId) => service.getToolSource(toolId, orgId),
-        runToolPlayground: (toolId, parameters, context) =>
-          executor.runToolPlayground(toolId, parameters, context),
-        suggestToolPlaygroundParams: (toolId, prompt, orgId) =>
-          executor.suggestToolPlaygroundParams(toolId, prompt, orgId),
-        assignTool: (orgId, profileId, request, meta) =>
-          service.assignTool(orgId, profileId, request, meta),
-        listProfileTools: (orgId, profileId) =>
-          service.listProfileTools(orgId, profileId),
-        unassignTool: (orgId, profileId, toolId, meta) =>
-          service.unassignTool(orgId, profileId, toolId, meta),
-      });
-
-      service = new ProfileService(db);
-      executor = new AgentService(null, null, db);
+      const { app, authService } = createApp(
+        {
+          profiles: service,
+          runToolPlayground: executor.runToolPlayground.bind(executor),
+          suggestToolPlaygroundParams:
+            executor.suggestToolPlaygroundParams.bind(executor),
+        },
+        db
+      );
 
       const { orgId: parentOrgId, adminSession } = await createOrgAdminSession(
         app,
@@ -383,29 +380,31 @@ describe("tool playground routes", () => {
     let visibleOrg = "";
 
     const { app, authService, databaseAdapter } = createApp({
-      getProfile: async (orgId: string, profileId: string) => {
-        if (orgId !== visibleOrg || profileId !== "target") {
-          throw new NakamaApiError("Profile not found.", 404);
-        }
+      profiles: {
+        getProfile: async (orgId: string, profileId: string) => {
+          if (orgId !== visibleOrg || profileId !== "target") {
+            throw new NakamaApiError("Profile not found.", 404);
+          }
 
-        return {
-          profile: {
-            createdAt: "2026-10-11T00:00:00.000Z",
-            hasAvatar: false,
-            id: profileId,
-            isSuper: false,
-            mcpServerCount: 0,
-            mcpServers: [],
-            model: null,
-            name: "Target",
-            skills: [],
-            soulActive: false,
-            systemPrompt: "",
-            toolCount: 0,
-            tools: [],
-            updatedAt: "2026-10-11T00:00:00.000Z",
-          },
-        };
+          return {
+            profile: {
+              createdAt: "2026-10-11T00:00:00.000Z",
+              hasAvatar: false,
+              id: profileId,
+              isSuper: false,
+              mcpServerCount: 0,
+              mcpServers: [],
+              model: null,
+              name: "Target",
+              skills: [],
+              soulActive: false,
+              systemPrompt: "",
+              toolCount: 0,
+              tools: [],
+              updatedAt: "2026-10-11T00:00:00.000Z",
+            },
+          };
+        },
       },
     });
 
@@ -508,45 +507,47 @@ describe("tool playground routes", () => {
     let visibleOrg = "";
 
     const { app, authService, databaseAdapter } = createApp({
-      listTools: async (orgId: string) => ({
-        tools:
-          orgId === visibleOrg
-            ? [
-                {
-                  createdAt: "2026-10-11T00:00:00.000Z",
-                  description: "Key tool",
-                  handlerConfig: {},
-                  handlerType: "javascript",
-                  id: "tool_key",
-                  name: "key_tool",
-                  updatedAt: "2026-10-11T00:00:00.000Z",
-                },
-                {
-                  createdAt: "2026-10-11T00:00:00.000Z",
-                  description: "Environment tool",
-                  handlerConfig: {
-                    env: [
-                      { name: "SERVICE_URL" },
-                      { name: "SERVICE_KEY", secret: true },
-                    ],
+      profiles: {
+        listTools: async (orgId: string) => ({
+          tools:
+            orgId === visibleOrg
+              ? [
+                  {
+                    createdAt: "2026-10-11T00:00:00.000Z",
+                    description: "Key tool",
+                    handlerConfig: {},
+                    handlerType: "javascript",
+                    id: "tool_key",
+                    name: "key_tool",
+                    updatedAt: "2026-10-11T00:00:00.000Z",
                   },
-                  handlerType: "python",
-                  id: "tool_env",
-                  name: "env_tool",
-                  updatedAt: "2026-10-11T00:00:00.000Z",
-                },
-                {
-                  createdAt: "2026-10-11T00:00:00.000Z",
-                  description: "Built-in tool",
-                  handlerConfig: {},
-                  handlerType: "builtin",
-                  id: "tool_builtin",
-                  name: "builtin_tool",
-                  updatedAt: "2026-10-11T00:00:00.000Z",
-                },
-              ]
-            : [],
-      }),
+                  {
+                    createdAt: "2026-10-11T00:00:00.000Z",
+                    description: "Environment tool",
+                    handlerConfig: {
+                      env: [
+                        { name: "SERVICE_URL" },
+                        { name: "SERVICE_KEY", secret: true },
+                      ],
+                    },
+                    handlerType: "python",
+                    id: "tool_env",
+                    name: "env_tool",
+                    updatedAt: "2026-10-11T00:00:00.000Z",
+                  },
+                  {
+                    createdAt: "2026-10-11T00:00:00.000Z",
+                    description: "Built-in tool",
+                    handlerConfig: {},
+                    handlerType: "builtin",
+                    id: "tool_builtin",
+                    name: "builtin_tool",
+                    updatedAt: "2026-10-11T00:00:00.000Z",
+                  },
+                ]
+              : [],
+        }),
+      },
     });
 
     const { orgId, adminSession } = await createOrgAdminSession(
@@ -671,24 +672,26 @@ describe("tool playground routes", () => {
   });
   test("GET source is allowed for plugin-owned tools", async () => {
     const { app, authService, databaseAdapter } = createApp({
-      getTool: async (toolId: string) => ({
-        tool: {
-          createdAt: new Date().toISOString(),
-          description: "Plugin write",
-          handlerConfig: { actionKey: "write" },
-          handlerType: "plugin",
-          id: toolId,
-          name: "notes_write",
-          pluginId: "notes",
-          pluginKey: "write",
-          updatedAt: new Date().toISOString(),
-        },
-      }),
-      getToolSource: async () => ({
-        content: "",
-        language: "javascript" as const,
-        path: "plugins/notes/write",
-      }),
+      profiles: {
+        getTool: async (toolId: string) => ({
+          tool: {
+            createdAt: new Date().toISOString(),
+            description: "Plugin write",
+            handlerConfig: { actionKey: "write" },
+            handlerType: "plugin",
+            id: toolId,
+            name: "notes_write",
+            pluginId: "notes",
+            pluginKey: "write",
+            updatedAt: new Date().toISOString(),
+          },
+        }),
+        getToolSource: async () => ({
+          content: "",
+          language: "javascript" as const,
+          path: "plugins/notes/write",
+        }),
+      },
     });
 
     const { orgId, adminSession } = await createOrgAdminSession(

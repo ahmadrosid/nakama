@@ -106,7 +106,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
 
     // Validate the target within this organization before saving any credential.
     if (body.data.profileId) {
-      await agent.getProfile(orgId, body.data.profileId);
+      await agent.profiles.getProfile(orgId, body.data.profileId);
     }
 
     return json(
@@ -398,7 +398,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
     const orgId = requireActiveOrgIdFromContext(c);
 
     return json<ListToolsResponse>(
-      await omitUnavailableToolDetails(await agent.listTools(orgId))
+      await omitUnavailableToolDetails(await agent.profiles.listTools(orgId))
     );
   });
 
@@ -486,7 +486,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
   }
 
   async function requireCredentialTool(orgId: string, toolId: string) {
-    const { tools } = await agent.listTools(orgId);
+    const { tools } = await agent.profiles.listTools(orgId);
     const tool = tools.find((entry) => entry.id === toolId);
 
     if (!tool) {
@@ -576,7 +576,10 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
     const toolId = decodeURIComponent(c.req.param("toolId"));
 
     return json<ToolSourceResponse>(
-      await agent.getToolSource(toolId, requireActiveOrgIdFromContext(c))
+      await agent.profiles.getToolSource(
+        toolId,
+        requireActiveOrgIdFromContext(c)
+      )
     );
   });
 
@@ -584,7 +587,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
     requireOrgAdminOrPlatformAdminFromContext(c);
 
     return json<ToolResponse>(
-      await agent.getTool(
+      await agent.profiles.getTool(
         decodeURIComponent(c.req.param("toolId")),
         requireActiveOrgIdFromContext(c)
       )
@@ -594,7 +597,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
   app.delete("/v1/tools/:toolId", async (c) => {
     requirePlatformAdminFromContext(c);
     const toolId = decodeURIComponent(c.req.param("toolId"));
-    const existing = await agent.getTool(toolId);
+    const existing = await agent.profiles.getTool(toolId);
 
     if (existing.tool.pluginId) {
       throw new NakamaApiError("Plugin-owned tools cannot be deleted.", 409);
@@ -651,7 +654,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
     const orgId = requireActiveOrgIdFromContext(c);
 
     return json<ListToolsResponse>(
-      await agent.listProfileTools(
+      await agent.profiles.listProfileTools(
         orgId,
         decodeURIComponent(c.req.param("profileId"))
       )
@@ -678,7 +681,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
     return json<ProfileResponse>(
       profileResponseFor(
         c,
-        await agent.assignTool(
+        await agent.profiles.assignTool(
           orgId,
           decodeURIComponent(c.req.param("profileId")),
           body,
@@ -698,7 +701,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
     return json<ProfileResponse>(
       profileResponseFor(
         c,
-        await agent.unassignTool(
+        await agent.profiles.unassignTool(
           orgId,
           decodeURIComponent(c.req.param("profileId")),
           decodeURIComponent(c.req.param("toolId")),

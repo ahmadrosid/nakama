@@ -1856,7 +1856,7 @@ export class ProfileService {
     return profile;
   }
 
-  private async requireProfile(
+  async requireProfile(
     orgId: string,
     profileId: string
   ): Promise<StoredProfileRecord> {
