@@ -369,8 +369,10 @@ test("the sheet layout saves typed and pasted cells and marks a failed save", as
     ["", ""],
   ]);
 
+  // The first cell below the names is selected, so typing renames nothing.
+  expect(selected()).toBe("A2");
+
   // Tab goes right, then on to the next line.
-  await press(grid, "ArrowDown");
   await press(grid, "Tab");
   await type("1200");
   await press(editor(), "Tab");

@@ -92,12 +92,12 @@ Which one: `Table` when people compare fields across records, `List` when each r
 
 Boards: the columns are `STATUSES` in `src/<record>-dialog.jsx`; keep the enum in the manifest and the default in the save action and the migration the same. A card shows the title and at most three short facts, such as assignee and due date, each a `<span>` in `plugin-board-meta` with no separator. Do not repeat the column name on the card.
 
-Sheets work as scaffolded. Change only the plugin description and the first columns in the migration (any unique `id`, such as `d` for a fourth one). The page needs no header button, filter, or dialog, and the table rules below do not apply. What the user gets:
+Sheets work as scaffolded. Change only three things: the plugin description, the first columns in the migration (any unique `id`, such as `d` for a fourth one), and the start of the `read_sheet` and `save_cells` descriptions, which must say what the sheet holds, such as "Office expenses." Agents in chat see only those descriptions. The page needs no header button, filter, or dialog, and the table rules below do not apply. What the user gets:
 
 - Column letters, row numbers, and a formula bar. Row 1 holds the column names and stays in view.
 - Select a cell and type; Enter or a double click edits its text. Arrows, Tab, and Enter move; Escape cancels; Delete clears. A block copied from a spreadsheet can be pasted.
 - A value in an empty row adds the row. "Add column" adds a column, an edit in row 1 renames one, and the "…" menu deletes the selected row or column.
-- Agents read the sheet, set cells, and add rows (`read_sheet`, `save_cells`). They cannot delete or change columns.
+- Agents read the sheet, set cells, and add rows (`read_sheet`, `save_cells`). They cannot delete rows, or add, rename, or delete columns.
 - Cells are text of one line, without formulas. The sheet holds 500 rows and 20 columns.
 
 For fixed columns with a type, use `--data` instead.

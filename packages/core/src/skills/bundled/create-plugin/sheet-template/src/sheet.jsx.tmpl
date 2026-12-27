@@ -56,7 +56,7 @@ export function createSheet(ctx, { Icon, Loaded, useAction }) {
 
   function Grid({ data }) {
     const [sheet, setSheet] = useState(data);
-    const [selected, setSelected] = useState({ column: 0, row: 0 });
+    const [selected, setSelected] = useState({ column: 0, row: 1 });
     // The first text of the open cell editor, or null.
     const [editing, setEditing] = useState(null);
     // Keys of the cells whose last save failed. They keep the typed text.
