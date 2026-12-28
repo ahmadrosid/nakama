@@ -2,6 +2,7 @@ import * as readline from "node:readline/promises";
 import type { ImageAttachment } from "@nakama/core";
 import { serializeStyledLine, styledLine } from "./styled-text";
 import { consumeTerminalInput } from "./terminal-input";
+import { stripAnsi } from "./text-measure";
 
 export class PromptCancelledError extends Error {
   constructor() {
@@ -38,6 +39,48 @@ export async function promptLine(
   } finally {
     rl.close();
   }
+}
+
+/**
+ * Reads the lines of a chat without the sticky composer. Piped input can hold
+ * many lines in one chunk and end while a reply prints, so one reader keeps the
+ * lines that wait. At the end `next` rejects with PromptCancelledError.
+ */
+export function createLineReader(
+  input: NodeJS.ReadableStream & { isTTY?: boolean } = process.stdin,
+  output: NodeJS.WritableStream & { isTTY?: boolean } = process.stdout
+) {
+  // Keys typed on a terminal during a reply belong to the Esc listener.
+  if (input.isTTY) {
+    return {
+      close: () => {},
+      next: (prefix: string) => promptLine(prefix, input, output),
+    };
+  }
+
+  const rl = readline.createInterface({ input });
+  const lines = rl[Symbol.asyncIterator]();
+
+  return {
+    close: () => rl.close(),
+    async next(prefix: string): Promise<PromptLineResult> {
+      output.write(prefix);
+      const line = await lines.next();
+
+      if (line.done) {
+        throw new PromptCancelledError();
+      }
+
+      const text = line.value.trimEnd();
+
+      // The terminal does not echo piped input, so show which line gets the reply.
+      if (output.isTTY) {
+        output.write(`${stripAnsi(text)}\n`);
+      }
+
+      return { text };
+    },
+  };
 }
 
 const KEY_UP = new Set(["\x1b[A", "\x1bOA", "k"]);
