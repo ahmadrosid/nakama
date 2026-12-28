@@ -103,9 +103,13 @@ test("a public sheet is saved once and read from the copy", async () => {
   });
 
   csv = null;
-  expect(await invoke("add_sheet", { url: SHEET })).toMatchObject({
-    id: added.id,
-  });
+
+  for (const url of [
+    SHEET,
+    "https://docs.google.com/spreadsheets/u/0/d/abc123/edit?gid=42",
+  ]) {
+    expect(await invoke("add_sheet", { url })).toMatchObject({ id: added.id });
+  }
 
   const read = await invoke("read_sheet", {
     query: "grace",
@@ -158,14 +162,20 @@ test("edits stay local until sync writes only the changed cells", async () => {
   ]);
 });
 
-test("a private sheet reads once through the connected account", async () => {
-  csv = null;
-  const added = await invoke("add_sheet", { url: SHEET });
+test.each([
+  SHEET,
+  "https://docs.google.com/spreadsheets/u/2/d/abc123/edit#gid=42",
+])(
+  "a private sheet reads the requested tab through the connected account for %s",
+  async (url) => {
+    csv = null;
+    const added = await invoke("add_sheet", { url });
 
-  expect(added).toMatchObject({ rows: 1, title: "Private scores" });
-  expect(hostCalls.map((call) => call.action)).toEqual(["info", "read"]);
-  expect(hostCalls[1]).toMatchObject({ range: "'Q1 ''final'''" });
-});
+    expect(added).toMatchObject({ rows: 1, title: "Private scores" });
+    expect(hostCalls.map((call) => call.action)).toEqual(["info", "read"]);
+    expect(hostCalls[1]).toMatchObject({ range: "'Q1 ''final'''" });
+  }
+);
 
 test("rows past the end and unknown columns are refused", async () => {
   const { id } = await invoke("add_sheet", { url: SHEET });

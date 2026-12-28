@@ -2,7 +2,7 @@
 // src/actions.ts
 import { Database } from "bun:sqlite";
 import { randomUUID } from "crypto";
-var SHEET_URL = /\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/;
+var SHEET_URL = /\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/;
 var GID = /[#&?]gid=(\d+)/;
 var COLUMN_LETTERS = /^[A-Z]{1,3}$/;
 var PAGE_TITLE = /<meta property="og:title" content="([^"]*)"/;
