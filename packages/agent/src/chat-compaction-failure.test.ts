@@ -140,6 +140,114 @@ describe("chat compaction failure", () => {
     });
   }
 
+  for (const { compactAtPercent, summaries } of [
+    { compactAtPercent: undefined, summaries: 0 },
+    { compactAtPercent: 100, summaries: 0 },
+    { compactAtPercent: 50, summaries: 1 },
+  ]) {
+    test(`a chat at 60% of the window with the limit at ${compactAtPercent ?? "default"}`, async () => {
+      const { getSummaryCalls, provider } = createProvider(() =>
+        reply("summary")
+      );
+
+      const session = createAgentChatSession(
+        { provider },
+        {
+          compaction: { ...compaction, compactAtPercent },
+          enableToolLoop: false,
+          initialHistory: historyOf(3),
+        }
+      );
+
+      await session.sendStream("next", { onChunk: () => undefined });
+      expect(getSummaryCalls()).toBe(summaries);
+    });
+  }
+
+  test("a limit of 100% still leaves room for the reply", async () => {
+    const { getSummaryCalls, provider } = createProvider(() =>
+      reply("summary")
+    );
+
+    const session = createAgentChatSession(
+      { provider },
+      {
+        compaction: { ...compaction, compactAtPercent: 100 },
+        enableToolLoop: false,
+        initialHistory: historyOf(4),
+      }
+    );
+
+    await session.sendStream("next", { onChunk: () => undefined });
+    expect(getSummaryCalls()).toBe(1);
+  });
+
+  test("a system prompt over an early limit does not cause a summary on each message", async () => {
+    const { getSummaryCalls, provider } = createProvider(() =>
+      reply("summary")
+    );
+
+    const session = createAgentChatSession(
+      { provider },
+      {
+        compaction: { ...compaction, compactAtPercent: 50 },
+        enableToolLoop: false,
+        systemPrompt: "x".repeat(21_000 * 4),
+      }
+    );
+
+    for (const message of ["one", "two", "three", "four"]) {
+      await session.sendStream(message, { onChunk: () => undefined });
+    }
+
+    expect(getSummaryCalls()).toBe(0);
+  });
+
+  test("an early limit does not remove tool outputs before the chat reaches it", async () => {
+    const { provider, turnInputs } = createProvider(() => reply("summary"));
+
+    // 13 outputs of 5,000 tokens: 65,000 of the 100,000 token limit.
+    const initialHistory: ChatMessage[] = [
+      { content: "read the files", role: "user" },
+      ...Array.from({ length: 13 }, (_, index): ChatMessage[] => [
+        {
+          content: "",
+          role: "assistant",
+          toolCalls: [{ arguments: {}, id: `call-${index}`, name: "read" }],
+        },
+        {
+          content: "x".repeat(5000 * 4),
+          name: "read",
+          role: "tool",
+          toolCallId: `call-${index}`,
+        },
+      ]).flat(),
+      { content: "done", role: "assistant" },
+      { content: "thanks", role: "user" },
+      { content: "welcome", role: "assistant" },
+    ];
+
+    const session = createAgentChatSession(
+      { provider },
+      {
+        compaction: {
+          compactAtPercent: 50,
+          contextWindow: 200_000,
+          maxOutputTokens: 20_000,
+        },
+        enableToolLoop: false,
+        initialHistory,
+      }
+    );
+
+    await session.sendStream("next", { onChunk: () => undefined });
+
+    expect(turnInputs[0]?.messages).toEqual([
+      ...initialHistory,
+      { content: "next", role: "user" },
+    ]);
+  });
+
   test("a failed archive keeps the history and the turn continues", async () => {
     const { provider, turnInputs } = createProvider(() => reply("summary"));
     const initialHistory = historyOf(4);

@@ -1,4 +1,4 @@
-import type { StreamEvent } from "@nakama/core";
+import type { SessionTurnFailure, StreamEvent } from "@nakama/core";
 
 const MAX_BUFFER_EVENTS = 10_000;
 
@@ -6,12 +6,15 @@ const MAX_BUFFER_BYTES = 4 * 1024 * 1024;
 
 const MAX_SUBSCRIBERS_PER_SESSION = 3;
 
+const MAX_FAILURES = 500;
+
 export interface BeginTurnResult {
   started: boolean;
 }
 
 export interface TurnStatus {
   active: boolean;
+  failure?: SessionTurnFailure;
   startedAt?: string;
 }
 
@@ -133,6 +136,8 @@ function trimBuffer(turn: ActiveTurn): void {
 
 export class SessionTurnRegistry {
   private readonly turns = new Map<string, ActiveTurn>();
+  /** How each session's last turn failed, oldest first. */
+  private readonly failures = new Map<string, SessionTurnFailure>();
 
   hasActiveTurns(): boolean {
     return this.turns.size > 0;
@@ -143,6 +148,7 @@ export class SessionTurnRegistry {
       return { started: false };
     }
 
+    this.failures.delete(sessionId);
     this.turns.set(sessionId, {
       bufferBytes: 0,
       events: [],
@@ -158,7 +164,9 @@ export class SessionTurnRegistry {
     const turn = this.turns.get(sessionId);
 
     if (!turn) {
-      return { active: false };
+      const failure = this.failures.get(sessionId);
+
+      return failure ? { active: false, failure } : { active: false };
     }
 
     return { active: true, startedAt: turn.startedAt };
@@ -260,11 +268,26 @@ export class SessionTurnRegistry {
     return { unsubscribe: subscriber.close };
   }
 
-  endTurn(sessionId: string, terminal: StreamEvent): void {
+  /** `failure` is kept for a client that had no stream when the turn ended. */
+  endTurn(
+    sessionId: string,
+    terminal: StreamEvent,
+    failure?: SessionTurnFailure
+  ): void {
     const turn = this.turns.get(sessionId);
 
     if (!turn) {
       return;
+    }
+
+    if (failure) {
+      this.failures.set(sessionId, failure);
+
+      const [oldest] = this.failures.keys();
+
+      if (oldest && this.failures.size > MAX_FAILURES) {
+        this.failures.delete(oldest);
+      }
     }
 
     if (!isTerminalEvent(terminal)) {

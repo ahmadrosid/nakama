@@ -1,5 +1,4 @@
 import { Button } from "@nakama/ui/button";
-import { Card } from "@nakama/ui/card";
 import { Input } from "@nakama/ui/input";
 import { useRef, useState } from "react";
 import type { SetupAccountDraft } from "@/components/setup-wizard/setup-wizard.shared";
@@ -86,64 +85,62 @@ export function SetupStepOrganization({
   };
 
   return (
-    <Card className="p-6">
-      <form className="space-y-4" onSubmit={handleSubmit}>
-        <div>
-          <label
-            className="mb-1 block font-medium text-sm"
-            htmlFor="setup-org-name"
-          >
-            Organization name
-          </label>
-          <Input
-            id="setup-org-name"
-            onChange={(event) => handleNameChange(event.target.value)}
-            placeholder="Acme Corp"
-            required
-            value={name}
-          />
+    <form className="space-y-5" onSubmit={handleSubmit}>
+      <div>
+        <label
+          className="mb-1.5 block font-medium text-sm"
+          htmlFor="setup-org-name"
+        >
+          Organization name
+        </label>
+        <Input
+          id="setup-org-name"
+          onChange={(event) => handleNameChange(event.target.value)}
+          placeholder="Acme Corp"
+          required
+          value={name}
+        />
+      </div>
+      <div>
+        <label
+          className="mb-1.5 block font-medium text-sm"
+          htmlFor="setup-org-slug"
+        >
+          Slug
+        </label>
+        <Input
+          id="setup-org-slug"
+          onChange={(event) => {
+            slugEditedRef.current = true;
+            setSlug(event.target.value);
+          }}
+          placeholder="acme-corp"
+          required
+          value={slug}
+        />
+        <p className="mt-1 text-muted-foreground text-xs">
+          Used in URLs and API context. Lowercase letters, numbers, and hyphens
+          only.
+        </p>
+      </div>
+      {error && (
+        <div className="rounded-md bg-red-50 px-3 py-2 text-red-800 text-sm dark:bg-red-950/30 dark:text-red-200">
+          {error}
         </div>
-        <div>
-          <label
-            className="mb-1 block font-medium text-sm"
-            htmlFor="setup-org-slug"
-          >
-            Slug
-          </label>
-          <Input
-            id="setup-org-slug"
-            onChange={(event) => {
-              slugEditedRef.current = true;
-              setSlug(event.target.value);
-            }}
-            placeholder="acme-corp"
-            required
-            value={slug}
-          />
-          <p className="mt-1 text-muted-foreground text-xs">
-            Used in URLs and API context. Lowercase letters, numbers, and
-            hyphens only.
-          </p>
-        </div>
-        {error && (
-          <div className="rounded-md bg-red-50 px-3 py-2 text-red-800 text-sm dark:bg-red-950/30 dark:text-red-200">
-            {error}
-          </div>
-        )}
-        <div className="flex gap-3">
-          <Button
-            className="flex-1"
-            onClick={onBack}
-            type="button"
-            variant="outline"
-          >
-            Back
-          </Button>
-          <Button className="flex-1" disabled={isSubmitting} type="submit">
-            {isSubmitting ? "Creating..." : "Create Organization"}
-          </Button>
-        </div>
-      </form>
-    </Card>
+      )}
+      <div className="flex gap-3">
+        <Button
+          className="h-12 flex-1 rounded-xl px-5 text-base"
+          onClick={onBack}
+          type="button"
+          variant="outline"
+        >
+          Back
+        </Button>
+        <Button className="flex-1" disabled={isSubmitting} type="submit">
+          {isSubmitting ? "Creating..." : "Create Organization"}
+        </Button>
+      </div>
+    </form>
   );
 }

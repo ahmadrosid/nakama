@@ -705,6 +705,49 @@ describe("session routes are scoped to the caller's active org", () => {
     expect((await read("missing/context-usage")).status).toBe(404);
   });
 
+  test("NAKAMA_COMPACT_AT_PERCENT sets when the server compacts a chat", async () => {
+    const readUsage = async () => {
+      const { app, victimSessionId } = await createScenario();
+
+      const victim = await loginUserSession(
+        app,
+        "victim@example.com",
+        PASSWORD,
+        VICTIM_ORG
+      );
+
+      const response = await app.fetch(
+        new Request(
+          `http://localhost:4310/v1/sessions/${victimSessionId}/context-usage`,
+          { headers: victim.headers() }
+        )
+      );
+
+      return (await response.json()).contextUsage;
+    };
+
+    const previous = process.env.NAKAMA_COMPACT_AT_PERCENT;
+
+    try {
+      delete process.env.NAKAMA_COMPACT_AT_PERCENT;
+      const usual = await readUsage();
+      expect(usual.usableContextTokens).toBeGreaterThan(
+        usual.contextWindow / 2
+      );
+
+      process.env.NAKAMA_COMPACT_AT_PERCENT = "50";
+      const early = await readUsage();
+      expect(early.contextWindow).toBe(usual.contextWindow);
+      expect(early.usableContextTokens).toBe(usual.contextWindow / 2);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.NAKAMA_COMPACT_AT_PERCENT;
+      } else {
+        process.env.NAKAMA_COMPACT_AT_PERCENT = previous;
+      }
+    }
+  });
+
   test("the owning org reads one session's summary", async () => {
     const { app, victimSessionId } = await createScenario();
 
