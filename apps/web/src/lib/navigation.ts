@@ -578,6 +578,22 @@ const PREFIX_PAGE_IDS: readonly [string, PageId][] = [
   [PAGE_PATHS.marketplace, "marketplace"],
 ];
 
+let stepGuard: ((step: number) => boolean) | null = null;
+
+export function guardHistorySteps(guard: (step: number) => boolean) {
+  stepGuard = guard;
+
+  return () => {
+    if (stepGuard === guard) {
+      stepGuard = null;
+    }
+  };
+}
+
+export function canStepHistory(step: number): boolean {
+  return stepGuard?.(step) ?? true;
+}
+
 export function pathForPage(pageId: PageId): string {
   return PAGE_PATHS[pageId];
 }

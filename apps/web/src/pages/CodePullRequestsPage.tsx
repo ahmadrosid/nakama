@@ -3,16 +3,18 @@ import type {
   CodePullRequestsResponse,
   ListCodePullRequestsParams,
 } from "@nakama/core/contract";
+import { buttonVariants } from "@nakama/ui/button-variants";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
 } from "@nakama/ui/input-group";
 import { toast } from "@nakama/ui/toast";
+import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
-import { Search01Icon } from "hugeicons-react";
+import { PlusSignIcon, Search01Icon } from "hugeicons-react";
 import { useEffect, useRef, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { client, formatError } from "@/lib/client";
 import { useCodeModePage } from "@/lib/code-mode";
@@ -379,13 +381,23 @@ function ProjectPullRequests({
       page="pull-requests"
       toolbar={
         <div className="flex min-w-0 items-center gap-2">
+          <Link
+            className={cn(buttonVariants({ variant: "outline" }))}
+            title="New pull request"
+            to={`${PAGE_PATHS["pull-requests"]}/new`}
+          >
+            <PlusSignIcon aria-hidden />
+            <span className="max-sm:sr-only lg:max-xl:sr-only">
+              New pull request
+            </span>
+          </Link>
           <PullRequestFilters
             active={activeFilters}
             filters={filters}
             onChange={changeFilter}
             onClear={() => changeFilter(DEFAULT_FILTERS)}
           />
-          <InputGroup className="sm:w-60">
+          <InputGroup className="min-w-0 sm:w-60 sm:shrink">
             <InputGroupInput
               aria-label="Search pull requests"
               maxLength={SEARCH_MAX_LENGTH}

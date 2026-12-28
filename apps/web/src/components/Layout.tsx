@@ -50,6 +50,7 @@ import {
   useSettingsShortcut,
 } from "@/lib/code-mode";
 import {
+  canStepHistory,
   enabledPluginNavEntries,
   findNavItem,
   groupRouteFromPath,
@@ -234,6 +235,12 @@ export function DesktopTitleBar({
 
   const onSidebar = placement === "sidebar";
 
+  function step(by: -1 | 1) {
+    if (canStepHistory(by)) {
+      void navigate(by);
+    }
+  }
+
   return (
     <div
       className="desktop-title-bar"
@@ -260,7 +267,7 @@ export function DesktopTitleBar({
       <Button
         aria-label="Back"
         className="text-muted-foreground hover:text-foreground"
-        onClick={() => navigate(-1)}
+        onClick={() => step(-1)}
         size="icon-sm"
         title="Back"
         variant="ghost"
@@ -270,7 +277,7 @@ export function DesktopTitleBar({
       <Button
         aria-label="Forward"
         className="text-muted-foreground hover:text-foreground"
-        onClick={() => navigate(1)}
+        onClick={() => step(1)}
         size="icon-sm"
         title="Forward"
         variant="ghost"

@@ -31,6 +31,10 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     ["code_issue.update", "code_issue", ":number"],
   ],
   [
+    "POST /v1/code/github/pull-requests",
+    ["code_pull_request.create", "code_pull_request"],
+  ],
+  [
     "POST /v1/code/github/pull-requests/:number/actions",
     ["code_pull_request.update", "code_pull_request", ":number"],
   ],

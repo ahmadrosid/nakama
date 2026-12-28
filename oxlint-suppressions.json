@@ -1411,11 +1411,6 @@
       "count": 2
     }
   },
-  "apps/web/src/components/SwipeNavigation.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "apps/web/src/components/TeamsSettingsCard.test.tsx": {
     "guardrails/no-fixed-sleep": {
       "count": 4

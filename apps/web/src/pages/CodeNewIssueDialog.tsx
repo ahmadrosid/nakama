@@ -26,14 +26,13 @@ import { queryKeys } from "@/lib/query-keys";
 import { Avatar, KeyTip } from "@/pages/CodeGithubParts";
 import { MarkdownEditor } from "@/pages/CodeMarkdownEditor";
 import {
+  BODY_MAX_LENGTH,
   onFormKeys,
+  preventTitleSubmit,
   sendKeys,
   sendShortcut,
+  TITLE_MAX_LENGTH,
 } from "@/pages/code-pull-request.shared";
-
-const TITLE_MAX_LENGTH = 256;
-
-const BODY_MAX_LENGTH = 65_536;
 
 export function NewIssueDialog({
   canTriage,
@@ -128,11 +127,7 @@ export function NewIssueDialog({
                 disabled={busy}
                 maxLength={TITLE_MAX_LENGTH}
                 onChange={(event) => setTitle(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                  }
-                }}
+                onKeyDown={preventTitleSubmit}
                 value={title}
               />
             </label>

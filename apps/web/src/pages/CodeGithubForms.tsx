@@ -7,14 +7,13 @@ import { formatError } from "@/lib/client";
 import { KeyTip } from "@/pages/CodeGithubParts";
 import { MarkdownEditor } from "@/pages/CodeMarkdownEditor";
 import {
+  BODY_MAX_LENGTH,
   onFormKeys,
+  preventTitleSubmit,
   sendKeys,
   sendShortcut,
+  TITLE_MAX_LENGTH,
 } from "@/pages/code-pull-request.shared";
-
-const TITLE_MAX_LENGTH = 256;
-
-const COMMENT_MAX_LENGTH = 65_536;
 
 export function Title({ children }: { children: string }) {
   return (
@@ -95,10 +94,7 @@ export function EditableTitle({
             );
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-            }
-
+            preventTitleSubmit(event);
             onFormKeys(save.isPending ? undefined : () => setDraft(null))(
               event
             );
@@ -168,7 +164,7 @@ export function CommentBox({
         className="min-h-24"
         disabled={send.isPending}
         label="Add a comment"
-        maxLength={COMMENT_MAX_LENGTH}
+        maxLength={BODY_MAX_LENGTH}
         onChange={onDraftChange}
         onKeyDown={onFormKeys()}
         placeholder="Add a comment"

@@ -447,6 +447,7 @@ export const filesSchema = z.array(
   z.object({
     additions: z.number(),
     deletions: z.number(),
+    empty: z.boolean().optional(),
     filename: z.string(),
     patch: z.string().nullable(),
     previous_filename: z.string().nullable(),

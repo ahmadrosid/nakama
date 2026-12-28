@@ -624,6 +624,7 @@ export interface CodePullRequestFile {
   additions: number;
   cut: boolean;
   deletions: number;
+  empty?: boolean;
   patch: string | null;
   path: string;
   previousPath: string | null;
@@ -633,6 +634,87 @@ export interface CodePullRequestFile {
 export interface CodePullRequestFilesResponse {
   files: CodePullRequestFile[];
   status: CodePullRequestStatus;
+}
+
+export interface CodeBranch {
+  name: string;
+  updatedAt: string;
+}
+
+export interface CodePullRequestBranchesResponse {
+  bases: CodeBranch[];
+  canCreate: boolean;
+  canTriage: boolean;
+  defaultBase: string | null;
+  ghPath?: string;
+  headRepository: string | null;
+  heads: CodeBranch[];
+  /** Branches that GitHub has but this reply leaves out. */
+  hiddenBases: number;
+  hiddenHeads: number;
+  repository: string | null;
+  status: CodePullRequestStatus;
+  template: string;
+  viewer: string | null;
+}
+
+export interface CodePullRequestConflictsResponse {
+  conflicts: boolean;
+}
+
+export interface CodePullRequestCompareResponse {
+  behindBy: number;
+  commitCount: number;
+  commits: {
+    author: string;
+    date: string;
+    login: string | null;
+    sha: string;
+    title: string;
+  }[];
+  existing: {
+    assignees: string[];
+    body: string | null;
+    labels: string[];
+    number: number;
+    reviewers: string[];
+    title: string;
+  } | null;
+  files: CodePullRequestFile[];
+  filesMissing: boolean;
+  ghPath?: string;
+  missingBranch?: "base" | "head";
+  status: CodePullRequestStatus | "no-common-history";
+  url: string | null;
+  version: string;
+}
+
+export const CODE_PULL_REQUEST_REPOSITORY_CHANGED =
+  "code_pull_request_repository_changed";
+
+export const CODE_PULL_REQUEST_ASSIGNEE_LIMIT = 10;
+
+export const CODE_PULL_REQUEST_LABEL_LIMIT = 20;
+
+export const CODE_PULL_REQUEST_REVIEWER_LIMIT = 20;
+
+export interface CreateCodePullRequestParams {
+  assignees: string[];
+  base: string;
+  body: string;
+  draft: boolean;
+  head: string;
+  headRepository: string;
+  labels: string[];
+  path: string;
+  repository: string;
+  reviewers: string[];
+  title: string;
+}
+
+export interface CreateCodePullRequestResponse {
+  failed: ("assignees" | "labels" | "reviewers")[];
+  number: number;
 }
 
 export interface CodePullRequestOptionsResponse {

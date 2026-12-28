@@ -81,6 +81,11 @@ const CodePullRequestsPage = lazyPage(
   "CodePullRequestsPage"
 );
 
+const CodeNewPullRequestPage = lazyPage(
+  () => import("@/pages/CodeNewPullRequestPage"),
+  "CodeNewPullRequestPage"
+);
+
 const CustomizePage = lazyPage(
   () => import("@/pages/CustomizePage"),
   "CustomizePage"
@@ -325,6 +330,10 @@ function AppShell() {
                   <Route
                     element={<CodePullRequestsPage />}
                     path={PAGE_PATHS["pull-requests"]}
+                  />
+                  <Route
+                    element={<CodeNewPullRequestPage />}
+                    path={`${PAGE_PATHS["pull-requests"]}/new`}
                   />
                   <Route
                     element={<CodePullRequestDetailPage />}
