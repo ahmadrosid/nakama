@@ -16,6 +16,8 @@ Do these steps in order. After the user answers the questions, do steps 2 to 5 i
    - **Page:** what it shows and which buttons it has, or no page.
    - **Outside services:** which API it calls. Plugins have no secret store, so a key needs an admin-only `save_settings` action with `exposeAsTool: false` that stores it under `dataDir`.
 
+   When the user gives a design (a picture, HTML, or a link), read `references/user-design.md` now: the page follows the design. Do not offer the Nakama style instead.
+
    If the request answers all of them, ask one question: show the plan (plugin ID, actions with access and effect, page, data) with the choices "Build it" and "Change something". Do not ask a second round. When an answer leaves a detail open, choose the simple option and say so in the final report. If `ask_user_question` is not available, ask in one plain message.
 2. **Scaffold.** Run from the profile workspace (bash cwd):
 
@@ -47,6 +49,8 @@ Do these steps in order. After the user answers the questions, do steps 2 to 5 i
    bun <skill directory>/scripts/build-plugin.mjs <plugin-id>
    ```
 
+   Add `--design` only when the page follows a design from the user; it skips the style checks.
+
    It checks the manifest with the host's rules, bundles every `src/<name>.js` to its manifest entry and `src/ui.jsx` to `ui/app.js`, and lints the page style. It lists every problem at once: fix all of them, then run it again.
 5. **Hand off.** When the build passes, call `submit_plugin_draft` with the draft ID. If it fails, fix the reported problem, build, and call it again. Then report in one or two lines: what the plugin does, that the draft is not installed, and any choice you made for the user. An admin reviews the files, installs, enables, and gives profiles access from the card. Installed plugins have full server and browser privileges.
 
@@ -56,7 +60,7 @@ To change an installed plugin, read `references/change-installed.md` first. For 
 
 - Write only under `plugin-drafts/<plugin-id>/`. Use a stable lowercase slug. Do not use an official plugin ID (workflows, supermemory, data-view, google-meet).
 - If `bun --version` fails, report it. Do not install dependencies or tools. `package.json` must have no `dependencies`, `optionalDependencies`, or `peerDependencies`; bundle libraries into the output.
-- Do not run package scripts, import actions, load the page, run workers or migrations, or call install APIs. A build proves only that the code compiles.
+- Do not run package scripts, import actions, load the page, run workers or migrations, or call install APIs. Do not write a test page or script, and do not open a browser: when the build passes, submit. A build proves only that the code compiles.
 - Do not read the skill's scripts or templates; their output says what to do.
 - If you delegate to a coding agent, ask for local-only drafting: no repository edits, push, PR, publish, or install.
 
@@ -73,6 +77,12 @@ Export `async function run(input, context)`. `context` has `orgId`, `pluginId`, 
 Host calls, one at a time: `await context.host({op:"profiles"})`, `{op:"tools",agentId}`, `{op:"execute_tool",agentId,name,input}`, `{op:"summarize",agentId,prompt,bag}`. The host checks profile access. An action can run another plugin's assigned tool, one level deep: an action started that way cannot run plugin tools or `sub_agent`, and gets the calling plugin's id in `context.callerPluginId`. Workflows tools are never available. Summaries have no tools.
 
 ## Page
+
+When the user gave a design, `references/user-design.md` wins over the page parts and the style rules below. To put its Google Fonts inside the plugin:
+
+```sh
+bun <skill directory>/scripts/add-fonts.mjs <plugin-id> "<fonts.googleapis.com link>"
+```
 
 Keep the template's structure: the JSX pragma lines, module-level `let React;`, `React = ctx.React;` in `apply`, `ctx.styles(css)`, one `ctx.slots.register("page", Page)`, and optional `tool:<actionKey>` renderers (they get `action`, `input`, `result`, `status`). Call actions with `await ctx.host.call(actionKey, input)`. Clean up effects.
 
@@ -122,4 +132,4 @@ Style rules (`build-plugin.mjs` checks most of them):
 - Table columns come from that decision, with the deciding field right after the name.
 - Records: the name cell is a `Button variant="link"` with `plugin-row-link` that opens one `Dialog` for create, edit, and delete. No button columns. Delete is a `destructive` button with `plugin-footer-start`, confirmed with `ConfirmDialog`. The create button (`New <thing>`) goes in the header. One filter in `plugin-toolbar`, no Search button. Every `DialogContent` gets `data-plugin-id={ctx.pluginId}`.
 - Tool renderers show a result as text, a short list, or a small table, not raw JSON.
-- If the user asks for a style that breaks these rules, follow the rules and say in one line what you did not apply. "Nicer" means these rules with more care, not more decoration.
+- Without a design from the user, these rules win: if a wish breaks them, follow the rules and say in one line what you did not apply. "Nicer" means these rules with more care, not more decoration.

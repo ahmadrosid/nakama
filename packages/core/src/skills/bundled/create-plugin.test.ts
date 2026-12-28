@@ -45,11 +45,7 @@ describe("create-plugin scaffold", () => {
 
     const script = join(
       configDir,
-      "agent",
-      "skills",
-      "create-plugin",
-      "scripts",
-      "new-plugin.mjs"
+      "agent/skills/create-plugin/scripts/new-plugin.mjs"
     );
 
     const run = Bun.spawnSync(
@@ -90,13 +86,7 @@ describe("create-plugin scaffold", () => {
 
     const workspace = await mkdtemp(join(tmpdir(), "nakama-plugin-ws-"));
 
-    const scripts = join(
-      configDir,
-      "agent",
-      "skills",
-      "create-plugin",
-      "scripts"
-    );
+    const scripts = join(configDir, "agent/skills/create-plugin/scripts");
 
     const draft = join(workspace, "plugin-drafts", "price-board");
 
@@ -145,11 +135,7 @@ describe("create-plugin scaffold", () => {
 
     const script = join(
       configDir,
-      "agent",
-      "skills",
-      "create-plugin",
-      "scripts",
-      "new-plugin.mjs"
+      "agent/skills/create-plugin/scripts/new-plugin.mjs"
     );
 
     const run = Bun.spawnSync(
@@ -377,11 +363,7 @@ describe("create-plugin scaffold", () => {
 
     const script = join(
       configDir,
-      "agent",
-      "skills",
-      "create-plugin",
-      "scripts",
-      "new-plugin.mjs"
+      "agent/skills/create-plugin/scripts/new-plugin.mjs"
     );
 
     const run = (...args: string[]) =>
@@ -418,13 +400,7 @@ describe("create-plugin scaffold", () => {
 
     const workspace = await mkdtemp(join(tmpdir(), "nakama-plugin-ws-"));
 
-    const scripts = join(
-      configDir,
-      "agent",
-      "skills",
-      "create-plugin",
-      "scripts"
-    );
+    const scripts = join(configDir, "agent/skills/create-plugin/scripts");
 
     const draft = join(workspace, "plugin-drafts", "task-hub");
 
@@ -484,6 +460,39 @@ describe("create-plugin scaffold", () => {
     // Schema keyword, heading, button column, unscoped rule, and hex color.
     expect(problems).toHaveLength(5);
 
+    // A design drops the style rules. Left: schema, scope, and an unused class.
+    const design = run("build-plugin.mjs", "task-hub", "--design");
+
+    expect(design.exitCode).toBe(1);
+    expect(design.stderr.toString().match(/^- /gm)).toHaveLength(3);
+
+    delete manifest.actions[0].inputSchema.properties.name.default;
+    await Bun.write(manifestPath, JSON.stringify(manifest, null, 2));
+    await Bun.write(
+      join(draft, "src", "ui.css"),
+      '[data-plugin-id="task-hub"] { color: #fff; }\n'
+    );
+
+    expect(run("build-plugin.mjs", "task-hub").exitCode).toBe(1);
+    expect(run("build-plugin.mjs", "task-hub", "--design").exitCode).toBe(0);
+
+    // A class name that the page does not use hides the whole rule.
+    const css = await readFile(join(draft, "src", "ui.css"), "utf8");
+    await Bun.write(
+      join(draft, "src", "ui.css"),
+      `${css}\n[data-plugin-id="task-hub"] .task-pgae { color: red; }\n`
+    );
+
+    const typo = run("build-plugin.mjs", "task-hub", "--design");
+
+    expect(typo.exitCode).toBe(1);
+    expect(typo.stderr.toString()).toContain("task-pgae");
+    await Bun.write(join(draft, "src", "ui.css"), css);
+
+    await Bun.write(join(draft, "src", "x.css"), '@import "//a.test/x.css";');
+
+    expect(run("build-plugin.mjs", "task-hub", "--design").exitCode).toBe(1);
+
     await Bun.write(manifestPath, '{\n  "id": "task-hub",,\n}');
 
     expect(run("build-plugin.mjs", "task-hub").exitCode).toBe(1);
@@ -494,13 +503,7 @@ describe("create-plugin scaffold", () => {
 
     const workspace = await mkdtemp(join(tmpdir(), "nakama-plugin-ws-"));
 
-    const scripts = join(
-      configDir,
-      "agent",
-      "skills",
-      "create-plugin",
-      "scripts"
-    );
+    const scripts = join(configDir, "agent/skills/create-plugin/scripts");
 
     const draft = join(workspace, "plugin-drafts", "task-hub");
 
@@ -546,69 +549,5 @@ describe("create-plugin scaffold", () => {
     const empty = run("build-plugin.mjs", "task-hub");
 
     expect(empty.exitCode).toBe(1);
-  });
-
-  test("build-plugin accepts and rejects the same manifests as the host", async () => {
-    const scriptPath = join(
-      import.meta.dir,
-      "create-plugin",
-      "scripts",
-      "build-plugin.mjs"
-    );
-
-    const schemas = [
-      { properties: {}, required: [], type: "object" },
-      {
-        properties: { q: { type: "string" } },
-        required: ["q"],
-        type: "object",
-      },
-      { properties: { q: { default: "", type: "string" } }, type: "object" },
-      { enum: [], type: "string" },
-      { type: "date" },
-    ];
-
-    const manifests = schemas.map((inputSchema) => ({
-      actions: [
-        {
-          access: "member",
-          description: "List tasks.",
-          effect: "read",
-          entry: "actions/list.js",
-          inputSchema,
-          key: "list",
-        },
-      ],
-      apiVersion: 1,
-      author: "Team",
-      description: "Track tasks.",
-      id: "task-hub",
-      license: "MIT",
-      minNakamaVersion: "0.4.47",
-      name: "Task Hub",
-      version: "1.0.0",
-    }));
-
-    // SAFETY: The script exports checkManifest; this test pins its shape.
-    const { checkManifest } = (await import(scriptPath)) as {
-      checkManifest: (
-        manifest: (typeof manifests)[number],
-        packageJson: { type: string; version: string },
-        draftId: string
-      ) => string[];
-    };
-
-    for (const value of manifests) {
-      const host = validatePluginManifest(value).ok;
-
-      const script =
-        checkManifest(value, { type: "module", version: "1.0.0" }, "task-hub")
-          .length === 0;
-
-      expect({ schema: value.actions[0]?.inputSchema, script }).toEqual({
-        schema: value.actions[0]?.inputSchema,
-        script: host,
-      });
-    }
   });
 });

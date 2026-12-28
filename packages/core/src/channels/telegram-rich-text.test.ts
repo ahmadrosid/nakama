@@ -29,7 +29,7 @@ describe("renderTelegramRichText", () => {
     const text = ["````md", example, "````", "**Done**"].join("\n");
 
     expect(splitTelegramRichChunks(text).map(renderTelegramRichText)).toEqual([
-      `<pre><code>${example.replace("<", "&lt;")}</code></pre>\n<b>Done</b>`,
+      `<pre><code>${example.replace(/</g, "&lt;")}</code></pre>\n<b>Done</b>`,
     ]);
     expect(renderTelegramPlainText(text)).toBe(example + "\nDone");
   });

@@ -5,6 +5,7 @@ import { createAgentChatSession } from "@nakama/agent";
 import {
   type ChatMessage,
   getUserConfigDir,
+  type ProviderClient,
   readAttachmentBytes,
   saveAttachmentBytes,
 } from "@nakama/core";
@@ -304,6 +305,80 @@ describe("session persistence", () => {
       }
     }
   });
+
+  for (const summary of ["fails", "succeeds"] as const) {
+    for (const action of ["clearSession", "purgeSession", "none"] as const) {
+      test(`evicted chat, ${action}, summary ${summary}: the turn ${action === "none" ? "continues" : "stops"}`, async () => {
+        const database = await openDatabaseWithProfiles(["org_1", "profile"]);
+        const db = database.adapter;
+        const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+
+        try {
+          let service = new AgentService(null, null, db);
+          const id = await service.createSession("org_1", "web", "profile");
+          const history = historyWithTool();
+          // 385,000 tokens: over the limit that starts compaction, but the
+          // whole prompt still fits the window.
+          history[0] = { content: "x".repeat(1_540_000), role: "user" };
+          await replaceSessionHistory(db, id, history);
+
+          const summaryStarted = Promise.withResolvers<void>();
+          const summaryReleased = Promise.withResolvers<void>();
+          let turnCalls = 0;
+
+          const provider: ProviderClient = {
+            ...summaryProvider,
+            async generateChat(input) {
+              summaryStarted.resolve();
+              await summaryReleased.promise;
+
+              if (summary === "fails") {
+                throw new Error("summary call failed");
+              }
+
+              return summaryProvider.generateChat(input);
+            },
+            streamChat(input, handlers) {
+              turnCalls += 1;
+
+              return summaryProvider.streamChat(input, handlers);
+            },
+          };
+
+          service = new AgentService(null, null, db);
+          Object.assign(service, {
+            createHarnessForProfile: () => ({ provider }),
+            resolveCompactionConfig: async () => ({
+              contextWindow: 400_000,
+              maxOutputTokens: 20_000,
+            }),
+          });
+
+          const session = await service.sessions.get(id, "org_1");
+
+          const turn = session!.sendStream("next", { onChunk() {} }).then(
+            () => "continued",
+            () => "stopped"
+          );
+
+          await summaryStarted.promise;
+          await service.updateProfile("org_1", "profile", { model: null });
+
+          if (action !== "none") {
+            expect(await service[action](id, "org_1")).toBe(true);
+          }
+
+          summaryReleased.resolve();
+
+          expect(await turn).toBe(action === "none" ? "continued" : "stopped");
+          expect(turnCalls).toBe(action === "none" ? 1 : 0);
+        } finally {
+          warn.mockRestore();
+          database.close();
+        }
+      });
+    }
+  }
 
   test("clear during an archive write does not resurrect history or leave an archive", async () => {
     const db = createInMemoryDatabaseAdapter();

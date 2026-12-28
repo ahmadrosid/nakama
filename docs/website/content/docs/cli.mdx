@@ -81,6 +81,7 @@ Inside chat, type `/` for autocomplete:
 | `/model` | Choose or switch model |
 | `/thinking` | Show or change extended thinking |
 | `/compact` | Compact conversation history |
+| `/resume` | Continue an earlier chat |
 | `/clear` | Clear history |
 | `/status` | Show server and model status |
 | `/soul` | Show or initialize profile soul files |
@@ -91,6 +92,8 @@ Inside chat, type `/` for autocomplete:
 | `/debug` | Toggle layout debug overlay |
 | `/org` | List or switch organizations |
 | `/exit` | Quit |
+
+`/resume` shows your last 8 CLI chats with the current profile. Pick one to show its messages and continue it. The chat keeps the folder it started in, even if you started the CLI in another folder. If that folder is gone, the agent works in its own folder.
 
 Switch models with `/model providerId::modelId` when the same model ID exists on multiple providers.
 

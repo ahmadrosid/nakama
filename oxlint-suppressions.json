@@ -2383,9 +2383,14 @@
   },
   "packages/core/src/skills/bundled/create-plugin/scripts/build-plugin.mjs": {
     "guardrails/no-quadratic-regex": {
-      "count": 3
+      "count": 1
     },
     "guardrails/no-silent-catch": {
+      "count": 2
+    }
+  },
+  "packages/core/src/skills/bundled/create-plugin/scripts/lint-page.mjs": {
+    "guardrails/no-quadratic-regex": {
       "count": 2
     }
   },

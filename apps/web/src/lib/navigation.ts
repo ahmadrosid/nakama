@@ -16,8 +16,8 @@ import {
   PuzzleIcon,
   RecordIcon,
   Settings01Icon,
+  Settings02Icon,
   SharedWifiIcon,
-  SlidersHorizontalIcon,
   Store01Icon,
   UserGroupIcon,
   UserSquareIcon,
@@ -130,7 +130,7 @@ const NAV_GROUPS: NavGroup[] = [
         "customize",
         "Settings",
         "Manage Nakama settings, tools, and integrations",
-        SlidersHorizontalIcon
+        Settings02Icon
       ),
     ],
     label: "Agent",

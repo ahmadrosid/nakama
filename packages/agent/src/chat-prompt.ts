@@ -210,7 +210,15 @@ export function buildChatSystemPrompt(
 
     if (tools.some((tool) => tool.name === "todo_write")) {
       sections.push(
-        "Use todo_write only when the work genuinely needs multiple todos, such as complex requests with 3+ distinct steps.",
+        // Models skip the list on coding work unless told when to write it.
+        ...(options.channel === "code"
+          ? [
+              "The user follows your progress on the todo list. When a request has 3 or more steps, such as several files, features or a numbered list, call todo_write before your first edit, with one todo for each step. Do this even when the steps look easy.",
+              "Update the list as you work, not at the end: when a step is done, call todo_write with merge: true to mark it completed and the next one in_progress, before you start the next step.",
+            ]
+          : [
+              "Use todo_write only when the work genuinely needs multiple todos, such as complex requests with 3+ distinct steps.",
+            ]),
         "Do not call todo_write for a single-step request or when the plan would contain only one todo.",
         "Keep exactly one todo in_progress at a time, mark todos completed immediately after finishing them, and use merge: true for incremental updates.",
         "Use merge: false only when replacing the entire task plan.",
