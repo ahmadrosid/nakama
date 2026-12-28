@@ -61,7 +61,7 @@ async function mount(
   container: HTMLDivElement,
   root: ReturnType<typeof createRoot>,
   disabled: boolean,
-  optionsBelow = false
+  codeChat = false
 ) {
   await act(async () => {
     root.render(
@@ -78,7 +78,11 @@ async function mount(
                 error={null}
                 onModelChange={() => undefined}
                 onSubmit={() => undefined}
-                optionsBelow={optionsBelow}
+                permission={
+                  codeChat
+                    ? { canAsk: true, mode: "full", onChange: () => undefined }
+                    : undefined
+                }
                 profileId="agent-a"
                 providerModelGroups={[]}
                 renderModelLabel={() => null}
@@ -232,9 +236,9 @@ test("a composer that mounts later does not take focus", async () => {
 });
 
 test("a Code chat's + menu has no Add folder or MCP servers", async () => {
-  const menuItems = async (optionsBelow: boolean) => {
+  const menuItems = async (codeChat: boolean) => {
     const { container, root } = renderComposer();
-    await mount(container, root, false, optionsBelow);
+    await mount(container, root, false, codeChat);
 
     await act(async () =>
       container
