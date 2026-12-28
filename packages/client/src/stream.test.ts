@@ -184,19 +184,6 @@ describe("readStreamEvents", () => {
     expect(usages).toEqual([{ source: "provider", usedTokens: 1200 }]);
   });
 
-  test("treats a caller abort as AbortError instead of an incomplete stream", async () => {
-    const controller = new AbortController();
-    controller.abort();
-
-    await expect(
-      readStreamEvents(
-        streamFromChunks(['data: {"type":"thinking","delta":"hmm"}\n\n']),
-        { onChunk: () => {} },
-        controller.signal
-      )
-    ).rejects.toMatchObject({ name: "AbortError" });
-  });
-
   test("aborts an open stream without reporting a missing reply", async () => {
     const controller = new AbortController();
     const encoder = new TextEncoder();
@@ -365,7 +352,7 @@ test("terminal done callback does not authorize partial EOF, abort, or error str
   controller.abort();
   await expect(
     readStreamEvents(streamFromChunks([]), handlers, controller.signal)
-  ).rejects.toThrow();
+  ).rejects.toMatchObject({ name: "AbortError" });
   expect(done).toBe(0);
   await readStreamEvents(
     streamFromChunks(['data: {"type":"done","reply":"ok"}\n\n']),
