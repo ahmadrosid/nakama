@@ -66,6 +66,33 @@ export function RunningBars() {
   );
 }
 
+/** The age of a chat's last change, short enough for a row: "now", "5m", "3d". */
+function shortAge(value: string): string | null {
+  const minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60_000);
+
+  if (Number.isNaN(minutes)) {
+    return null;
+  }
+
+  if (minutes < 1) {
+    return "now";
+  }
+
+  if (minutes < 60) {
+    return `${minutes}m`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+
+  if (hours < 24) {
+    return `${hours}h`;
+  }
+
+  const days = Math.floor(hours / 24);
+
+  return days < 7 ? `${days}d` : `${Math.floor(days / 7)}w`;
+}
+
 function SessionStatus({
   pullRequestState,
   session,
@@ -73,10 +100,6 @@ function SessionStatus({
   pullRequestState: CodeSessionPullRequestState | undefined;
   session: SessionSummary;
 }) {
-  if (!(session.active || session.pullRequestUrl)) {
-    return null;
-  }
-
   const pullRequest = pullRequestState
     ? PULL_REQUEST_STATES[pullRequestState]
     : UNKNOWN_PULL_REQUEST;
@@ -92,14 +115,25 @@ function SessionStatus({
   }
 
   return (
-    <span className="flex size-3.5 shrink-0 items-center justify-center">
-      <pullRequest.icon
-        aria-label={pullRequest.label}
-        className={cn("size-3.5", pullRequest.className)}
-        role="img"
-        strokeWidth={1.75}
-      />
-    </span>
+    <>
+      {session.pullRequestUrl ? (
+        <span className="flex size-3.5 shrink-0 items-center justify-center">
+          <pullRequest.icon
+            aria-label={pullRequest.label}
+            className={cn("size-3.5", pullRequest.className)}
+            role="img"
+            strokeWidth={1.75}
+          />
+        </span>
+      ) : null}
+      {/* The row's menu shows in this place on hover and focus. */}
+      <time
+        className="shrink-0 text-muted-foreground text-xs tabular-nums group-focus-within/row:opacity-0 group-hover/row:opacity-0 group-has-data-popup-open/row:opacity-0"
+        dateTime={session.updatedAt}
+      >
+        {shortAge(session.updatedAt)}
+      </time>
+    </>
   );
 }
 
@@ -206,7 +240,7 @@ export function SessionRow({
         aria-current="page"
         className={cn(
           "flex h-8 min-w-0 items-center gap-2.5 rounded-md bg-foreground/10 pl-2 text-muted-foreground",
-          session.active ? "pr-1" : "pr-8"
+          session.active ? "pr-1" : "pr-2"
         )}
         to={href}
       >
@@ -223,7 +257,7 @@ export function SessionRow({
     <Link
       className={cn(
         "flex h-8 min-w-0 items-center gap-2.5 rounded-md pl-2 text-[13px] text-muted-foreground group-focus-within/row:bg-muted/60 group-focus-within/row:text-foreground group-hover/row:bg-muted/60 group-hover/row:text-foreground",
-        session.active ? "pr-1" : "pr-8"
+        session.active ? "pr-1" : "pr-2"
       )}
       to={href}
     >
