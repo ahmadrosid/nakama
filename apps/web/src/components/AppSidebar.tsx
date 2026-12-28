@@ -1,7 +1,6 @@
 import { Button } from "@nakama/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
-import { ArrowRight01Icon, LayoutAlignLeftIcon } from "hugeicons-react";
+import { LayoutAlignLeftIcon } from "hugeicons-react";
 import type { ElementType } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { GroupRecents } from "@/components/agent-groups/group-recents";
@@ -51,15 +50,9 @@ export function AppSidebar({
   const prefetchAppData = usePrefetchAppData();
   const { data: automationUnreadTotal = 0 } = useAutomationUnreadTotal();
 
-  const { collapsed: shellCollapsed, toggle } = useSidebarCollapsed({
+  const { collapsed, toggle } = useSidebarCollapsed({
     shortcut: variant === "shell",
   });
-
-  const collapsed = variant === "shell" && shellCollapsed;
-
-  // The desktop title bar holds the toggle, so there a collapsed sidebar
-  // hides in full. The web keeps the narrow strip and its own toggle.
-  const titleBarToggle = variant === "shell" && isDesktopApp();
 
   const items = visibleNavGroups({
     isPlatformAdmin: user?.isPlatformAdmin === true,
@@ -83,7 +76,8 @@ export function AppSidebar({
     (entry) => entry.pluginId === activePluginId
   );
 
-  if (collapsed && titleBarToggle) {
+  // Hidden in full; the rail, or the desktop title bar, brings it back.
+  if (variant === "shell" && collapsed) {
     return null;
   }
 
@@ -94,21 +88,18 @@ export function AppSidebar({
         "sidebar-shell flex h-full shrink-0 flex-col overflow-hidden border-border/50 border-r",
         variant === "drawer" && "w-full border-r-0"
       )}
-      data-collapsed={collapsed || undefined}
     >
       {/* On macOS the title bar on top of the sidebar takes the header's place. */}
       {variant === "shell" && isMacDesktopApp() ? null : (
         <SidebarHeader
-          collapsed={collapsed}
-          collapsible={variant === "shell" && !titleBarToggle}
+          collapsible={variant === "shell" && !isDesktopApp()}
           onToggle={toggle}
         />
       )}
       <nav className="flex min-h-0 flex-1 flex-col">
-        {collapsed && isCodeModeAvailable() ? <ModeSwitch vertical /> : null}
         <div className="sidebar-nav-group-items shrink-0">
           {items.map((item) => (
-            <SidebarNavButton
+            <SidebarNavLink
               active={
                 item.id === "customize"
                   ? !onPinnedPlugin &&
@@ -125,7 +116,6 @@ export function AppSidebar({
               badge={
                 item.id === "automations" ? automationUnreadTotal : undefined
               }
-              collapsed={collapsed}
               icon={item.icon}
               item={item}
               key={item.id}
@@ -143,9 +133,8 @@ export function AppSidebar({
             />
           ))}
           {pinnedPlugins.map((entry) => (
-            <SidebarNavButton
+            <SidebarNavLink
               active={entry.pluginId === activePluginId}
-              collapsed={collapsed}
               icon={pluginIcon(entry.pluginId)}
               item={{
                 description: entry.label,
@@ -158,36 +147,26 @@ export function AppSidebar({
             />
           ))}
         </div>
-        {collapsed ? null : groupRoute ? (
+        {groupRoute ? (
           <GroupRecents groupId={groupRoute.groupId} key={groupRoute.groupId} />
         ) : (
           <RecentChats />
         )}
       </nav>
-      <SidebarNotifications collapsed={collapsed} />
+      <SidebarNotifications collapsed={false} />
     </aside>
   );
 }
 
 function SidebarHeader({
-  collapsed,
   collapsible,
   onToggle,
 }: {
-  collapsed: boolean;
   collapsible: boolean;
   onToggle: () => void;
 }) {
   const { activeOrg } = useAuth();
   const orgName = activeOrg?.name ?? "";
-
-  if (collapsed) {
-    return (
-      <div className="app-shell-header">
-        <CollapsedOrgExpandControl onExpand={onToggle} orgName={orgName} />
-      </div>
-    );
-  }
 
   return (
     <div className="app-shell-header">
@@ -196,35 +175,6 @@ function SidebarHeader({
       </span>
       {isCodeModeAvailable() ? <ModeSwitch /> : null}
       {collapsible ? <SidebarCollapseButton onToggle={onToggle} /> : null}
-    </div>
-  );
-}
-
-function CollapsedOrgExpandControl({
-  onExpand,
-  orgName,
-}: {
-  onExpand: () => void;
-  orgName: string;
-}) {
-  return (
-    <div className="group relative flex size-9 shrink-0 items-center justify-center self-center">
-      <span
-        className="flex size-8 items-center justify-center rounded-md bg-muted font-semibold text-foreground text-xs transition-opacity duration-150 group-focus-within:opacity-0 group-hover:opacity-0"
-        title={orgName}
-      >
-        {orgName.charAt(0).toUpperCase()}
-      </span>
-      <Button
-        aria-label="Expand sidebar"
-        className="absolute inset-0 size-9 rounded-md p-0 text-muted-foreground opacity-0 transition-opacity duration-150 hover:bg-sidebar-accent/55 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
-        onClick={onExpand}
-        title="Expand sidebar"
-        type="button"
-        variant="ghost"
-      >
-        <ArrowRight01Icon className="size-4" strokeWidth={1.75} />
-      </Button>
     </div>
   );
 }
@@ -245,70 +195,20 @@ function SidebarCollapseButton({ onToggle }: { onToggle: () => void }) {
   );
 }
 
-function SidebarNavButton({
-  item,
-  icon,
-  active,
-  collapsed,
-  to,
-  onPrefetch,
-  badge,
-  className,
-}: {
-  item: NavItem;
-  icon: ElementType;
-  active: boolean;
-  collapsed: boolean;
-  to: string;
-  onPrefetch?: () => void;
-  badge?: number;
-  className?: string;
-}) {
-  const link = (
-    <SidebarNavLink
-      active={active}
-      badge={badge}
-      className={className}
-      collapsed={collapsed}
-      icon={icon}
-      item={item}
-      onPrefetch={onPrefetch}
-      to={to}
-    />
-  );
-
-  if (!collapsed) {
-    return link;
-  }
-
-  return (
-    <Tooltip>
-      <TooltipTrigger render={link} />
-      <TooltipContent side="right" sideOffset={8}>
-        {badge && badge > 0 ? `${item.label} (${badge} unread)` : item.label}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
 function SidebarNavLink({
   item,
   icon: Icon,
   active,
-  collapsed,
   to,
   onPrefetch,
   badge,
-  className,
 }: {
   item: NavItem;
   icon: ElementType;
   active: boolean;
-  collapsed: boolean;
   to: string;
   onPrefetch?: () => void;
   badge?: number;
-  className?: string;
 }) {
   const showBadge = Boolean(badge && badge > 0);
   const badgeLabel = badge && badge > 99 ? "99+" : String(badge ?? "");
@@ -321,34 +221,20 @@ function SidebarNavLink({
           ? `${item.label}, ${badge} unread automation run${badge === 1 ? "" : "s"}`
           : item.label
       }
-      className={cn(
-        "sidebar-nav-link",
-        collapsed && "sidebar-nav-link--collapsed",
-        className
-      )}
+      className="sidebar-nav-link"
       data-active={active || undefined}
       onFocus={onPrefetch}
       onMouseEnter={onPrefetch}
-      title={collapsed ? undefined : item.description}
+      title={item.description}
       to={to}
     >
-      <span className="relative shrink-0">
-        <Icon
-          aria-hidden="true"
-          className="sidebar-nav-icon"
-          strokeWidth={1.75}
-        />
-        {showBadge && collapsed ? (
-          <span
-            aria-hidden
-            className="absolute top-0 right-0 inline-flex h-[18px] min-w-[18px] translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-sidebar bg-primary px-1.5 font-bold text-2xs text-primary-foreground tabular-nums leading-none shadow-sm"
-          >
-            {badgeLabel}
-          </span>
-        ) : null}
-      </span>
+      <Icon
+        aria-hidden="true"
+        className="sidebar-nav-icon"
+        strokeWidth={1.75}
+      />
       <span className="sidebar-nav-label truncate">{item.label}</span>
-      {showBadge && !collapsed ? (
+      {showBadge ? (
         <span
           aria-hidden
           className="sidebar-nav-label ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 font-medium text-[10px] text-primary-foreground tabular-nums leading-none"
