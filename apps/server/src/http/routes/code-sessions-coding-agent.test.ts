@@ -24,16 +24,14 @@ import {
   useCodeModeTestEnv,
 } from "./code-session-test-helpers";
 
-setupTestConfigDir("nakama-code-agent-test-");
-
 const FAKE_AGENT = fileURLToPath(
   new URL("../../testing/acp-fake-agent.ts", import.meta.url)
 );
 
 const sessionKeys: string[] = [];
 
-// Registered before useCodeModeTestEnv, so agents stop before their project
-// folders are removed. Windows refuses to delete a folder still in use.
+// Registered before the two setups below, so agents stop before their folders
+// are removed. Windows refuses to delete a folder still in use.
 afterEach(() => {
   for (const key of sessionKeys.splice(0)) {
     stopAcpSession(key);
@@ -41,6 +39,8 @@ afterEach(() => {
 
   mock.restore();
 });
+
+setupTestConfigDir("nakama-code-agent-test-");
 
 useCodeModeTestEnv();
 
