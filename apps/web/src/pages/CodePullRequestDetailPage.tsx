@@ -490,7 +490,7 @@ function PullRequest({ number, path }: { number: number; path: string }) {
               }
               pullRequest={pullRequest}
             />
-            <TabBar isLight={isLight} pullRequest={pullRequest} />
+            <TabBar isLight={isLight} path={path} pullRequest={pullRequest} />
           </div>
         </div>
         <TabBody

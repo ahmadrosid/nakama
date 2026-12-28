@@ -16,6 +16,7 @@ import type {
   CodePullRequestDetailResponse,
   CodePullRequestFilesResponse,
   CodePullRequestOptionsResponse,
+  CodePullRequestReadingOrderResponse,
   CodePullRequestsResponse,
   CodePullRequestThreadsResponse,
   CodeSavedRepliesResponse,
@@ -194,6 +195,16 @@ export class CodeClient extends NakamaClientCore {
     return this.request<CodePullRequestFilesResponse>(
       `/v1/code/github/pull-requests/${number}/files?${query}`,
       { signal }
+    );
+  }
+
+  async createCodePullRequestReadingOrder(
+    path: string,
+    number: number
+  ): Promise<CodePullRequestReadingOrderResponse> {
+    return this.request<CodePullRequestReadingOrderResponse>(
+      `/v1/code/github/pull-requests/${number}/reading-order?${new URLSearchParams({ path })}`,
+      { method: "POST" }
     );
   }
 

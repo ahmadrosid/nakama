@@ -9,6 +9,10 @@ import { PullRequestConversation } from "@/pages/CodePullRequestConversation";
 import { PullRequestFiles } from "@/pages/CodePullRequestFiles";
 import { MergeCard } from "@/pages/CodePullRequestMergeCard";
 import {
+  FileOrderSwitch,
+  useReadingOrder,
+} from "@/pages/CodePullRequestReadingOrder";
+import {
   PullRequestIssues,
   PullRequestPeople,
   StatusButton,
@@ -26,6 +30,8 @@ const SESSION_PROMPTS = [
   "Write a follow-up",
 ] as const;
 
+const NO_PROMPTS: readonly string[] = [];
+
 type Tab = (typeof TABS)[number];
 
 function useTab() {
@@ -41,12 +47,15 @@ function useTab() {
 
 export function TabBar({
   isLight,
+  path,
   pullRequest,
 }: {
   isLight: boolean;
+  path: string;
   pullRequest: CodePullRequestDetail;
 }) {
   const { setTab, tab } = useTab();
+  const reading = useReadingOrder(path, pullRequest, tab === "files");
 
   const labels: Record<Tab, ReactNode> = {
     checks: (
@@ -69,6 +78,14 @@ export function TabBar({
 
   return (
     <PullRequestTabBar
+      action={
+        tab === "files" && reading.available ? (
+          <FileOrderSwitch
+            byFolder={reading.byFolder}
+            onChange={reading.setByFolder}
+          />
+        ) : null
+      }
       active={tab}
       onChange={setTab}
       tabs={TABS.map((id) => ({ id, label: labels[id] }))}
@@ -77,40 +94,45 @@ export function TabBar({
 }
 
 export function PullRequestTabBar<T extends string>({
+  action,
   active,
   disabled,
   onChange,
   tabs,
 }: {
+  action?: ReactNode;
   active: T;
   disabled?: boolean;
   onChange: (tab: T) => void;
   tabs: { id: T; label: ReactNode }[];
 }) {
   return (
-    <div
-      aria-label="Pull request"
-      className="mt-4 flex gap-5 overflow-x-auto border-b"
-      role="tablist"
-    >
-      {tabs.map(({ id, label }) => (
-        <button
-          aria-selected={active === id}
-          className={cn(
-            "flex shrink-0 items-center gap-1.5 border-b-2 border-b-transparent py-2 text-sm tabular-nums outline-none focus-visible:border-b-foreground focus-visible:text-foreground",
-            active === id
-              ? "border-b-primary font-medium text-foreground"
-              : "text-muted-foreground hover:text-foreground"
-          )}
-          disabled={disabled}
-          key={id}
-          onClick={() => onChange(id)}
-          role="tab"
-          type="button"
-        >
-          {label}
-        </button>
-      ))}
+    <div className="mt-4 flex items-center gap-4 border-b">
+      <div
+        aria-label="Pull request"
+        className="flex min-w-0 flex-1 gap-5 overflow-x-auto"
+        role="tablist"
+      >
+        {tabs.map(({ id, label }) => (
+          <button
+            aria-selected={active === id}
+            className={cn(
+              "flex shrink-0 items-center gap-1.5 border-b-2 border-b-transparent py-2 text-sm tabular-nums outline-none focus-visible:border-b-foreground focus-visible:text-foreground",
+              active === id
+                ? "border-b-primary font-medium text-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+            disabled={disabled}
+            key={id}
+            onClick={() => onChange(id)}
+            role="tab"
+            type="button"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {action}
     </div>
   );
 }
@@ -137,9 +159,16 @@ export function TabBody({
   const { tab } = useTab();
   const [draft, setDraft] = useKeptText("comment");
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  // Files takes the full width and has no side panel. It hides the task box.
-  const column = tab !== "files";
-  const full = column && !isLight;
+  const reading = useReadingOrder(path, pullRequest, tab === "files");
+
+  const order =
+    tab === "files" && reading.available && !reading.byFolder
+      ? reading.query
+      : null;
+
+  // Files by folder takes the full width and hides the task box.
+  const column = tab !== "files" || order !== null;
+  const full = tab !== "files" && !isLight;
 
   return (
     <>
@@ -179,13 +208,14 @@ export function TabBody({
             {tab === "files" && scroller ? (
               <PullRequestFiles
                 act={act}
+                order={order}
                 path={path}
                 pullRequest={pullRequest}
                 scroller={scroller}
               />
             ) : null}
           </div>
-          {column && isLight && !failed ? <StateLoading /> : null}
+          {tab !== "files" && isLight && !failed ? <StateLoading /> : null}
           {full ? (
             <aside className="flex min-w-0 flex-col gap-5">
               <PullRequestStatus onOpen={onOpen} pullRequest={pullRequest} />
@@ -219,7 +249,7 @@ export function TabBody({
               contextFile={descriptionFile("Pull request", pullRequest)}
               placeholder="Ask about this pull request…"
               projectPath={path}
-              prompts={SESSION_PROMPTS}
+              prompts={order ? NO_PROMPTS : SESSION_PROMPTS}
               shortcuts={column}
             />
           </div>

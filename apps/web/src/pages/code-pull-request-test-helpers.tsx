@@ -277,6 +277,10 @@ export async function renderPage(projectPath = "/repo", mockViewport = false) {
       effort: "high",
       enabled: true,
     }),
+    spyOn(client, "createCodePullRequestReadingOrder").mockResolvedValue({
+      status: "no-model",
+      steps: [],
+    }),
     spyOn(client, "getCodePullRequestOptions").mockResolvedValue({
       hiddenLabels: 0,
       hiddenPeople: 0,
