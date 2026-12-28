@@ -229,7 +229,7 @@ export function PanelTabRow({ children }: { children: ReactNode }) {
   const sidePanelToggle = useContext(SidePanelToggleContext);
 
   return (
-    <div className="flex h-12 shrink-0 items-center gap-1 border-border/50 border-b pr-4 pl-3">
+    <div className="side-panel-header flex gap-1 pr-4 pl-3">
       {children}
       {sidePanelToggle ? (
         <div className="ml-auto shrink-0 max-md:hidden">{sidePanelToggle}</div>
@@ -418,7 +418,7 @@ function PanelHeader({
   return (
     <div
       className={cn(
-        "h-12 shrink-0 items-center gap-3 border-border border-b px-4",
+        "side-panel-header gap-3 px-4",
         leading ? "grid grid-cols-[1fr_auto_1fr]" : "flex justify-between",
         headerClassName
       )}

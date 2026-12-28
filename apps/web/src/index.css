@@ -680,6 +680,11 @@
     @apply flex h-12 shrink-0 items-center border-b border-border/50;
   }
 
+  /* The top row of a side panel, level with the page header next to it. */
+  .side-panel-header {
+    @apply h-12 shrink-0 items-center border-b border-border/50;
+  }
+
   .desktop-title-bar {
     @apply hidden;
   }
@@ -699,7 +704,7 @@
 
   /* macOS: the row the title bar and the page header share is a little
      shorter than the default. */
-  html[data-desktop="darwin"] .app-shell-header {
+  html[data-desktop="darwin"] :is(.app-shell-header, .side-panel-header) {
     @apply h-10;
   }
 
@@ -732,9 +737,14 @@
         --title-bar-inset: 11.5rem;
       }
 
-      /* Important, as the rail sets its padding with a utility class. */
+      /* The rail keeps the place and the top line it has below the bar of the
+         open sidebar, so nothing moves on collapse. The line is a shadow, as
+         the bar's own border is inside its height. Important, as the rail sets
+         its height with a utility class. */
       [data-profile-rail] {
-        padding-top: 2.5rem !important;
+        height: auto !important;
+        margin-top: 2.5rem;
+        box-shadow: 0 -1px 0 --alpha(var(--border) / 50%);
       }
 
       /* A page with no header of its own starts below the bar. */
