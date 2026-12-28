@@ -88,6 +88,8 @@ const withProvider = {
   ],
 };
 
+type ModelsFixture = typeof catalogOnly | typeof withProvider;
+
 function startButton(container: HTMLElement) {
   return waitFor(() =>
     container.querySelector<HTMLButtonElement>(
@@ -140,7 +142,7 @@ async function renderOffline({
   profileModel = null,
 }: {
   agents?: ListCodingAgentProvidersResponse | Error;
-  models?: typeof catalogOnly | typeof withProvider;
+  models?: ModelsFixture | Promise<ModelsFixture>;
   profileModel?: string | null;
 } = {}) {
   const createCodeSession = spyOn(
@@ -152,9 +154,9 @@ async function renderOffline({
     defaultOptions: { queries: { retry: false } },
   });
 
-  const getModels = spyOn(client, "getModels").mockResolvedValue(
+  const getModels = spyOn(client, "getModels").mockReturnValue(
     // SAFETY: The composer reads only the fields the fixtures have.
-    models as never
+    Promise.resolve(models) as never
   );
 
   const listAgents = spyOn(client, "listCodingAgentProviders");
@@ -298,6 +300,62 @@ test("a session follows a profile whose own provider works when the default does
     undefined,
     undefined,
   ]);
+});
+
+test("with a coding agent added, a session waits for the models and then follows the profile", async () => {
+  const models = Promise.withResolvers<ModelsFixture>();
+
+  const { container, createCodeSession } = await renderOffline({
+    agents: codexProviders,
+    models: models.promise,
+    profileModel: "pv1::claude-sonnet-4-6",
+  });
+
+  await typeTask(container, "Fix it");
+  await openModelMenu(container);
+  await waitFor(() => menuItem("GPT-5"));
+
+  const start = await startButton(container);
+
+  expect(start.disabled).toBe(true);
+
+  await act(async () => models.resolve(withProvider));
+  await waitFor(() => (start.disabled ? null : start));
+  await act(async () => start.click());
+  await waitFor(() => createCodeSession.mock.calls.length > 0);
+
+  expect(createCodeSession.mock.calls[0]?.[2]).toBeUndefined();
+});
+
+test("when the models fail to load, a session starts only on a coding agent the user picks", async () => {
+  const models = Promise.reject(new Error("down"));
+  models.catch(() => undefined);
+
+  const { container, createCodeSession } = await renderOffline({
+    agents: codexProviders,
+    models,
+  });
+
+  await typeTask(container, "Fix it");
+  await waitFor(() => container.querySelector('[role="alert"]'));
+
+  const start = await startButton(container);
+
+  expect(start.disabled).toBe(true);
+
+  await openModelMenu(container);
+
+  const codex = await waitFor(() => menuItem("GPT-5"));
+
+  await act(async () => codex.click());
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  await act(async () => start.click());
+  await waitFor(() => createCodeSession.mock.calls.length > 0);
+
+  expect(createCodeSession.mock.calls[0]?.[2]).toEqual({
+    agent: "codex",
+    modelId: "gpt-5",
+  });
 });
 
 test("with no provider, a failed coding agent list blocks the session until a retry works", async () => {

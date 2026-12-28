@@ -92,7 +92,7 @@ type ModelOptions = {
   defaultModel: string | null;
   /** The provider models' list. While pending, `options` has none. */
   native: ListStatus;
-  /** Nothing can run a session: no provider, and no coding agent so far. */
+  /** No default to run on: nothing is configured, or the models are unknown. */
   noModel: boolean;
   options: ModelOption[];
   /** The model of the default profile. Null until the profile is known. */
@@ -124,7 +124,10 @@ export function useModelOptions(): ModelOptions {
   // The app loads no models while the default provider does not work, but the
   // profile can run on another one. The result arrives in the app's `models`.
   const defaultProviderDown = health?.providerConfigured === false;
-  useModelsQuery({ enabled: defaultProviderDown });
+
+  const { fetchStatus: modelsFetch } = useModelsQuery({
+    enabled: defaultProviderDown,
+  });
 
   const hasProfile = Boolean(profile);
 
@@ -136,9 +139,10 @@ export function useModelOptions(): ModelOptions {
   const choices = useMemo(() => {
     // With no provider configured, the server sends its catalog, which no
     // session can run on.
-    const noProvider = models
-      ? models.providers.length === 0
-      : defaultProviderDown;
+    const noProvider = models?.providers.length === 0;
+
+    // Until the models load, nobody knows if the profile has one of its own.
+    const modelsUnknown = defaultProviderDown && !models;
 
     const nativeGroups = groupModelsByProvider(
       noProvider ? [] : (models?.models ?? [])
@@ -212,7 +216,7 @@ export function useModelOptions(): ModelOptions {
 
     return {
       defaultModel: noProvider ? (options[0]?.value ?? null) : profileSelection,
-      noModel: noProvider && options.length === 0,
+      noModel: modelsUnknown || (noProvider && options.length === 0),
       options,
       profileDefault: hasProfile ? profileSelection : null,
       // The agent's effort, else the install effort, as an agent chat starts.
@@ -244,7 +248,8 @@ export function useModelOptions(): ModelOptions {
     },
     native: {
       error: models ? null : appError,
-      pending: loading && !models,
+      pending:
+        !models && (loading || (defaultProviderDown && modelsFetch !== "idle")),
     },
   };
 }

@@ -45,13 +45,14 @@ export function commandSource(
   return choice ? { agent: choice.agent, projectPath } : null;
 }
 
-/** Why nothing can run, when a list that could have a model did not load. */
-function noModelError({
-  agents,
-  native,
-  noModel,
-}: ReturnType<typeof useModelOptions>) {
-  return noModel ? (agents.error ?? native.error) : null;
+/** With no pick, whether there is no default to run on, and the list that failed. */
+function missingDefault(
+  { agents, native, noModel }: ReturnType<typeof useModelOptions>,
+  pick: string | undefined
+) {
+  const missing = noModel && !pick;
+
+  return { error: missing ? (agents.error ?? native.error) : null, missing };
 }
 
 /** The model and effort the session starts with, and the shortcuts that cycle them. */
@@ -62,7 +63,6 @@ export function useModelChoice(shortcuts = true) {
     agents,
     defaultModel,
     native,
-    noModel,
     options: modelOptions,
     profileDefault,
     profileEffort,
@@ -93,6 +93,8 @@ export function useModelChoice(shortcuts = true) {
   // Its list did not load, so nobody knows if the pick is gone. The session
   // must not start on another model in its place.
   const pickError = pickMissing && !pickPending ? pickList.error : null;
+
+  const noDefault = missingDefault(modelLists, configuredPick);
 
   // The pick, while it is still configured. With none, the session runs on
   // the profile's model, as an agent chat does, so none is sent. The server
@@ -143,10 +145,10 @@ export function useModelChoice(shortcuts = true) {
   return {
     effort,
     model,
-    modelError: pickError ?? noModelError(modelLists),
+    modelError: pickError ?? noDefault.error,
     modelOptions,
     /** False with no model to run on, or while the picked one is unknown. */
-    modelReady: !(noModel || pickPending || pickError),
+    modelReady: !(noDefault.missing || pickPending || pickError),
     pickedEffort,
     retryModels: () =>
       void invalidateQueries(
