@@ -1,6 +1,12 @@
 import { Button } from "@nakama/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@nakama/ui/dropdown-menu";
 import { cn } from "@nakama/ui/utils";
-import { LayoutAlignLeftIcon } from "hugeicons-react";
+import { MoreHorizontalIcon, PanelLeftIcon } from "hugeicons-react";
 import type { ElementType } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { GroupRecents } from "@/components/agent-groups/group-recents";
@@ -28,6 +34,7 @@ import {
   type NavItem,
   navHrefForPage,
   PAGE_PATHS,
+  type PageId,
   pageIdFromPath,
   pluginIcon,
   pluginIdFromPath,
@@ -35,6 +42,13 @@ import {
   sidebarPageId,
   visibleNavGroups,
 } from "@/lib/navigation";
+
+/** The pages under More. */
+const MORE_PAGE_IDS: readonly PageId[] = [
+  "composio",
+  "automations",
+  "customize",
+];
 
 export function AppSidebar({
   variant = "shell",
@@ -47,7 +61,6 @@ export function AppSidebar({
   const page = sidebarPageId(pageIdFromPath(location.pathname) ?? "chat");
   const groupRoute = groupRouteFromPath(location.pathname);
   const { user, activeOrg } = useAuth();
-  const prefetchAppData = usePrefetchAppData();
   const { data: automationUnreadTotal = 0 } = useAutomationUnreadTotal();
 
   const { collapsed, toggle } = useSidebarCollapsed({
@@ -76,6 +89,27 @@ export function AppSidebar({
     (entry) => entry.pluginId === activePluginId
   );
 
+  const hrefFor = (id: PageId) =>
+    navHrefForPage(id, chatProfileIdFromPath(location.pathname));
+
+  const isActive = (id: PageId) => {
+    switch (id) {
+      case "customize":
+        return (
+          !onPinnedPlugin &&
+          (page === "customize" || !SIDEBAR_PAGE_IDS.includes(page))
+        );
+      case "chat":
+        return groupRoute
+          ? !groupRoute.sessionId
+          : page === "chat" && !chatProfileIdFromPath(location.pathname);
+      case "groups":
+        return location.pathname === PAGE_PATHS.groups;
+      default:
+        return id === page;
+    }
+  };
+
   // Hidden in full; the rail, or the desktop title bar, brings it back.
   if (variant === "shell" && collapsed) {
     return null;
@@ -98,40 +132,21 @@ export function AppSidebar({
       )}
       <nav className="flex min-h-0 flex-1 flex-col">
         <div className="sidebar-nav-group-items shrink-0">
-          {items.map((item) => (
-            <SidebarNavLink
-              active={
-                item.id === "customize"
-                  ? !onPinnedPlugin &&
-                    (page === "customize" || !SIDEBAR_PAGE_IDS.includes(page))
-                  : item.id === "chat"
-                    ? groupRoute
-                      ? !groupRoute.sessionId
-                      : page === "chat" &&
-                        !chatProfileIdFromPath(location.pathname)
-                    : item.id === "groups"
-                      ? location.pathname === PAGE_PATHS.groups
-                      : item.id === page
-              }
-              badge={
-                item.id === "automations" ? automationUnreadTotal : undefined
-              }
-              icon={item.icon}
-              item={item}
-              key={item.id}
-              onPrefetch={
-                item.id === "automations" ? prefetchAppData : undefined
-              }
-              to={
-                item.id === "chat" && groupRoute
-                  ? groupPath(groupRoute.groupId)
-                  : navHrefForPage(
-                      item.id,
-                      chatProfileIdFromPath(location.pathname)
-                    )
-              }
-            />
-          ))}
+          {items
+            .filter((item) => !MORE_PAGE_IDS.includes(item.id))
+            .map((item) => (
+              <SidebarNavLink
+                active={isActive(item.id)}
+                icon={item.icon}
+                item={item}
+                key={item.id}
+                to={
+                  item.id === "chat" && groupRoute
+                    ? groupPath(groupRoute.groupId)
+                    : hrefFor(item.id)
+                }
+              />
+            ))}
           {pinnedPlugins.map((entry) => (
             <SidebarNavLink
               active={entry.pluginId === activePluginId}
@@ -146,6 +161,12 @@ export function AppSidebar({
               to={entry.href}
             />
           ))}
+          <SidebarMoreMenu
+            automationUnreadTotal={automationUnreadTotal}
+            hrefFor={hrefFor}
+            isActive={isActive}
+            items={items.filter((item) => MORE_PAGE_IDS.includes(item.id))}
+          />
         </div>
         {groupRoute ? (
           <GroupRecents groupId={groupRoute.groupId} key={groupRoute.groupId} />
@@ -183,14 +204,14 @@ function SidebarCollapseButton({ onToggle }: { onToggle: () => void }) {
   return (
     <Button
       aria-label="Collapse sidebar"
-      className="shrink-0 self-center bg-muted text-muted-foreground hover:text-foreground"
+      className="shrink-0 self-center text-muted-foreground hover:text-foreground"
       onClick={onToggle}
       size="icon-sm"
       title="Collapse sidebar"
       type="button"
       variant="ghost"
     >
-      <LayoutAlignLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
+      <PanelLeftIcon aria-hidden className="size-4" strokeWidth={1.5} />
     </Button>
   );
 }
@@ -200,31 +221,18 @@ function SidebarNavLink({
   icon: Icon,
   active,
   to,
-  onPrefetch,
-  badge,
 }: {
   item: NavItem;
   icon: ElementType;
   active: boolean;
   to: string;
-  onPrefetch?: () => void;
-  badge?: number;
 }) {
-  const showBadge = Boolean(badge && badge > 0);
-  const badgeLabel = badge && badge > 99 ? "99+" : String(badge ?? "");
-
   return (
     <Link
       aria-current={active ? "page" : undefined}
-      aria-label={
-        showBadge
-          ? `${item.label}, ${badge} unread automation run${badge === 1 ? "" : "s"}`
-          : item.label
-      }
+      aria-label={item.label}
       className="sidebar-nav-link"
       data-active={active || undefined}
-      onFocus={onPrefetch}
-      onMouseEnter={onPrefetch}
       title={item.description}
       to={to}
     >
@@ -234,14 +242,89 @@ function SidebarNavLink({
         strokeWidth={1.75}
       />
       <span className="sidebar-nav-label truncate">{item.label}</span>
-      {showBadge ? (
-        <span
-          aria-hidden
-          className="sidebar-nav-label ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 font-medium text-[10px] text-primary-foreground tabular-nums leading-none"
-        >
-          {badgeLabel}
-        </span>
-      ) : null}
     </Link>
   );
+}
+
+/** Lights up for the pages in it, and carries the unread count of Automations. */
+function SidebarMoreMenu({
+  automationUnreadTotal,
+  hrefFor,
+  isActive,
+  items,
+}: {
+  automationUnreadTotal: number;
+  hrefFor: (id: PageId) => string;
+  isActive: (id: PageId) => boolean;
+  items: NavItem[];
+}) {
+  const prefetchAppData = usePrefetchAppData();
+
+  const unreadLabel =
+    automationUnreadTotal > 0
+      ? `, ${automationUnreadTotal} unread automation run${automationUnreadTotal === 1 ? "" : "s"}`
+      : "";
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`More${unreadLabel}`}
+        className="sidebar-nav-link"
+        data-active={items.some((item) => isActive(item.id)) || undefined}
+      >
+        <MoreHorizontalIcon
+          aria-hidden="true"
+          className="sidebar-nav-icon"
+          strokeWidth={1.75}
+        />
+        <span className="sidebar-nav-label truncate">More</span>
+        <UnreadBadge count={automationUnreadTotal} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="min-w-48">
+        {items.map((item) => {
+          const active = isActive(item.id);
+          const isAutomations = item.id === "automations";
+
+          return (
+            <DropdownMenuItem
+              aria-label={`${item.label}${isAutomations ? unreadLabel : ""}`}
+              className={cn(
+                "h-8 gap-2.5 px-2 text-[13px]",
+                active && "bg-muted font-medium"
+              )}
+              key={item.id}
+              onFocus={isAutomations ? prefetchAppData : undefined}
+              render={
+                <Link
+                  aria-current={active ? "page" : undefined}
+                  to={hrefFor(item.id)}
+                />
+              }
+            >
+              <item.icon
+                aria-hidden="true"
+                className="size-3.5"
+                strokeWidth={1.75}
+              />
+              {item.label}
+              {isAutomations ? (
+                <UnreadBadge count={automationUnreadTotal} />
+              ) : null}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function UnreadBadge({ count }: { count: number }) {
+  return count > 0 ? (
+    <span
+      aria-hidden
+      className="ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 font-medium text-[10px] text-primary-foreground tabular-nums leading-none"
+    >
+      {count > 99 ? "99+" : count}
+    </span>
+  ) : null;
 }

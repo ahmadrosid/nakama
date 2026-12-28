@@ -2,9 +2,15 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
 import { usePromptInputController } from "@/components/ai-elements/prompt-input-context";
+import { ChatComposer } from "@/components/chat/chat-composer";
 import { ChatDictationButton } from "@/components/chat/chat-dictation-button";
+import {
+  AuthContext,
+  type AuthContextValue,
+} from "@/context/auth-context-shared";
 import { client } from "@/lib/client";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -422,4 +428,70 @@ test("starts recording under StrictMode (mounted ref resets on remount)", async 
   await click("Dictate with microphone");
   await waitFor(() => queryButton("Send voice") !== null);
   expect(queryButton("Send voice")).not.toBeNull();
+});
+
+test("a code chat hides its permission mode and Plan chip while recording", async () => {
+  installMediaMocks();
+  mockModel("9router-stt::selfhosted-stt/whisper-1");
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  cleanups.push(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <AuthContext.Provider
+            value={
+              /* SAFETY: the composer reads only activeOrg and user. */
+              { activeOrg: null, user: null } as AuthContextValue
+            }
+          >
+            <PromptInputProvider>
+              <ChatComposer
+                busy={false}
+                canStop={false}
+                chatStatus="ready"
+                currentModelSelection={null}
+                error={null}
+                onLeavePlanMode={() => undefined}
+                onModelChange={() => undefined}
+                onSubmit={() => undefined}
+                permission={{
+                  canAsk: true,
+                  mode: "full",
+                  onChange: () => undefined,
+                }}
+                planMode
+                profileId="agent-a"
+                providerConfigured
+                providerModelGroups={[]}
+                renderModelLabel={() => "Sonnet 5.5"}
+              />
+            </PromptInputProvider>
+          </AuthContext.Provider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+  );
+
+  await waitFor(() => queryButton("Dictate with microphone") !== null);
+  expect(queryButton("Permissions: Full access")).not.toBeNull();
+  expect(queryButton("Turn off plan mode")).not.toBeNull();
+
+  await click("Dictate with microphone");
+  await waitFor(() => queryButton("Send voice") !== null);
+  expect(queryButton("Permissions: Full access")).toBeNull();
+  expect(queryButton("Turn off plan mode")).toBeNull();
+
+  await click("Discard recording");
+  await waitFor(() => queryButton("Dictate with microphone") !== null);
+  expect(queryButton("Permissions: Full access")).not.toBeNull();
+  expect(queryButton("Turn off plan mode")).not.toBeNull();
 });
