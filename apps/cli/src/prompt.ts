@@ -2,6 +2,7 @@ import * as readline from "node:readline/promises";
 import type { ImageAttachment } from "@nakama/core";
 import { serializeStyledLine, styledLine } from "./styled-text";
 import { consumeTerminalInput } from "./terminal-input";
+import { stripAnsi } from "./text-measure";
 
 export class PromptCancelledError extends Error {
   constructor() {
@@ -47,7 +48,7 @@ export async function promptLine(
  */
 export function createLineReader(
   input: NodeJS.ReadableStream & { isTTY?: boolean } = process.stdin,
-  output: NodeJS.WritableStream = process.stdout
+  output: NodeJS.WritableStream & { isTTY?: boolean } = process.stdout
 ) {
   // Keys typed on a terminal during a reply belong to the Esc listener.
   if (input.isTTY) {
@@ -70,7 +71,14 @@ export function createLineReader(
         throw new PromptCancelledError();
       }
 
-      return { text: line.value.trimEnd() };
+      const text = line.value.trimEnd();
+
+      // The terminal does not echo piped input, so show which line gets the reply.
+      if (output.isTTY) {
+        output.write(`${stripAnsi(text)}\n`);
+      }
+
+      return { text };
     },
   };
 }

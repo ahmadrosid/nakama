@@ -348,6 +348,26 @@ describe("non-TTY slash commands and EOF", () => {
     }
   });
 
+  test.each([
+    [true, "> hello\n> "],
+    [false, "> > "],
+  ])(
+    "shows a piped line on a terminal only (terminal: %s)",
+    async (isTTY, shown) => {
+      const input = new PassThrough();
+      const output = Object.assign(new PassThrough(), { isTTY });
+      const reader = promptModule.createLineReader(input, output);
+      input.end("hello\n");
+
+      expect(await reader.next("> ")).toEqual({ text: "hello" });
+      await expect(reader.next("> ")).rejects.toBeInstanceOf(
+        promptModule.PromptCancelledError
+      );
+      output.end();
+      expect((await output.toArray()).join("")).toBe(shown);
+    }
+  );
+
   test("treats EOF as clean cancellation", async () => {
     const input = new PassThrough();
     const output = new PassThrough();
