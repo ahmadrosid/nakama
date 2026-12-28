@@ -291,6 +291,7 @@ import {
   isCostEstimated,
   netraMaxOutputTokens,
   readApiKeyForInstance,
+  resolveCompactAtPercent,
   resolveModelLimits,
 } from "../providers";
 import {
@@ -8975,6 +8976,8 @@ export class AgentService {
 
     const { instance, model } = resolved;
 
+    const compactAtPercent = resolveCompactAtPercent();
+
     const limits = resolveModelLimits(
       instance.type,
       model,
@@ -8982,7 +8985,7 @@ export class AgentService {
     );
 
     if (instance.type !== "netra") {
-      return limits;
+      return { ...limits, compactAtPercent };
     }
 
     // Netra is not in the static catalog. A limit saved on the model wins,
@@ -8996,6 +8999,7 @@ export class AgentService {
     );
 
     return {
+      compactAtPercent,
       contextWindow:
         saved?.contextWindow ?? reported.contextWindow ?? limits.contextWindow,
       maxOutputTokens:
