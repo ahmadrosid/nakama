@@ -51,9 +51,9 @@ import {
   resolveStartupProfile,
 } from "./profile";
 import {
+  createLineReader,
   PromptCancelledError,
   type PromptLineResult,
-  promptLine,
 } from "./prompt";
 import { styledLine } from "./styled-text";
 import { TerminalInput } from "./terminal-input";
@@ -1996,12 +1996,14 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
     }
   }
 
+  const reader = createLineReader();
+
   try {
     while (true) {
       let promptResult: PromptLineResult;
 
       try {
-        promptResult = await promptLine("> ");
+        promptResult = await reader.next("> ");
       } catch (error) {
         if (error instanceof PromptCancelledError) {
           break;
@@ -2130,6 +2132,7 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
       busyDrops = 0;
     }
   } finally {
+    reader.close();
     await jobs.stop();
     disableRawModeIfActive(process.stdin);
 
