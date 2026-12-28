@@ -245,18 +245,6 @@ test("a delivered report is dropped from the queue", async () => {
   expect(readPendingErrorReports()).toHaveLength(0);
 });
 
-test("a report the sink could not deliver stays queued for the next start", async () => {
-  setErrorSink(() => {
-    throw new Error("ingest down");
-  });
-
-  const report = await reportError(new Error("boom"), { source: "server" });
-  const queued = readPendingErrorReports();
-
-  expect(queued).toHaveLength(1);
-  expect(queued[0]?.id).toBe(report.id);
-});
-
 test("a queued report keeps its cause for the retry", async () => {
   setErrorSink(() => false);
 

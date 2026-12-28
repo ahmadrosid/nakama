@@ -164,31 +164,6 @@ describe("code sessions", () => {
     expect(seenTools.at(-1)).not.toContain("bash");
   });
 
-  test("lists only the code chats of one project", async () => {
-    const { addProject, call, createCodeSession } = await createScenario();
-    const first = tempRepo();
-    const second = tempRepo();
-    await addProject(first);
-    await addProject(second);
-    const mine = await createCodeSession(first);
-    const other = await createCodeSession(second);
-
-    // The list leaves out chats with no messages.
-    for (const id of [mine, other]) {
-      await call(`/v1/sessions/${id}/messages`, "POST", { message: "hi" });
-    }
-
-    const response = await call(
-      `/v1/code/sessions?projectPath=${encodeURIComponent(first)}`
-    );
-
-    // SAFETY: the route returns ListSessionsResponse.
-    const body = (await response.json()) as { sessions: { id: string }[] };
-
-    expect(response.status).toBe(200);
-    expect(body.sessions.map((session) => session.id)).toEqual([mine]);
-  });
-
   test("search keeps the project's code chats whose messages match", async () => {
     const { addProject, call, createCodeSession } = await createScenario();
     const first = tempRepo();

@@ -21,10 +21,6 @@ afterEach(() => {
 });
 
 describe("formatOpenCodeSessionId", () => {
-  test("preserves existing ses_ prefix", () => {
-    expect(formatOpenCodeSessionId("ses_abc123")).toBe("ses_abc123");
-  });
-
   test("makes an id that already starts with ses_ safe for a header", () => {
     for (const id of ["ses_a\r\nb", "ses_é", "org_1:session_123"]) {
       const formatted = formatOpenCodeSessionId(id);

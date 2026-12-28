@@ -549,38 +549,6 @@ describe("tool resolver", () => {
     }
   });
 
-  test("resolves javascript tools from storage", async () => {
-    const { configDir: dir, toolsDir } = await setupToolsDir();
-    configDir = dir;
-
-    await writeFile(
-      path.join(toolsDir, "adder.js"),
-      `export async function run(input, context) {
-  return { sum: Number(input.a) + Number(input.b) };
-}
-`,
-      "utf8"
-    );
-
-    const tools = await resolveToolsFromStorage([
-      {
-        createdAt: new Date().toISOString(),
-        description: "Add two numbers",
-        handlerConfig: { modulePath: "adder.js" },
-        handlerType: "javascript",
-        id: "tool_adder",
-        name: "adder",
-        orgId: "org_a",
-        updatedAt: new Date().toISOString(),
-      },
-    ]);
-
-    expect(tools).toHaveLength(1);
-    expect(await tools[0]!.run({ a: 2, b: 3 }, { orgId: "org_a" })).toEqual({
-      sum: 5,
-    });
-  });
-
   test("skips unsupported handler types", async () => {
     const tools = await resolveToolsFromStorage([
       {

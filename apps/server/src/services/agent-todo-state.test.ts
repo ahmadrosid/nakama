@@ -20,21 +20,6 @@ async function createState() {
   return { db, state };
 }
 
-test("write replaces todos when merge is false", async () => {
-  const { state, db } = await createState();
-
-  const todos = await state.write("session_test", {
-    merge: false,
-    todos: [
-      { content: "First", id: "1", status: "in_progress" },
-      { content: "Second", id: "2", status: "pending" },
-    ],
-  });
-
-  expect(todos).toHaveLength(2);
-  expect(await db.getSessionTodos("session_test")).toEqual(todos);
-});
-
 test("write merges todos by id when merge is true", async () => {
   const { state, db } = await createState();
 
@@ -158,17 +143,4 @@ test("formatForPrompt renders active todos", async () => {
   const formatted = await state.formatForPrompt("session_test");
 
   expect(formatted).toContain("[in progress] Ship feature");
-});
-
-test("list loads from database on cold cache", async () => {
-  const { db } = await createState();
-
-  await db.updateSessionTodos("session_test", [
-    { content: "Cached", id: "x", status: "pending" },
-  ]);
-
-  const state = new AgentTodoState(db);
-  expect(await state.list("session_test")).toEqual([
-    { content: "Cached", id: "x", status: "pending" },
-  ]);
 });

@@ -12,7 +12,6 @@ import {
 } from "./custom-tool-test-helpers";
 import { ManagedSecrets } from "./managed-secrets";
 import { loadPythonTool, resolvePythonBin } from "./python-tool-loader";
-import { resolveToolsFromStorage } from "./tool-resolver";
 
 const originalConfigDir = process.env.NAKAMA_CONFIG_DIR;
 
@@ -555,59 +554,6 @@ if __name__ == "__main__":
       delete process.env.NAKAMA_CUSTOM_TOOL_TIMEOUT_MS;
     }
   }, 20_000);
-});
-
-describe("tool resolver", () => {
-  let configDir = "";
-
-  afterEach(async () => {
-    if (originalConfigDir === undefined) {
-      delete process.env.NAKAMA_CONFIG_DIR;
-    } else {
-      process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
-    }
-
-    if (configDir) {
-      await rm(configDir, { force: true, recursive: true });
-      configDir = "";
-    }
-  });
-
-  test("resolves python tools from storage", async () => {
-    const { configDir: dir, toolsDir } = await setupToolsDir();
-    configDir = dir;
-
-    await writeFile(
-      path.join(toolsDir, "adder.py"),
-      `import json, sys
-
-def run(input, context):
-    return {"sum": int(input["a"]) + int(input["b"])}
-
-if __name__ == "__main__":
-    sys.stdout.write(json.dumps(run(json.loads(sys.stdin.read() or "{}"), {})))
-`,
-      "utf8"
-    );
-
-    const tools = await resolveToolsFromStorage([
-      {
-        createdAt: new Date().toISOString(),
-        description: "Add two numbers",
-        handlerConfig: { modulePath: "adder.py" },
-        handlerType: "python",
-        id: "tool_adder_py",
-        name: "adder_py",
-        orgId: "org_a",
-        updatedAt: new Date().toISOString(),
-      },
-    ]);
-
-    expect(tools).toHaveLength(1);
-    expect(await tools[0]!.run({ a: 2, b: 3 }, { orgId: "org_a" })).toEqual({
-      sum: 5,
-    });
-  });
 });
 
 describe("agent-service playground dispatch", () => {

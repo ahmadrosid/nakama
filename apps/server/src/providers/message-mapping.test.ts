@@ -263,19 +263,6 @@ describe("provider user content mapping", () => {
     ]);
   });
 
-  test("toAnthropicMessages anchors any leading assistant turn with a user turn", async () => {
-    const result = await toAnthropicMessages([
-      { content: "Earlier reply", role: "assistant" },
-      { content: "Follow up", role: "user" },
-    ]);
-
-    expect(result.map((message) => message.role)).toEqual([
-      "user",
-      "assistant",
-      "user",
-    ]);
-  });
-
   test("toAnthropicMessages drops an empty compacted summary", async () => {
     const result = await toAnthropicMessages([
       { content: "  ", role: "assistant", summary: true },

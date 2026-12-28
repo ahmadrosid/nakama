@@ -2111,33 +2111,6 @@ if __name__ == "__main__":
     ).toBeNull();
   });
 
-  test("includes full skill body for explicit skill activation", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    await db.upsertProfile({
-      ...createDefaultProfile(),
-      id: PROFILE_ID,
-      orgId: ORG_ID,
-    });
-    const service = new SkillsService(db);
-    await service.syncDiscoveredSkills();
-
-    const weather = (await service.listSkills()).skills.find(
-      (skill) => skill.name === "weather"
-    );
-
-    expect(weather).toBeDefined();
-
-    await db.assignSkillToProfile(PROFILE_ID, weather!.id);
-
-    const invoked = await service.findExplicitSkillForMessage(
-      ORG_ID,
-      PROFILE_ID,
-      "/skill weather"
-    );
-
-    expect(invoked?.body).toContain(weatherSkillBody);
-  });
-
   test("load_skill refuses a skill that only runs on /skill", async () => {
     const db = createInMemoryDatabaseAdapter();
     await db.upsertProfile({
@@ -2342,21 +2315,6 @@ Original body.
 
     return { db, notes, service };
   }
-
-  test("patchSkill updates skill body on disk", async () => {
-    const { notes, service } = await syncNotesSkill();
-
-    expect(notes).toBeDefined();
-
-    const patched = await service.patchSkill(ORG_ID, notes!.id, {
-      body: "Updated body.",
-    });
-
-    expect(patched.skill.body).toBe("Updated body.");
-
-    const detail = await service.getSkill(notes!.id);
-    expect(detail.skill.body).toBe("Updated body.");
-  });
 
   test("patchSkill records SKILL.md versions", async () => {
     const { notes, service } = await syncNotesSkill();

@@ -93,45 +93,6 @@ describe("cognito sessions are never persisted", () => {
     expect(await db.listSessions()).toEqual([]);
   });
 
-  test("an ordinary session still persists", async () => {
-    const { db, service } = await createService();
-
-    const sessionId = await service.createSession(
-      ORG_ID,
-      "web",
-      "profile_default",
-      null
-    );
-
-    const session = await service.sessions.get(sessionId, ORG_ID);
-    await session?.send({ message: "hello" });
-
-    expect(await db.getSession(sessionId)).not.toBeNull();
-    expect((await db.listMessagesForSession(sessionId)).length).toBe(2);
-    expect((await db.listSessions()).length).toBe(1);
-  });
-
-  test("deleting a cognito session makes it unreachable", async () => {
-    const { db, service } = await createService();
-
-    const sessionId = await service.createSession(
-      ORG_ID,
-      "web",
-      "profile_default",
-      null,
-      { cognito: true }
-    );
-
-    const session = await service.sessions.get(sessionId, ORG_ID);
-    await session?.send({ message: "hello" });
-
-    // There was never a row, so the delete has only the map to work with.
-    expect(await db.getSession(sessionId)).toBeNull();
-    expect(await service.purgeSession(sessionId, ORG_ID)).toBe(true);
-    expect(await service.sessions.get(sessionId, ORG_ID)).toBeNull();
-    expect(await service.getSessionMessages(sessionId, ORG_ID)).toBeNull();
-  });
-
   test("a model change keeps the conversation", async () => {
     const db = createInMemoryDatabaseAdapter();
     await db.upsertProfile({

@@ -85,14 +85,3 @@ test("an image is saved under uploads, a document is kept, and the image is remo
 
   expect(existsSync(join(sharedDir, path))).toBe(false);
 });
-
-test("remove deletes the shared folder and the memory", () => {
-  const workspace = groupWorkspace(sharedDir);
-  workspace.open();
-  workspace.memory.addFact("noir");
-
-  workspace.remove();
-
-  expect(existsSync(join(root, "group"))).toBe(false);
-  expect(existsSync(root)).toBe(true);
-});

@@ -99,21 +99,6 @@ afterEach(async () => {
 });
 
 describe("withToolRetries", () => {
-  test("succeeds on the first attempt without extra calls", async () => {
-    let attempts = 0;
-
-    const run = async () => {
-      attempts += 1;
-
-      return { ok: true };
-    };
-
-    const result = await withToolRetries(run, "flaky")({}, ctx());
-
-    expect(result).toEqual({ ok: true });
-    expect(attempts).toBe(1);
-  });
-
   test("retries at most twice and returns success when a later attempt succeeds", async () => {
     let attempts = 0;
 

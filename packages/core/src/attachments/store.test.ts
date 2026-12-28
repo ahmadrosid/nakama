@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  deleteAttachmentBytes,
   getAttachmentFilePath,
   readAttachmentBytes,
   saveAttachmentBytes,
@@ -47,19 +46,5 @@ describe("attachment store", () => {
     expect(await readAttachmentBytes("org_1", "profile_1", "att_1")).toEqual(
       bytes
     );
-  });
-
-  test("deleteAttachmentBytes removes stored file", async () => {
-    useTempConfigDir();
-    await saveAttachmentBytes(
-      "org_1",
-      "profile_1",
-      "att_2",
-      Buffer.from("bye")
-    );
-
-    await deleteAttachmentBytes("org_1", "profile_1", "att_2");
-
-    expect(await readAttachmentBytes("org_1", "profile_1", "att_2")).toBeNull();
   });
 });

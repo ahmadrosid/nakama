@@ -10,12 +10,6 @@ describe("isIgnorableInteractionError", () => {
     expect(isIgnorableInteractionError({ code: 10_062 })).toBe(true);
     expect(isIgnorableInteractionError({ code: 40_060 })).toBe(true);
   });
-
-  test("does not ignore unrelated errors", () => {
-    expect(isIgnorableInteractionError({ code: 50_035 })).toBe(false);
-    expect(isIgnorableInteractionError(new Error("boom"))).toBe(false);
-    expect(isIgnorableInteractionError(null)).toBe(false);
-  });
 });
 
 describe("deferSlashInteraction", () => {

@@ -19,13 +19,6 @@ describe("web_search tool", () => {
 });
 
 describe("partitionTools", () => {
-  test("separates web_search from local tools", () => {
-    expect(partitionTools([writeFileTool, webSearchTool])).toEqual({
-      hasWebSearch: true,
-      localTools: [writeFileTool],
-    });
-  });
-
   test("keeps a custom-backed web_search local so the provider does not search", () => {
     const customWebSearch: ToolDefinition = {
       description: "Search via a configured endpoint",

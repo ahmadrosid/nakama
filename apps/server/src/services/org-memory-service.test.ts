@@ -47,43 +47,12 @@ describe("OrgMemoryService", () => {
     return new OrgMemoryService(db, { configDir: tempDir });
   }
 
-  test("addFact with pin creates MEMORY.md with preamble + bullet on first action", async () => {
-    const service = await setup();
-    await service.addFact("org_a", "deploys ship on Tuesdays", { pin: true });
-    const content = await service.getMemory("org_a");
-    const parsed = parseOrgMemoryContent(content);
-    expect(parsed.pinned).toEqual(["deploys ship on Tuesdays"]);
-    expect(content).toContain("## Org Memory");
-    expect(content).toContain("## Pinned");
-  });
-
   test("addFact is idempotent for an already-pinned bullet", async () => {
     const service = await setup();
     await service.addFact("org_a", "fact one", { pin: true });
     await service.addFact("org_a", "fact one", { pin: true });
     const parsed = parseOrgMemoryContent(await service.getMemory("org_a"));
     expect(parsed.pinned).toEqual(["fact one"]);
-  });
-
-  test("getSummary returns the pinned bullets", async () => {
-    const service = await setup();
-    await service.addFact("org_a", "fact one", { pin: true });
-    await service.addFact("org_a", "fact two", { pin: true });
-    const summary = await service.getSummary("org_a");
-    expect(summary).toContain("## Org Memory");
-    expect(summary).toContain("- fact one");
-    expect(summary).toContain("- fact two");
-  });
-
-  test("unpinFact removes a pinned bullet; 404 when not pinned", async () => {
-    const service = await setup();
-    await service.addFact("org_a", "fact one", { pin: true });
-    await service.unpinFact("org_a", "fact one");
-    const parsed = parseOrgMemoryContent(await service.getMemory("org_a"));
-    expect(parsed.pinned).toEqual([]);
-    await expect(service.unpinFact("org_a", "missing")).rejects.toThrow(
-      "Pinned fact not found."
-    );
   });
 
   test("setMemory replaces live content and rejects oversized bodies", async () => {

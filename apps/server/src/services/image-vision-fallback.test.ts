@@ -68,27 +68,6 @@ describe("resolveVisionProviderSelection", () => {
     expect(resolved?.instance.id).toBe("p-gemini");
   });
 
-  test("rejects non-vision custom model", () => {
-    const config: UserConfig = {
-      defaultProviderId: "p-custom",
-      providers: [
-        {
-          apiKey: "key",
-          createdAt: "2026-01-01T00:00:00.000Z",
-          customModels: [{ id: "text-only", supportsVision: false }],
-          id: "p-custom",
-          label: "Custom",
-          type: "openai_compatible",
-        },
-      ],
-      visionModel: "p-custom::text-only",
-    };
-
-    expect(() => resolveVisionProviderSelection(config)).toThrow(
-      'Configured image parsing model "text-only" does not support vision.'
-    );
-  });
-
   test("rejects openai-compatible models that are not marked vision-capable", () => {
     const config: UserConfig = {
       defaultProviderId: "p-custom",

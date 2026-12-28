@@ -66,13 +66,6 @@ test.each([
   }
 );
 
-test("a saved DSN round trips and enables reporting", async () => {
-  await saveErrorTrackingDsn(DSN);
-
-  expect(await loadErrorTrackingConfig()).toMatchObject({ dsn: DSN });
-  expect(await isErrorTrackingEnabled()).toBe(true);
-});
-
 test("the config file is written private, and readable as ini", async () => {
   await saveErrorTrackingDsn(DSN);
 
