@@ -274,6 +274,35 @@ test("--continue starts a new chat when there is no earlier one", async () => {
   expect(chat.sentTo).toEqual(["current"]);
 });
 
+test("--continue fails, without a new chat, when the chat cannot load", async () => {
+  // SAFETY: These fields cover every profile value read before the load.
+  const selected = { id: "test", model: null, name: "Test" } as ProfileSummary;
+  const client = new NakamaClient();
+  const createSession = spyOn(client, "createSession");
+
+  const startup = spyOn(profile, "resolveStartupProfile").mockResolvedValue({
+    profile: selected,
+    profileId: selected.id,
+  });
+
+  spyOn(client, "listSessions").mockResolvedValue({ sessions: [NEW] });
+  spyOn(client, "getSessionJobs").mockResolvedValue({
+    jobs: [],
+    pending: false,
+    wakeups: 0,
+  });
+  spyOn(client, "getSessionMessages").mockRejectedValue(new Error("down"));
+
+  try {
+    await expect(
+      runChat({ channel: "cli", client, continueLast: true })
+    ).rejects.toThrow("down");
+    expect(createSession).not.toHaveBeenCalled();
+  } finally {
+    startup.mockRestore();
+  }
+});
+
 test("/resume waits while a reply streams", async () => {
   await using chat = await openChat();
   const release = Promise.withResolvers<void>();
