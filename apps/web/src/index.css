@@ -704,9 +704,16 @@
   }
 
   /* macOS, sidebar open: the bar is the top of the sidebar, with no line of
-     its own below it. */
+     its own below it in Code mode. */
   html[data-desktop] .desktop-title-bar[data-on-sidebar] {
     @apply border-r border-b-0 pr-3;
+  }
+
+  /* Agent mode: the line of the page header continues over the rail and the
+     sidebar. */
+  html[data-desktop]
+    .desktop-title-bar[data-on-sidebar]:has(+ * [data-profile-rail]) {
+    @apply border-b;
   }
 
   /* macOS, sidebar hidden: the bar floats over the left end of the page
