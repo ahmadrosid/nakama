@@ -279,7 +279,11 @@ export function sendShortcut() {
 
 export function onFormKeys(onCancel?: () => void) {
   return (event: KeyboardEvent<HTMLElement>) => {
-    if (event.nativeEvent.isComposing) {
+    if (
+      event.nativeEvent.isComposing ||
+      !(event.target instanceof Node) ||
+      !event.currentTarget.contains(event.target)
+    ) {
       return;
     }
 
@@ -291,6 +295,16 @@ export function onFormKeys(onCancel?: () => void) {
       onCancel();
     }
   };
+}
+
+export const TITLE_MAX_LENGTH = 256;
+
+export const BODY_MAX_LENGTH = 65_536;
+
+export function preventTitleSubmit(event: KeyboardEvent<HTMLElement>) {
+  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+    event.preventDefault();
+  }
 }
 
 export const RepositoryContext = createContext<string | null>(null);

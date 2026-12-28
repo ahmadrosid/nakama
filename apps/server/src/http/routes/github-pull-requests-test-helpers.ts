@@ -1,5 +1,6 @@
 import { afterEach, beforeEach } from "bun:test";
 import {
+  appendFileSync,
   chmodSync,
   mkdirSync,
   mkdtempSync,
@@ -273,9 +274,18 @@ export type CodeRequestBody = Record<
 
 export async function codeRequest(
   pathname: string,
-  { body, member = false }: { body?: CodeRequestBody; member?: boolean } = {}
+  {
+    body,
+    databaseAdapter = createInMemoryDatabaseAdapter(),
+    member = false,
+    signal,
+  }: {
+    body?: CodeRequestBody;
+    databaseAdapter?: ReturnType<typeof createInMemoryDatabaseAdapter>;
+    member?: boolean;
+    signal?: AbortSignal;
+  } = {}
 ) {
-  const databaseAdapter = createInMemoryDatabaseAdapter();
   const { app } = createMinimalHonoApp({ databaseAdapter });
 
   const admin = await setupFreshInstallSession(
@@ -315,6 +325,7 @@ export async function codeRequest(
         orgId
       ),
       method: body ? "POST" : "GET",
+      signal,
     })
   );
 }
@@ -487,4 +498,50 @@ export function fakeGhHttpError(status: number) {
 
 export function fakeGhReply(reply: JsonValue) {
   fakeGh(`printf '%s' '${JSON.stringify(reply)}'`);
+}
+
+export const jq = Bun.which("jq");
+
+export function fork() {
+  appendFileSync(
+    path.join(projectFolder(), ".git", "config"),
+    '[remote "upstream"]\n\turl = git@github.com:upstream/app.git\n'
+  );
+}
+
+export function compare(head = "topic", base = "main") {
+  return codeRequest(
+    `pull-request-compare?${new URLSearchParams({ base, head, path: projectFolder() })}`
+  );
+}
+
+export function fakeCompare(
+  compareScript: string,
+  pulls: unknown[] = [],
+  canonical = REPOSITORY,
+  missing?: "base" | "head"
+) {
+  const moved =
+    canonical.split("/")[0].toLowerCase() !== REPOSITORY.split("/")[0];
+
+  fakeGh(`printf '%s\\n' "$2" >> '${argsFile()}.calls'
+${
+  moved
+    ? `case "$2" in
+  */compare/*...acme%3A*) printf '%s' '{"status":"404","message":"Not Found"}'; exit 1 ;;
+  */pulls*head=acme%3A*) printf '%s' '[]' | "${jq}" -r "$4"; exit 0 ;;
+esac`
+    : ""
+}
+case "$2" in
+  */compare/*) printf '%s' "$2" > '${argsFile()}.compare'; ${compareScript} ;;
+  */pulls[?]*) printf '%s' "$2" > '${argsFile()}.pulls'; printf '%s' '${JSON.stringify(pulls)}' | "${jq}" -r "$4" ;;
+  */branches/*)
+    case "$2" in
+      */branches/${missing === "base" ? "main" : missing === "head" ? "topic" : "unused"})
+        printf '%s' '{"status":"404","message":"Branch not found"}'; exit 1 ;;
+    esac
+    printf '%s' '{"name":"exists"}' ;;
+  *) printf '%s' '{"full_name":"${canonical}"}' ;;
+esac`);
 }

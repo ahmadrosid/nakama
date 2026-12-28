@@ -1,4 +1,4 @@
-import { CheckmarkCircle01Icon } from "hugeicons-react";
+import { AlertCircleIcon, CheckmarkCircle01Icon } from "hugeicons-react";
 import { useToasts } from "./toast";
 import { cn } from "./utils";
 
@@ -20,10 +20,17 @@ export function Toaster() {
           key={item.id}
           role="status"
         >
-          <CheckmarkCircle01Icon
-            aria-hidden="true"
-            className="mt-0.5 size-5 shrink-0 text-emerald-400"
-          />
+          {item.kind === "error" ? (
+            <AlertCircleIcon
+              aria-hidden="true"
+              className="mt-0.5 size-5 shrink-0 text-destructive"
+            />
+          ) : (
+            <CheckmarkCircle01Icon
+              aria-hidden="true"
+              className="mt-0.5 size-5 shrink-0 text-emerald-400"
+            />
+          )}
           <p className="flex-1 text-foreground text-sm">{item.message}</p>
           {item.action ? (
             <button
