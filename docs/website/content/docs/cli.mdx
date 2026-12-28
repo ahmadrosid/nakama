@@ -59,6 +59,7 @@ A remote server must be set up before you connect to it.
 |---|---|
 | `--org`, `-o <id>` | Organization ID or slug |
 | `--profile`, `-p <id>` | Profile ID or name |
+| `--continue`, `-c` | Continue your newest CLI chat with the profile |
 | `--theme light\|dark` | Terminal theme (also `NAKAMA_THEME`) |
 
 Set `NAKAMA_ORG_ID` to skip org selection when you belong to multiple organizations.
@@ -68,7 +69,10 @@ Examples:
 ```bash
 bun run cli -- --org docs-demo --profile default
 bun run cli -- --theme light
+bun run cli -- --continue
 ```
+
+`--continue` opens the same chat that `/resume` lists first. If there is no earlier chat, it starts a new one. It also works from a pipe, for example `echo "And the tests?" | bun run cli -- --continue`.
 
 ## Slash commands
 

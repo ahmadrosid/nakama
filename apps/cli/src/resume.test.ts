@@ -41,7 +41,9 @@ const OLD = chatSummary("old", "2026-01-01T00:00:00.000Z");
 const NEW = chatSummary("new", "2026-01-03T00:00:00.000Z");
 
 /** The sticky chat on a scripted server, with every transcript line recorded. */
-async function openChat() {
+async function openChat(
+  options: { continueLast?: boolean; sessions?: SessionSummary[] } = {}
+) {
   // SAFETY: These fields cover every profile value read by these tests.
   const selected = { id: "test", model: null, name: "Test" } as ProfileSummary;
   const client = new NakamaClient();
@@ -49,13 +51,14 @@ async function openChat() {
   const exit = new AbortController();
   const shown: string[] = [];
   const sentTo: string[] = [];
+  const opened: string[] = [];
   const create = client.createChatSession.bind(client);
   const reply = { release: Promise.resolve() };
   let composer = "";
   let menu: string[] = [];
 
   const list = spyOn(client, "listSessions").mockResolvedValue({
-    sessions: [OLD, NEW],
+    sessions: options.sessions ?? [OLD, NEW],
   });
 
   const messages: ChatMessage[] = [
@@ -81,6 +84,7 @@ async function openChat() {
 
   const openSession = (id: string) => {
     const session = create(id, "cli");
+    opened.push(id);
 
     session.sendStream = async () => {
       sentTo.push(id);
@@ -162,6 +166,7 @@ async function openChat() {
   const chat = runChat({
     channel: "cli",
     client,
+    continueLast: options.continueLast,
     offline: true,
     signal: exit.signal,
   });
@@ -178,6 +183,7 @@ async function openChat() {
       }
     },
     composer: () => composer,
+    opened,
     async enter(text: string, done: () => boolean) {
       if (text) {
         emit(text);
@@ -239,6 +245,33 @@ test("/resume brings back the model of the chat", async () => {
     false,
     true,
   ]);
+});
+
+test("--continue opens the newest chat without creating one", async () => {
+  await using chat = await openChat({ continueLast: true });
+
+  expect(chat.opened).toEqual(["new"]);
+  expect(chat.shown).toEqual([
+    'resumed: Resumed "Title new". Folder: /srv/billing',
+    "user: How many retries?",
+    "reply: Three.",
+    `output: ${JOB_ENDED_PREFIX}bun test`,
+    "reply: Tests passed.",
+    "user: [attachment]",
+  ]);
+
+  await chat.enter("Raise it", () => chat.sentTo.length === 1);
+  await chat.enter("Thanks", () => chat.sentTo.length === 2);
+  expect(chat.sentTo).toEqual(["new", "new"]);
+  // The old wake-up reply is in the history, so it does not print again.
+  expect(chat.shown.slice(6)).toEqual(["user: Raise it", "user: Thanks"]);
+});
+
+test("--continue starts a new chat when there is no earlier one", async () => {
+  await using chat = await openChat({ continueLast: true, sessions: [] });
+
+  await chat.enter("hello", () => chat.sentTo.length === 1);
+  expect(chat.sentTo).toEqual(["current"]);
 });
 
 test("/resume waits while a reply streams", async () => {

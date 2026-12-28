@@ -53,6 +53,7 @@ Commands:
 Options:
   --server <url>          Connect to a server or prefill the login form
   --org <id|slug>         Choose the starting organization
+  --continue, -c          Continue the newest CLI chat of the profile
   --theme <dark|light>    Choose the terminal theme
   --helper, --help, -h    Show this help
 
@@ -238,6 +239,9 @@ try {
     channel: "cli",
     client,
     codingWorkspaceRoot: workFolder,
+    continueLast: process.argv
+      .slice(2)
+      .some((arg) => arg === "--continue" || arg === "-c"),
     offline: !health.providerConfigured,
     profileId: cliProfile.profileId,
     signal: abortController.signal,

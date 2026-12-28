@@ -171,6 +171,8 @@ interface RunChatOptions {
   channel: AgentChannel;
   client: NakamaClient;
   codingWorkspaceRoot?: string;
+  /** Open the newest chat of the profile instead of a new one. */
+  continueLast?: boolean;
   offline?: boolean;
   profileId?: CliProfileOptions["profileId"];
   signal?: AbortSignal;
@@ -397,6 +399,45 @@ function formatBusyDropLine(dropCount: number): string {
   return "[busy]";
 }
 
+interface EarlierChat {
+  chat: SessionSummary;
+  history: SessionMessagesResponse;
+  /** Wake-up replies that are already in the history. */
+  wakeups: number;
+}
+
+async function loadEarlierChat(
+  client: NakamaClient,
+  chat: SessionSummary
+): Promise<EarlierChat> {
+  // Read before the history, so a wake-up reply between the two still shows.
+  const { wakeups } = await client.getSessionJobs(chat.id);
+  const history = await client.getSessionMessages(chat.id);
+
+  return { chat, history, wakeups };
+}
+
+async function listEarlierChats(
+  client: NakamaClient,
+  profileId: string,
+  channel: AgentChannel,
+  currentSessionId?: string
+): Promise<SessionSummary[]> {
+  const { sessions } = await client.listSessions(profileId, channel, {
+    limit: RESUME_PAGE_SIZE,
+  });
+
+  return resumableChats(sessions, currentSessionId);
+}
+
+function formatResumedLine({ chat, history }: EarlierChat): string {
+  const folder = history.codingWorkspaceRoot
+    ? formatCliDisplayPath(history.codingWorkspaceRoot)
+    : "agent's own folder";
+
+  return `Resumed "${chatTitle(chat)}". Folder: ${folder}`;
+}
+
 export async function runChat(options: RunChatOptions): Promise<void> {
   const startup = await resolveStartupProfile(options.client, {
     profileId: options.profileId,
@@ -405,19 +446,41 @@ export async function runChat(options: RunChatOptions): Promise<void> {
   let currentProfileId = startup.profileId;
   let currentProfile = startup.profile;
 
-  let session = await options.client.createSession(options.channel, {
-    codingWorkspaceRoot: options.codingWorkspaceRoot,
-    profileId: currentProfileId,
-  });
+  const [lastChat] = options.continueLast
+    ? await listEarlierChats(options.client, currentProfileId, options.channel)
+    : [];
+
+  const earlier = lastChat && (await loadEarlierChat(options.client, lastChat));
+
+  if (earlier?.history.model) {
+    currentProfile = { ...currentProfile, model: earlier.history.model };
+  }
+
+  let session = earlier
+    ? options.client.createChatSession(earlier.chat.id, options.channel)
+    : await options.client.createSession(options.channel, {
+        codingWorkspaceRoot: options.codingWorkspaceRoot,
+        profileId: currentProfileId,
+      });
 
   const terminalInput = new TerminalInput();
   const renderer = new TerminalRenderer(terminalInput);
   const useStickyInput = renderer.apply();
 
   printLine(` Profile: ${currentProfile.name} (${currentProfile.id})`);
-  printLine(
-    ` Folder: ${options.codingWorkspaceRoot ? formatCliDisplayPath(options.codingWorkspaceRoot) : "agent's own folder"}`
-  );
+
+  if (!earlier) {
+    printLine(
+      ` Folder: ${options.codingWorkspaceRoot ? formatCliDisplayPath(options.codingWorkspaceRoot) : "agent's own folder"}`
+    );
+
+    if (options.continueLast) {
+      printLine(" No earlier chats for this profile. This is a new chat.");
+    }
+  } else if (!useStickyInput) {
+    printLine(` ${formatResumedLine(earlier)}`);
+  }
+
   console.log("");
 
   if (options.offline) {
@@ -449,6 +512,7 @@ export async function runChat(options: RunChatOptions): Promise<void> {
     await runStickyChat({
       currentProfile,
       currentProfileId,
+      earlier,
       onProfileChange: (profileId, profile) => {
         currentProfileId = profileId;
         currentProfile = profile;
@@ -467,6 +531,7 @@ export async function runChat(options: RunChatOptions): Promise<void> {
 
   await runBlockingChat({
     currentProfileId,
+    earlier,
     onSessionChange: (next) => {
       session = next;
     },
@@ -520,6 +585,8 @@ async function loadChatCache(
 
 interface ChatContext {
   currentProfileId: string;
+  /** The chat that `--continue` opened. */
+  earlier?: EarlierChat;
   onSessionChange: (session: RemoteChatSession) => void;
   options: RunChatOptions;
   session: RemoteChatSession;
@@ -1392,13 +1459,12 @@ async function runStickyChat(
 
     if (!chatId) {
       try {
-        const { sessions } = await options.client.listSessions(
+        resumeChats = await listEarlierChats(
+          options.client,
           currentProfileId,
           options.channel,
-          { limit: RESUME_PAGE_SIZE }
+          session.id
         );
-
-        resumeChats = resumableChats(sessions, session.id);
       } catch (error) {
         writeOutput(`Could not list earlier chats: ${formatError(error)}`);
 
@@ -1427,9 +1493,8 @@ async function runStickyChat(
     switchingChat = true;
 
     try {
-      // Read before the history, so a wake-up reply between the two still shows.
-      const { wakeups } = await options.client.getSessionJobs(chat.id);
-      const history = await options.client.getSessionMessages(chat.id);
+      const earlier = await loadEarlierChat(options.client, chat);
+      const { history } = earlier;
 
       // A background job of the open chat can start a reply during the load.
       if (isStreaming) {
@@ -1440,7 +1505,7 @@ async function runStickyChat(
 
       session = options.client.createChatSession(chat.id, options.channel);
       context.onSessionChange(session);
-      jobs.resume(wakeups);
+      jobs.resume(earlier.wakeups);
       resumeChats = [];
       lastUserMessage = null;
 
@@ -1452,7 +1517,7 @@ async function runStickyChat(
         ...currentProfile,
         model: history.model ?? profileModel ?? null,
       };
-      showResumedChat(chat, history);
+      showResumedChat(earlier);
     } catch (error) {
       writeOutput(`Could not load that chat: ${formatError(error)}`);
     } finally {
@@ -1462,19 +1527,10 @@ async function runStickyChat(
     return "handled";
   }
 
-  function showResumedChat(
-    chat: SessionSummary,
-    history: SessionMessagesResponse
-  ): void {
-    const folder = history.codingWorkspaceRoot
-      ? formatCliDisplayPath(history.codingWorkspaceRoot)
-      : "agent's own folder";
+  function showResumedChat(earlier: EarlierChat): void {
+    renderer.appendResumedLine(formatResumedLine(earlier));
 
-    renderer.appendResumedLine(
-      `Resumed "${chatTitle(chat)}". Folder: ${folder}`
-    );
-
-    for (const [index, message] of history.messages.entries()) {
+    for (const [index, message] of earlier.history.messages.entries()) {
       // The steps it covers are still shown, so this summary is only for the
       // model. A summary at the start stands in for removed messages.
       if (message.role === "assistant" && message.summary && index > 0) {
@@ -1693,6 +1749,11 @@ async function runStickyChat(
     terminalInput,
   });
 
+  if (context.earlier) {
+    jobs.resume(context.earlier.wakeups);
+    showResumedChat(context.earlier);
+  }
+
   syncPendingMessages();
   prompt.start();
 
@@ -1788,6 +1849,10 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
       }
     },
   });
+
+  if (context.earlier) {
+    jobs.resume(context.earlier.wakeups);
+  }
 
   /** Prints the reply that the server started because a job ended. */
   async function followWake(): Promise<void> {
