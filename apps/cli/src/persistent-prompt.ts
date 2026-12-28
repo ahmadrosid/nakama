@@ -35,7 +35,7 @@ export interface PersistentPromptOptions {
 
 export class PersistentPrompt {
   private readonly prefix: string;
-  private readonly renderer: Pick<TerminalRenderer, "setComposerState">;
+  private readonly renderer: PersistentPromptOptions["renderer"];
   private readonly terminalInput: Pick<TerminalInput, "onInput">;
   private readonly getSuggestions: (input: string) => PromptSuggestion[];
   private readonly onSubmit: (result: PromptLineResult) => void | Promise<void>;
@@ -49,6 +49,7 @@ export class PersistentPrompt {
   private value = "";
   private textPastes: { start: number; end: number }[] = [];
   private attachedImages: ImageAttachment[] = [];
+  private notice: string | undefined;
   private cursorVisible = true;
   private active = false;
   private selectedIndex = 0;
@@ -175,6 +176,7 @@ export class PersistentPrompt {
         all.length > MAX_VISIBLE_SUGGESTIONS
           ? `${this.selectedIndex + 1}/${all.length}`
           : undefined,
+      notice: this.notice,
       prefix: this.prefix,
       selectedIndex: this.selectedIndex - top,
       suggestions,
@@ -188,7 +190,7 @@ export class PersistentPrompt {
   }
 
   private notifyClipboard(message: string): void {
-    process.stderr.write(`\x1b[33m${message}\x1b[0m\n`);
+    this.notice = message;
     this.render();
   }
 
@@ -344,6 +346,11 @@ export class PersistentPrompt {
   private onData = (key: string): void => {
     if (!key) {
       return;
+    }
+
+    if (this.notice) {
+      this.notice = undefined;
+      this.render();
     }
 
     if (
