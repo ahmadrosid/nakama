@@ -480,7 +480,7 @@ describe("create-plugin scaffold", () => {
     const css = await readFile(join(draft, "src", "ui.css"), "utf8");
     await Bun.write(
       join(draft, "src", "ui.css"),
-      css.replace("{", "{ .task-pgae { color: red; }")
+      `${css}\n[data-plugin-id="task-hub"] .task-pgae { color: red; }\n`
     );
 
     const typo = run("build-plugin.mjs", "task-hub", "--design");

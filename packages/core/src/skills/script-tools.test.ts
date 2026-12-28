@@ -65,8 +65,8 @@ test("a module that another script imports is not reported", async () => {
     toolPath: null,
   });
 
-  expect(resolved.issues.map(({ path }) => path)).toEqual([
-    "scripts/spare.mjs",
+  expect(resolved.issues.map((issue) => issue.path)).toEqual([
+    path.join("scripts", "spare.mjs"),
   ]);
   await rm(directory, { force: true, recursive: true });
 });
