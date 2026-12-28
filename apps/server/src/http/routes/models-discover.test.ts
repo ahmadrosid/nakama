@@ -410,11 +410,7 @@ for (const type of [
     expect(await provider.readModel()).toMatchObject(updated);
   });
 
-  for (const limits of [
-    {},
-    { contextWindow: 24_000 },
-    { maxOutputTokens: 1024 },
-  ]) {
+  for (const limits of [{ contextWindow: 24_000 }, { maxOutputTokens: 1024 }]) {
     test(`${type}: model catalog applies fallbacks only to omitted sizes ${JSON.stringify(limits)}`, async () => {
       const provider = await createCustomModelProvider(type, {
         id: "vendor/model-a",

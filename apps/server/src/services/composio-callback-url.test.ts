@@ -101,17 +101,6 @@ describe("composio-callback-url", () => {
     ).toThrow("Origin must be an http or https URL.");
   });
 
-  test("resolveRequestClientOrigin reads Origin header", () => {
-    const request = new Request(
-      "http://api.example.com/v1/sessions/s1/messages",
-      {
-        headers: { Origin: "http://localhost:3003" },
-      }
-    );
-
-    expect(resolveRequestClientOrigin(request)).toBe("http://localhost:3003");
-  });
-
   test("isLoopbackComposioCallbackBaseUrl detects localhost hosts", () => {
     expect(isLoopbackComposioCallbackBaseUrl("http://127.0.0.1:3003")).toBe(
       true

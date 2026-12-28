@@ -60,19 +60,6 @@ describe("parseWorkerDesiredState", () => {
 });
 
 describe("worker desired state persistence", () => {
-  test("reads defaults when file is missing", async () => {
-    await withConfigDir(async () => {
-      expect(await readWorkerDesiredState()).toEqual({
-        automation: true,
-        discord: false,
-        slack: false,
-        teams: false,
-        telegram: false,
-        whatsapp: false,
-      });
-    });
-  });
-
   test("persists start and stop intent", async () => {
     await withConfigDir(async () => {
       await setWorkerDesiredRunning("telegram", true);

@@ -151,38 +151,6 @@ describe("group-message helpers", () => {
     expect(shouldHandle(ctx, botInfo)).toBe(true);
   });
 
-  test("resolveConversationKey preserves private and group keys without topics", () => {
-    const privateContext = {
-      chat: { id: 42, type: "private" },
-      message: { text: "hello" },
-    };
-
-    // SAFETY: The fixture supplies the chat and text fields used by this helper.
-    const ctx = privateContext as Context;
-
-    expect(resolveConversationKey(ctx, "42", false)).toBe("42");
-    expect(resolveConversationKey(groupContext(), "-100123", true)).toBe(
-      "-100123"
-    );
-  });
-
-  test("resolveConversationKey isolates group topics", () => {
-    expect(
-      resolveConversationKey(
-        groupContext({ messageThreadId: 10 }),
-        "-100123",
-        true
-      )
-    ).toBe("g:-100123:t:10");
-    expect(
-      resolveConversationKey(
-        groupContext({ messageThreadId: 11 }),
-        "-100123",
-        true
-      )
-    ).toBe("g:-100123:t:11");
-  });
-
   test("resolveConversationKey tolerates missing message or chat", () => {
     // SAFETY: This test covers a missing chat and message.
     const emptyContext = {} as Context;

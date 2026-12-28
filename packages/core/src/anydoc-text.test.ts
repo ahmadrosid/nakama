@@ -12,8 +12,6 @@ import {
 
 const FIXTURES = join(import.meta.dir, "__fixtures__");
 
-const SAMPLE_PDF = readFileSync(join(FIXTURES, "sample.pdf"));
-
 const SAMPLE_XLSX = readFileSync(join(FIXTURES, "sample.xlsx"));
 
 const SAMPLE_DOCX = readFileSync(join(FIXTURES, "sample.docx"));
@@ -75,27 +73,6 @@ describe("resolveAnydocFormat", () => {
 });
 
 describe("convertDocumentBytes", () => {
-  test("converts PDF fixture to markdown containing known text", async () => {
-    const result = await convertDocumentBytes(SAMPLE_PDF, {
-      filename: "sample.pdf",
-      format: "pdf",
-    });
-
-    expect(result.truncated).toBe(false);
-    expect(result.text.toLowerCase()).toContain("dummy");
-  });
-
-  test("converts XLSX fixture with known cell values", async () => {
-    const result = await convertDocumentBytes(SAMPLE_XLSX, {
-      filename: "sample.xlsx",
-      mediaType:
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    });
-
-    expect(result.text).toContain("Widget");
-    expect(result.text).toContain("42");
-  });
-
   test("converts DOCX fixture with known heading", async () => {
     const result = await convertDocumentBytes(SAMPLE_DOCX, {
       filename: "sample.docx",

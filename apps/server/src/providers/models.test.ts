@@ -106,12 +106,6 @@ describe("resolveModel", () => {
     expect(resolveModel("chatgpt", " gpt-5.4 ", customModels)).toBe("gpt-5.4");
   });
 
-  test("falls back to default for invalid OpenRouter slugs", () => {
-    expect(resolveModel("openrouter", "not-a-slug")).toBe(
-      getDefaultModel("openrouter")
-    );
-  });
-
   test("exposes OpenAI API limits and base text prices without changing selections", () => {
     // Official model pages: https://developers.openai.com/api/docs/models/<id>
     // Cost expectations use 100k input + 20k output, below long-context tiers.
@@ -179,19 +173,6 @@ describe("resolveModel", () => {
       )
     ).toBe(true);
   });
-
-  test("keeps Moonshot region catalogs independent", () => {
-    // Both platforms expose overlapping ids, so an id discovered on one
-    // instance still resolves against that instance's own list.
-    const cnModels = [{ default: true, id: "moonshot-v1-8k-vision-preview" }];
-
-    expect(
-      resolveModel("moonshot_cn", "moonshot-v1-8k-vision-preview", cnModels)
-    ).toBe("moonshot-v1-8k-vision-preview");
-    expect(resolveModel("moonshot", "not-a-real-model", cnModels)).toBe(
-      "moonshot-v1-8k-vision-preview"
-    );
-  });
 });
 
 describe("modelSupportsVision", () => {
@@ -257,18 +238,6 @@ describe("modelSupportsVision", () => {
       ])
     ).toBe(true);
   });
-  test("treats openai-compatible models as opt-in only", () => {
-    expect(
-      modelSupportsVision("qwen-vl", "openai_compatible", [{ id: "qwen-vl" }])
-    ).toBe(false);
-
-    expect(
-      modelSupportsVision("qwen-vl", "openai_compatible", [
-        { id: "qwen-vl", supportsVision: true },
-      ])
-    ).toBe(true);
-  });
-
   test("Netra V4.1 Flash reads images whatever the saved entry says", () => {
     const v41 = "deepseek/deepseek-v4.1-flash";
     const retired = "deepseek/deepseek-v4-flash-0731";

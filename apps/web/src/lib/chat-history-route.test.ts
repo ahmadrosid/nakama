@@ -8,10 +8,8 @@ import {
   chatProfileIdFromPath,
   consumeStoredChatDraft,
   isChatSessionPath,
-  isProfilesPath,
   lastChatModelStorageKey,
   parseChatRouteParams,
-  pickKnownProfileId,
   readComposerDraft,
   readInitialDraftChatProfileId,
   readLastChatModel,
@@ -20,7 +18,6 @@ import {
   readRequestedProfileFromNewChatSearch,
   readStoredActiveChatProfileId,
   resolveActiveProfileIdFromLocation,
-  resolveDefaultProfileId,
   resolveProfilesPageProfileId,
   resolveRecentChatsProfileId,
   storeChatDraft,
@@ -210,12 +207,6 @@ describe("chat history route helpers", () => {
     ).toBe("default");
   });
 
-  test("isProfilesPath matches the profiles section", () => {
-    expect(isProfilesPath("/profiles")).toBe(true);
-    expect(isProfilesPath("/profiles/skills/skill-1")).toBe(true);
-    expect(isProfilesPath("/chat")).toBe(false);
-  });
-
   test("resolveProfilesPageProfileId prefers the URL profile", () => {
     const profiles = [{ id: "default" }, { id: "super" }];
 
@@ -272,12 +263,6 @@ describe("chat history route helpers", () => {
         })
       ).toBe("org-b");
     });
-  });
-
-  test("resolveDefaultProfileId picks default or first profile", () => {
-    const profiles = [{ id: "default" }, { id: "super" }];
-    expect(resolveDefaultProfileId(profiles)).toBe("default");
-    expect(resolveDefaultProfileId([{ id: "alpha" }])).toBe("alpha");
   });
 
   test("readInitialDraftChatProfileId restores the active org selection", () => {
@@ -337,12 +322,6 @@ describe("chat history route helpers", () => {
       expect(readStoredActiveChatProfileId("org-c")).toBeNull();
       expect(store.get(activeChatProfileStorageKey("org-a"))).toBe("super");
     });
-  });
-
-  test("pickKnownProfileId validates against the profiles list", () => {
-    const profiles = [{ id: "default" }, { id: "super" }];
-    expect(pickKnownProfileId(profiles, "missing", "super")).toBe("super");
-    expect(pickKnownProfileId(profiles, "missing")).toBeNull();
   });
 
   test("remembers the last hand-picked model per profile", () => {

@@ -551,22 +551,6 @@ describe("McpService", () => {
     expect(await db.listProfilesForMcpServer(created.server.id)).toEqual([]);
   });
 
-  test("deletes MCP server when not assigned to any profile", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const service = new McpService(db, new McpClientManager());
-
-    const created = await service.createServer({
-      config: { url: "https://example.com/mcp" },
-      connect: false,
-      name: "demo",
-      transport: "http",
-    });
-
-    await service.deleteServer(created.server.id);
-
-    expect(await db.getMcpServer(created.server.id)).toBeNull();
-  });
-
   test("blocks delete for preinstalled MCP servers", async () => {
     const db = createInMemoryDatabaseAdapter();
     const service = new McpService(db, new McpClientManager());

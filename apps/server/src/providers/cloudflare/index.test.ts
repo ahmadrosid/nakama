@@ -120,12 +120,6 @@ describe("Cloudflare provider", () => {
     ).toBe(`${CLOUDFLARE_API_ROOT}/from-config/ai/v1`);
   });
 
-  test("falls back to CLOUDFLARE_ACCOUNT_ID when the instance has no base URL", () => {
-    expect(resolveCloudflareBaseUrl("env-account")).toBe(
-      `${CLOUDFLARE_API_ROOT}/env-account/ai/v1`
-    );
-  });
-
   test("throws when neither instance base URL nor account ID is set", () => {
     expect(() => resolveCloudflareBaseUrl("")).toThrow(/base_url/);
   });

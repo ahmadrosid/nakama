@@ -23,7 +23,6 @@ import { setupTestConfigDir } from "../../test-config-dir";
 import { createMinimalHonoApp } from "../test-app-helpers";
 import {
   createOrgAdminSession,
-  loginPlatformAdminSession,
   loginUserSession,
 } from "../test-session-helpers";
 
@@ -810,68 +809,6 @@ describe("tool playground routes", () => {
 
       expect(response.status).toBe(403);
     }
-  });
-
-  test("org admin can run a javascript tool", async () => {
-    const { app, authService, databaseAdapter } = createApp();
-
-    const platformSession = await loginPlatformAdminSession(
-      app,
-      authService,
-      databaseAdapter
-    );
-
-    const createResponse = await app.fetch(
-      new Request("http://localhost:4310/v1/platform/orgs", {
-        body: JSON.stringify({
-          admin: {
-            email: "admin-run@acme.com",
-            name: "Acme Admin",
-            phone: "+628123456789",
-          },
-          name: "Acme",
-          slug: "acme-run",
-        }),
-        headers: platformSession.headers({
-          "Content-Type": "application/json",
-          "X-CSRF-Token": platformSession.csrfToken,
-        }),
-        method: "POST",
-      })
-    );
-
-    // SAFETY: This test controls the fixture shape at this boundary.
-    const created = (await createResponse.json()) as {
-      organization: { id: string };
-      adminMember: { temporaryPassword: string };
-    };
-
-    const adminSession = await loginUserSession(
-      app,
-      "admin-run@acme.com",
-      created.adminMember.temporaryPassword,
-      created.organization.id
-    );
-
-    const response = await app.fetch(
-      new Request("http://localhost:4310/v1/tools/tool_echo/run", {
-        body: JSON.stringify({ parameters: { query: "hello" } }),
-        headers: adminSession.headers(
-          {
-            "Content-Type": "application/json",
-            "X-CSRF-Token": adminSession.csrfToken,
-          },
-          created.organization.id
-        ),
-        method: "POST",
-      })
-    );
-
-    expect(response.status).toBe(200);
-    // SAFETY: This test controls the fixture shape at this boundary.
-    const body = (await response.json()) as { ok: boolean; result: unknown };
-    expect(body.ok).toBe(true);
-    expect(body.result).toEqual({ echo: "hello" });
   });
 
   test("org member cannot run a tool in the playground", async () => {

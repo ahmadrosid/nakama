@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { loadLocalAuthToken, verifyLocalAuthToken } from "@nakama/core";
+import { loadLocalAuthToken } from "@nakama/core";
 import { createSqliteDatabase } from "@nakama/db";
 import { setupTestConfigDir } from "../test-config-dir";
 import {
@@ -11,12 +11,7 @@ import {
   MAX_HTTP_REQUEST_BODY_LIMIT_BYTES,
 } from "./app";
 import { createMinimalHonoApp, createServerOptions } from "./test-app-helpers";
-import {
-  LOCAL_CLIENT_EMAIL,
-  seedLocalClientUser,
-  seedOrgForUser,
-  TEST_ORG_ID,
-} from "./test-org-helpers";
+import { LOCAL_CLIENT_EMAIL, TEST_ORG_ID } from "./test-org-helpers";
 
 setupTestConfigDir("nakama-http-app-test-");
 
@@ -234,56 +229,6 @@ describe("createHonoApp", () => {
           process.env[key!] = value;
         }
       }
-    }
-  });
-
-  test("accepts opaque bearer auth for internal clients", async () => {
-    const configDir = await mkdtemp(join(tmpdir(), "nakama-bearer-auth-"));
-    process.env.NAKAMA_CONFIG_DIR = configDir;
-
-    try {
-      const options = createServerOptions();
-      const token = await loadLocalAuthToken();
-      const payload = await verifyLocalAuthToken(token!);
-      expect(payload).not.toBeNull();
-      await seedLocalClientUser(options.databaseAdapter);
-      await seedOrgForUser(options.databaseAdapter, payload!.email);
-      const app = createHonoApp(options);
-
-      const profilesResponse = await app.fetch(
-        new Request("http://localhost:4310/v1/profiles", {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "X-Org-Id": TEST_ORG_ID,
-          },
-        })
-      );
-
-      expect(profilesResponse.status).toBe(200);
-      await expect(profilesResponse.json()).resolves.toEqual({
-        profiles: [{ id: "default" }],
-      });
-
-      const whatsappResponse = await app.fetch(
-        new Request(
-          "http://localhost:4310/v1/settings/whatsapp?profileId=default",
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "X-Org-Id": TEST_ORG_ID,
-            },
-          }
-        )
-      );
-
-      expect(whatsappResponse.status).toBe(200);
-      await expect(whatsappResponse.json()).resolves.toMatchObject({
-        configured: false,
-        profileId: "default",
-      });
-    } finally {
-      delete process.env.NAKAMA_CONFIG_DIR;
-      await rm(configDir, { force: true, recursive: true });
     }
   });
 

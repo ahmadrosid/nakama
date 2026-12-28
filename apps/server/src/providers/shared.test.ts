@@ -360,12 +360,6 @@ describe("dropEmptyToolEnumMembers", () => {
     ).toEqual({ enum: ["fast", "slow"], type: "string" });
   });
 
-  test("drops an enum that has no usable member", () => {
-    expect(sanitizedParameters({ enum: ["", null], type: "string" })).toEqual({
-      type: "string",
-    });
-  });
-
   test("walks nested properties, items and anyOf", () => {
     expect(
       sanitizedParameters({

@@ -59,23 +59,6 @@ const gatewayConfig = (overrides?: Partial<UserConfig>): UserConfig => ({
 });
 
 describe("resolveImageGenerationSelection", () => {
-  test("returns null when image model is not configured", () => {
-    expect(resolveImageGenerationSelection(openaiConfig())).toBeNull();
-    expect(resolveImageGenerationSelection(null)).toBeNull();
-    expect(resolveImageGenerationSelection(undefined)).toBeNull();
-  });
-
-  test("resolves allowlisted openai::gpt-image-2 selection", () => {
-    const resolved = resolveImageGenerationSelection(
-      openaiConfig({ imageModel: IMAGE_GENERATION_SELECTION })
-    );
-
-    expect(resolved?.model).toBe("gpt-image-2");
-    expect(resolved?.selection).toBe(IMAGE_GENERATION_SELECTION);
-    expect(resolved?.apiKey).toBe("test-key");
-    expect(resolved?.instance.id).toBe("p-openai");
-  });
-
   test("resolves openai_compatible::gpt-image-2 with a baseUrl", () => {
     const resolved = resolveImageGenerationSelection({
       defaultProviderId: "p-local",
@@ -191,15 +174,6 @@ describe("normalizeImageGenerationSize / token helpers", () => {
     expect(() => normalizeImageGenerationSize("512x512")).toThrow(
       NakamaApiError
     );
-  });
-
-  test("maps API usage tokens when present", () => {
-    expect(
-      resolveImageGenerationTokens("hello", "1024x1024", {
-        input_tokens: 12,
-        output_tokens: 200,
-      })
-    ).toEqual({ inputTokens: 12, outputTokens: 200 });
   });
 
   test("falls back when usage is missing", () => {

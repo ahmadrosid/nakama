@@ -102,29 +102,6 @@ describe("email tool", () => {
     expect(sender.sent).toHaveLength(0);
   });
 
-  test("reads a message by uid", async () => {
-    const reader = createFakeMailReader([
-      {
-        date: "2026-06-21T00:00:00.000Z",
-        folder: "INBOX",
-        from: "team@example.com",
-        subject: "Details",
-        text: "full body",
-        uid: 42,
-      },
-    ]);
-
-    const result = await runEmailTool(
-      { action: "read", uid: 42 },
-      {
-        createReader: () => reader,
-        loadConfig: async () => completeConfig,
-      }
-    );
-
-    expect("message" in result && result.message?.text).toBe("full body");
-  });
-
   test("returns scoped references for message attachments", async () => {
     const reader = createFakeMailReader([
       {

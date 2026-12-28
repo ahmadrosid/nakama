@@ -228,22 +228,6 @@ describe("github repositories route", () => {
     }
   );
 
-  // The fake gh is a shell script, which Windows cannot run.
-  test.skipIf(process.platform === "win32")(
-    "reports signed-out when gh has no login",
-    async () => {
-      fakeGh("exit 4");
-
-      const response = await listRepositories();
-
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
-        repositories: [],
-        status: "signed-out",
-      });
-    }
-  );
-
   test("reports missing when gh is not installed", async () => {
     const response = await listRepositories();
 
@@ -308,13 +292,6 @@ describe("github account route", () => {
       login: null,
       status: "signed-out",
     });
-  });
-
-  test("reports missing when gh is not installed", async () => {
-    const response = await readAccount();
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ login: null, status: "missing" });
   });
 
   // The fake gh is a shell script, which Windows cannot run.

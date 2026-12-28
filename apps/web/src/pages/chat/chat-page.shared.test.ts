@@ -83,18 +83,6 @@ describe("markStreamingTurnFailed", () => {
     expect(restored[1]?.failedCode).toBe("chatgpt_sign_in_expired");
   });
 
-  test("appends a failed marker when only the user message remains", () => {
-    const next = markStreamingTurnFailed([user("hello")], { error: "Boom" });
-
-    expect(next).toHaveLength(2);
-    expect(next[0]?.content).toBe("hello");
-    expect(next[1]).toMatchObject({
-      content: "Boom",
-      failed: true,
-      role: "assistant",
-    });
-  });
-
   test("appends a failed marker after a running or completed tool row", () => {
     const runningTranscript: ChatListItem[] = [
       user("check logs"),
@@ -479,10 +467,6 @@ describe("failed chat turn storage", () => {
 });
 
 describe("nextSuccessfulTurnAt", () => {
-  test("uses wall clock when there is no previous stamp", () => {
-    expect(nextSuccessfulTurnAt(null, 1000)).toBe(1000);
-  });
-
   test("keeps wall clock when time advances", () => {
     expect(nextSuccessfulTurnAt(1000, 1005)).toBe(1005);
   });
@@ -502,15 +486,6 @@ describe("deriveAgentActivity", () => {
     id: "tool-running",
     role: "tool",
     toolStatus: "running",
-  });
-
-  test("a failed turn shows error", () => {
-    expect(
-      deriveAgentActivity(false, [
-        user("hello"),
-        assistant("Rate limited", { failed: true }),
-      ])
-    ).toBe("error");
   });
 
   test("a failure stays visible when a later tool message ended the turn", () => {

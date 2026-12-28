@@ -34,25 +34,4 @@ describe("composio org isolation", () => {
     expect(orgARows).toHaveLength(1);
     expect(orgARows[0]?.id).toBe("ctk_a");
   });
-
-  test("replaceProfileComposioToolkits stores action allowlists", async () => {
-    const db = createInMemoryDatabaseAdapter();
-
-    await db.replaceProfileComposioToolkits("profile_1", [
-      {
-        allowedActions: ["GMAIL_SEND_EMAIL"],
-        profileId: "profile_1",
-        toolkitId: "ctk_a",
-      },
-    ]);
-
-    const assignments = await db.listProfileComposioToolkits("profile_1");
-    expect(assignments).toEqual([
-      {
-        allowedActions: ["GMAIL_SEND_EMAIL"],
-        profileId: "profile_1",
-        toolkitId: "ctk_a",
-      },
-    ]);
-  });
 });

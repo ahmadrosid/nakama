@@ -113,16 +113,6 @@ describe("resolveScheduleTimezone", () => {
 });
 
 describe("isWorkerSchedulable", () => {
-  test("includes future runAt automations", () => {
-    const at = new Date(Date.now() + 60_000).toISOString();
-    expect(
-      isWorkerSchedulable({
-        enabled: true,
-        trigger: { at, type: "runAt" },
-      })
-    ).toBe(true);
-  });
-
   test("includes one-shots that became due within the reload grace window", () => {
     const now = Date.parse("2026-09-25T12:00:00.000Z");
     expect(

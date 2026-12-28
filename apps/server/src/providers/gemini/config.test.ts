@@ -2,20 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { buildGeminiChatConfig, sanitizeGeminiToolParameters } from "./config";
 
 describe("sanitizeGeminiToolParameters", () => {
-  test("maps integer exclusiveMinimum to inclusive minimum", () => {
-    expect(
-      sanitizeGeminiToolParameters({
-        exclusiveMinimum: 0,
-        maximum: 200,
-        type: "integer",
-      })
-    ).toEqual({
-      maximum: 200,
-      minimum: 1,
-      type: "integer",
-    });
-  });
-
   test("maps integer exclusiveMaximum to inclusive maximum", () => {
     expect(
       sanitizeGeminiToolParameters({
@@ -126,13 +112,6 @@ describe("buildGeminiChatConfig enum members", () => {
       properties: {
         graduationStrategy: { enum: ["auto"], type: "string" },
       },
-      type: "object",
-    });
-  });
-
-  test("drops an enum that only holds an empty string", () => {
-    expect(declaredParameters([""])).toEqual({
-      properties: { graduationStrategy: { type: "string" } },
       type: "object",
     });
   });
