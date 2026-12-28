@@ -7,6 +7,7 @@ import type {
 } from "@nakama/core";
 import {
   estimateUserContentTokens,
+  NakamaApiError,
   stripImagesForCompaction,
 } from "@nakama/core";
 
@@ -406,8 +407,19 @@ export async function compactHistory(
     system: COMPACTION_SYSTEM,
   });
 
+  const summary =
+    result.content.trim() || result.assistantMessage.content.trim();
+
+  // A blank summary would erase the older messages from the model's context.
+  if (!summary) {
+    throw new NakamaApiError(
+      "The model returned an empty summary, so the chat was not compacted. Try again.",
+      502
+    );
+  }
+
   const summaryMessage: Extract<ChatMessage, { role: "assistant" }> = {
-    content: result.content.trim() || result.assistantMessage.content.trim(),
+    content: summary,
     role: "assistant",
     summary: true,
   };
