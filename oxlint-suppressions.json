@@ -175,10 +175,10 @@
   },
   "apps/platform/slack/src/socket.test.ts": {
     "guardrails/no-fixed-sleep": {
-      "count": 14
+      "count": 9
     },
     "typescript/no-floating-promises": {
-      "count": 5
+      "count": 4
     }
   },
   "apps/platform/teams/src/chat-handler.channel.test.ts": {
