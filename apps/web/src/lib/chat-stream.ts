@@ -1143,10 +1143,16 @@ export const composerShellClass = cn(
   "[&_[data-slot=input-group]]:rounded-xl [&_[data-slot=input-group]]:border [&_[data-slot=input-group]]:border-border [&_[data-slot=input-group]]:shadow-xs [&_[data-slot=input-group]]:transition-[box-shadow,border-color]"
 );
 
+/** The text at the full width, and a row of buttons under it. */
+export const composerShellMultiLineClass = cn(
+  composerShellClass,
+  "[&_[data-slot=input-group]]:gap-2 [&_[data-slot=input-group]]:p-1.5 [&_[data-slot=input-group]]:pt-2.5 sm:[&_[data-slot=input-group]]:p-1.5 sm:[&_[data-slot=input-group]]:pt-2.5"
+);
+
 /** One row: +, text, actions. The actions wrap under the text when the box is too narrow. */
 export const composerShellSingleLineClass = cn(
   composerShellClass,
-  "[&_[data-slot=input-group]]:flex-row [&_[data-slot=input-group]]:flex-wrap [&_[data-slot=input-group]]:items-end [&_[data-slot=input-group]]:gap-1 [&_[data-slot=input-group]]:p-1.5 sm:[&_[data-slot=input-group]]:p-1.5"
+  "[&_[data-slot=input-group]]:flex-row [&_[data-slot=input-group]]:flex-wrap [&_[data-slot=input-group]]:items-end [&_[data-slot=input-group]]:gap-y-1 [&_[data-slot=input-group]]:p-1.5 sm:[&_[data-slot=input-group]]:p-1.5"
 );
 
 export const composerShellCompactClass =

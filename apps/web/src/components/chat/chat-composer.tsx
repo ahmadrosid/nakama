@@ -145,6 +145,7 @@ import {
   composerInputGroupClass,
   composerShellClass,
   composerShellCompactClass,
+  composerShellMultiLineClass,
   composerShellSingleLineClass,
   composerToolbarClass,
 } from "@/lib/chat-stream";
@@ -240,7 +241,10 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
   sessionUsage?: ChatUsage | null;
   showOfflineHint?: boolean;
   showTips?: boolean;
-  /** Puts the text and the buttons in one row, for an open chat. */
+  /**
+   * Puts the text and the buttons in one row, for an open chat. Text that
+   * needs a second line moves the buttons to a row under it.
+   */
   singleLine?: boolean;
   thinkingEffort?: string;
   thinkingEffortDisabled?: boolean;
@@ -260,28 +264,35 @@ const EMPTY_SKILLS: SkillSummary[] = [];
 
 const NO_AGENT_COMMANDS: AcpSessionCommand[] = [];
 
-function ChatComposerNotice({
+/** What sits around the box: a notice above it, the error, and with `tray` a gray tray that also holds the options bar. */
+function ChatComposerFrame({
+  children,
   error,
   headerNotice,
   showTips,
+  tray,
 }: {
+  children: ReactNode;
   error: string | null;
   headerNotice?: ReactNode;
   showTips: boolean;
+  tray: boolean;
 }) {
-  if (error) {
-    return <ChatComposerError message={error} />;
-  }
+  const notice = headerNotice || (showTips ? <ChatTips /> : null);
 
-  if (headerNotice) {
-    return headerNotice;
-  }
-
-  if (showTips) {
-    return <ChatTips />;
-  }
-
-  return null;
+  return (
+    <>
+      {error ? null : notice}
+      <div className={tray ? "relative rounded-2xl bg-muted p-1" : undefined}>
+        {error ? (
+          <div className={tray ? "px-3 pt-2.5" : undefined}>
+            <ChatComposerError message={error} />
+          </div>
+        ) : null}
+        {children}
+      </div>
+    </>
+  );
 }
 
 function ChatComposerOfflineHint({
@@ -325,18 +336,38 @@ const FULL_TEXTAREA_CLASS =
 
 /** As tall as the buttons beside it, so one line of text sits level with them. */
 const SINGLE_LINE_TEXTAREA_CLASS =
-  "max-h-36 min-h-8 px-1 py-1 text-base leading-6 [scrollbar-gutter:stable] placeholder:text-muted-foreground sm:text-sm";
+  "max-h-36 min-h-8 py-1 pr-1 pl-0 text-base leading-6 [scrollbar-gutter:stable] placeholder:text-muted-foreground sm:text-sm";
+
+/** Starts level with the + under it. */
+const MULTI_LINE_TEXTAREA_CLASS =
+  "max-h-36 min-h-6 px-2.5 py-0 text-base leading-6 [scrollbar-gutter:stable] placeholder:text-muted-foreground sm:text-sm";
+
+/** One line of SINGLE_LINE_TEXTAREA_CLASS is 32px high, and two are 56px. */
+const SINGLE_LINE_MAX_HEIGHT = 40;
 
 const MINIMAL_TEXTAREA_CLASS =
   "max-h-32 min-h-10 px-1 py-1.5 text-sm leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground";
 
-function composerLayoutClasses(isMinimal: boolean, singleLine: boolean) {
+function composerLayoutClasses(
+  isMinimal: boolean,
+  singleLine: boolean,
+  multiLine: boolean
+) {
   if (isMinimal) {
     return {
       body: undefined,
       footer: "justify-end pt-1.5",
       shell: composerShellCompactClass,
       textarea: MINIMAL_TEXTAREA_CLASS,
+    };
+  }
+
+  if (singleLine && multiLine) {
+    return {
+      body: undefined,
+      footer: "flex-nowrap items-center gap-1.5",
+      shell: composerShellMultiLineClass,
+      textarea: MULTI_LINE_TEXTAREA_CLASS,
     };
   }
 
@@ -397,19 +428,17 @@ function ChatComposerBarePrompt({
   skillPickerKey: string;
 }) {
   const [dictationActive, setDictationActive] = useState(false);
-
-  const classes = composerLayoutClasses(
-    isMinimal,
-    fullProps?.singleLine === true
-  );
+  const [multiLine, setMultiLine] = useState(false);
+  const singleLine = fullProps?.singleLine === true;
+  const classes = composerLayoutClasses(isMinimal, singleLine, multiLine);
 
   return (
-    <>
-      <ChatComposerNotice
-        error={displayError}
-        headerNotice={headerNotice}
-        showTips={showTips}
-      />
+    <ChatComposerFrame
+      error={displayError}
+      headerNotice={headerNotice}
+      showTips={showTips}
+      tray={fullProps?.optionsBelow === true}
+    >
       <PromptInput
         accept={isMinimal ? undefined : ALL_ATTACHMENT_ACCEPT}
         className={classes.shell}
@@ -446,6 +475,7 @@ function ChatComposerBarePrompt({
               isMinimal ? undefined : LONG_PASTE_WORD_THRESHOLD
             }
             onAddCommand={onAddCommand}
+            onMultiLineChange={singleLine ? setMultiLine : undefined}
             placeholder={placeholder}
           />
         </PromptInputBody>
@@ -482,6 +512,7 @@ function ChatComposerBarePrompt({
               dictationActive={dictationActive}
               disabled={disabled}
               onDictationActiveChange={setDictationActive}
+              oneRow={singleLine && !multiLine}
               onStop={onStop}
               props={fullProps}
             />
@@ -493,7 +524,7 @@ function ChatComposerBarePrompt({
         disabled={disabled}
         props={fullProps}
       />
-    </>
+    </ChatComposerFrame>
   );
 }
 
@@ -1112,6 +1143,38 @@ function useKeepComposerFocus(
   }, [textareaRef]);
 }
 
+/** Measures on each edit before paint, and when the box gets narrower. */
+function useMultiLineChange(
+  textareaRef: RefObject<HTMLTextAreaElement | null>,
+  value: string,
+  onChange?: (multiLine: boolean) => void
+) {
+  const empty = value === "";
+
+  const measure = useCallback(() => {
+    const height = textareaRef.current?.scrollHeight ?? 0;
+
+    if (empty) {
+      onChange?.(false);
+    } else if (height > SINGLE_LINE_MAX_HEIGHT) {
+      onChange?.(true);
+    }
+  }, [empty, onChange, textareaRef]);
+
+  useLayoutEffect(measure, [measure, value]);
+
+  useEffect(() => {
+    if (!(onChange && textareaRef.current)) {
+      return;
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(textareaRef.current);
+
+    return () => observer.disconnect();
+  }, [measure, onChange, textareaRef]);
+}
+
 /** What the open `/` or `@` list shows. */
 function useComposerSuggestions({
   availableSkills,
@@ -1167,6 +1230,7 @@ function ChatComposerTextarea({
   disabled,
   className,
   onAddCommand,
+  onMultiLineChange,
   placeholder,
   longPasteWordThreshold,
 }: {
@@ -1174,6 +1238,8 @@ function ChatComposerTextarea({
   disabled: boolean;
   className: string;
   onAddCommand?: (action: ComposerAddCommandAction) => void;
+  /** True when the text needs a second line. False only when it is empty, so the box does not jump while you edit. */
+  onMultiLineChange?: (multiLine: boolean) => void;
   placeholder: string;
   longPasteWordThreshold?: number;
 }) {
@@ -1181,6 +1247,12 @@ function ChatComposerTextarea({
   const attachments = usePromptInputAttachments();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   useKeepComposerFocus(textareaRef);
+
+  useMultiLineChange(
+    textareaRef,
+    controller.textInput.value,
+    onMultiLineChange
+  );
 
   const [slashRange, setSlashRange] = useState<SkillSlashRange | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -2169,6 +2241,7 @@ function ChatComposerFullFooter({
   busy,
   canStop,
   disabled,
+  oneRow,
   onStop,
   dictationActive,
   onDictationActiveChange,
@@ -2178,6 +2251,7 @@ function ChatComposerFullFooter({
   busy: boolean;
   canStop: boolean;
   disabled: boolean;
+  oneRow: boolean;
   onStop?: () => void;
   dictationActive: boolean;
   onDictationActiveChange: (active: boolean) => void;
@@ -2186,10 +2260,7 @@ function ChatComposerFullFooter({
     <>
       <div
         aria-label={props.optionsBelow ? "Attachments" : "Composer options"}
-        className={cn(
-          composerToolbarClass,
-          props.singleLine && "-order-1 flex-none"
-        )}
+        className={cn(composerToolbarClass, oneRow && "-order-1 flex-none")}
         role="toolbar"
       >
         <ChatAttachmentButton
@@ -2235,7 +2306,7 @@ function ChatComposerFullFooter({
   );
 }
 
-/** The bar under the box, for `optionsBelow`. */
+/** The bar under the box, for `optionsBelow`. The tray is gray, so the pickers need a darker hover. */
 function ChatComposerOptionsBar({
   busy,
   disabled,
@@ -2252,7 +2323,7 @@ function ChatComposerOptionsBar({
   return (
     <div
       aria-label="Composer options"
-      className="-mx-1 flex min-w-0 items-center gap-1 px-1 pt-1"
+      className="flex min-w-0 items-center gap-1 py-1 pr-2 pl-2.5 [&_[aria-expanded=true]]:bg-foreground/5 [&_[aria-haspopup]:hover]:bg-foreground/5"
       role="toolbar"
     >
       <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
@@ -2269,7 +2340,7 @@ function PlanChip({
   onLeave?: () => void;
 }) {
   return (
-    <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-muted pr-1 pl-2 font-medium text-[13px] text-foreground">
+    <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-foreground/5 pr-1 pl-2 font-medium text-[13px] text-foreground">
       <CheckListIcon aria-hidden className="size-3.5" strokeWidth={1.75} />
       Plan
       <button
@@ -2308,7 +2379,9 @@ function ChatComposerOptions({
   // Under the box the model sits at the right, as on the new session screen.
   return props.optionsBelow ? (
     <>
-      {props.permission ? <PermissionPicker {...props.permission} /> : null}
+      {props.permission ? (
+        <PermissionPicker className="gap-2" {...props.permission} />
+      ) : null}
       {props.planMode ? (
         <PlanChip disabled={busy || disabled} onLeave={props.onLeavePlanMode} />
       ) : null}

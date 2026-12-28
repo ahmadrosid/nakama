@@ -138,7 +138,10 @@ function PermissionOptions({ canAsk, mode, onChange }: PermissionControl) {
 }
 
 /** How much a code chat may do without asking, in the bar under its box. */
-export function PermissionPicker(permission: PermissionControl) {
+export function PermissionPicker({
+  className,
+  ...permission
+}: PermissionControl & { className?: string }) {
   const { mode } = permission;
   const current = currentPermission(mode);
 
@@ -150,7 +153,8 @@ export function PermissionPicker(permission: PermissionControl) {
             aria-label={`Permissions: ${current.title}`}
             className={cn(
               PICKER_CLASS,
-              "shrink-0 font-medium text-muted-foreground"
+              "shrink-0 font-medium text-muted-foreground",
+              className
             )}
             type="button"
           />
