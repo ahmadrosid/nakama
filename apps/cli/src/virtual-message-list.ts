@@ -27,8 +27,9 @@ export interface VirtualMessage {
   text: string;
 }
 
+// A nested style ends with a full reset, so open this style again after it.
 const markdownStyle = (codes: string) => (text: string) =>
-  `\x1b[${codes}m${text}\x1b[0m`;
+  `\x1b[${codes}m${text.replaceAll("\x1b[0m", (reset) => `${reset}\x1b[${codes}m`)}\x1b[0m`;
 
 const MARKDOWN_THEME: MarkdownTheme = {
   bold: markdownStyle("1"),

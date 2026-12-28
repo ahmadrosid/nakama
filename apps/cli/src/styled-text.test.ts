@@ -9,6 +9,7 @@ import {
   serializeStyledLine,
   styledLineFromAnsi,
 } from "./styled-text";
+import { renderMarkdownLines } from "./virtual-message-list";
 
 describe("detectMacOsTheme", () => {
   let configDir = "";
@@ -169,3 +170,21 @@ test("a styled segment does not change the text after it", () => {
     segments,
   });
 });
+
+test.each([
+  ["**run `bun test` first**", " first", { bold: true }],
+  ["*see [docs](http://x.y) now*", " now", { italic: true }],
+  ["**see [docs](http://x.y) now**", " now", { bold: true }],
+  ["**run `bun test`** first", " first", undefined],
+])(
+  "text after a nested style keeps the outer style: %s",
+  (markdown, text, style) => {
+    const [line] = renderMarkdownLines(markdown, 80);
+    const { segments } = styledLineFromAnsi(serializeStyledLine(line));
+
+    const tail = segments.find((segment) => segment.text.trimEnd() === text);
+
+    expect(tail).toBeDefined();
+    expect(tail?.style).toEqual(style);
+  }
+);
