@@ -6,6 +6,8 @@ import {
   clearMacOsThemeSessionCache,
   detectMacOsTheme,
   getCliStatePath,
+  serializeStyledLine,
+  styledLineFromAnsi,
 } from "./styled-text";
 
 describe("detectMacOsTheme", () => {
@@ -151,5 +153,19 @@ describe("detectMacOsTheme", () => {
 
     const raw = await readFile(getCliStatePath(), "utf8");
     expect(JSON.parse(raw)).toEqual({ macosTheme: "light" });
+  });
+});
+
+test("a styled segment does not change the text after it", () => {
+  const segments = [
+    { style: { bold: true }, text: "Owner:" },
+    { text: " Dina runs " },
+    { style: { color: "yellow" as const }, text: "bun test" },
+    { style: { dim: true }, text: " first" },
+  ];
+
+  // Reading the bytes back as a terminal does gives the same styles.
+  expect(styledLineFromAnsi(serializeStyledLine({ segments }))).toEqual({
+    segments,
   });
 });
