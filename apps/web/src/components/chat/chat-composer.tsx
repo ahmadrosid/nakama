@@ -145,6 +145,7 @@ import {
   composerInputGroupClass,
   composerShellClass,
   composerShellCompactClass,
+  composerShellSingleLineClass,
   composerToolbarClass,
 } from "@/lib/chat-stream";
 import { formatError } from "@/lib/client";
@@ -239,6 +240,8 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
   sessionUsage?: ChatUsage | null;
   showOfflineHint?: boolean;
   showTips?: boolean;
+  /** Puts the text and the buttons in one row, for an open chat. */
+  singleLine?: boolean;
   thinkingEffort?: string;
   thinkingEffortDisabled?: boolean;
   /** Overrides the built-in low/medium/high list, for ACP agents that offer their own levels. */
@@ -323,6 +326,33 @@ const FULL_TEXTAREA_CLASS =
 const MINIMAL_TEXTAREA_CLASS =
   "max-h-32 min-h-10 px-1 py-1.5 text-sm leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground";
 
+function composerLayoutClasses(isMinimal: boolean, singleLine: boolean) {
+  if (isMinimal) {
+    return {
+      body: undefined,
+      footer: "justify-end pt-1.5",
+      shell: composerShellCompactClass,
+      textarea: MINIMAL_TEXTAREA_CLASS,
+    };
+  }
+
+  if (singleLine) {
+    return {
+      body: "block min-w-40 flex-1",
+      footer: "contents",
+      shell: composerShellSingleLineClass,
+      textarea: FULL_TEXTAREA_CLASS,
+    };
+  }
+
+  return {
+    body: undefined,
+    footer: "flex-nowrap items-center gap-1.5 pt-1",
+    shell: composerShellClass,
+    textarea: FULL_TEXTAREA_CLASS,
+  };
+}
+
 function ChatComposerBarePrompt({
   availableSkills,
   busy,
@@ -364,6 +394,11 @@ function ChatComposerBarePrompt({
 }) {
   const [dictationActive, setDictationActive] = useState(false);
 
+  const classes = composerLayoutClasses(
+    isMinimal,
+    fullProps?.singleLine === true
+  );
+
   return (
     <>
       <ChatComposerNotice
@@ -373,7 +408,7 @@ function ChatComposerBarePrompt({
       />
       <PromptInput
         accept={isMinimal ? undefined : ALL_ATTACHMENT_ACCEPT}
-        className={isMinimal ? composerShellCompactClass : composerShellClass}
+        className={classes.shell}
         inputGroupClassName={composerInputGroupClass}
         maxFileSize={isMinimal ? undefined : MAX_IMAGE_BYTES}
         maxFiles={isMinimal ? undefined : MAX_FOLDER_FILES}
@@ -397,10 +432,10 @@ function ChatComposerBarePrompt({
         {isMinimal ? null : (
           <ChatAttachmentHeader primarySupportsVision={primarySupportsVision} />
         )}
-        <PromptInputBody>
+        <PromptInputBody className={classes.body}>
           <ChatComposerTextarea
             availableSkills={availableSkills}
-            className={isMinimal ? MINIMAL_TEXTAREA_CLASS : FULL_TEXTAREA_CLASS}
+            className={classes.textarea}
             disabled={disabled}
             key={skillPickerKey}
             longPasteWordThreshold={
@@ -413,9 +448,7 @@ function ChatComposerBarePrompt({
         <PromptInputFooter
           className={cn(
             "w-full border-0 px-0 py-0",
-            isMinimal
-              ? "justify-end pt-1.5"
-              : "flex-nowrap items-center gap-1.5 pt-1",
+            classes.footer,
             footerClassName
           )}
         >
@@ -2145,11 +2178,22 @@ function ChatComposerFullFooter({
   dictationActive: boolean;
   onDictationActiveChange: (active: boolean) => void;
 }) {
+  const options = props.optionsBelow ? null : (
+    <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
+  );
+
   return (
     <>
       <div
-        aria-label={props.optionsBelow ? "Attachments" : "Composer options"}
-        className={composerToolbarClass}
+        aria-label={
+          props.optionsBelow || props.singleLine
+            ? "Attachments"
+            : "Composer options"
+        }
+        className={cn(
+          composerToolbarClass,
+          props.singleLine && "-order-1 flex-none"
+        )}
         role="toolbar"
       >
         <ChatAttachmentButton
@@ -2157,16 +2201,16 @@ function ChatComposerFullFooter({
           disabled={disabled}
         />
 
-        {props.optionsBelow ? null : (
-          <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
-        )}
+        {props.singleLine ? null : options}
       </div>
 
       <div
         aria-label="Composer actions"
-        className="ml-auto flex shrink-0 items-center gap-1.5"
+        className="ml-auto flex max-w-full shrink-0 items-center gap-1.5"
         role="toolbar"
       >
+        {props.singleLine ? options : null}
+
         {props.contextUsage ? (
           <ChatContextUsageRing
             sessionUsage={props.sessionUsage}
