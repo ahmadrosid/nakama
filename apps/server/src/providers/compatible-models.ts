@@ -326,6 +326,22 @@ export function getModelsForProviderInstance(
     );
   }
 
+  if (instance.type === "opencode_go") {
+    const entries = instance.customModels ?? [];
+
+    const staticModels = AVAILABLE_MODELS.filter(
+      (model) => model.provider === "opencode_go"
+    );
+
+    const catalog = entries.length
+      ? catalogCustomModelsToCatalog(entries, staticModels, "opencode_go")
+      : staticModels;
+
+    return annotate(
+      ensureCurrentModelInCatalog(catalog, currentModel, "opencode_go")
+    );
+  }
+
   // Netra returns above; other discovery providers list only the saved models.
   if (isDiscoveryModelProvider(instance.type)) {
     const entries = instance.customModels ?? [];

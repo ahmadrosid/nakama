@@ -287,7 +287,9 @@ export function useProviderInstanceCard({
       providerType === "netra" ? null : validateDisplayNameInput(editLabel);
 
     const baseUrlError =
-      providerType === "netra" ? null : validateBaseUrlInput(editBaseUrl);
+      providerType === "netra" || providerType === "opencode_go"
+        ? null
+        : validateBaseUrlInput(editBaseUrl);
 
     const modelsError = validateCustomModelsInput(manageModels);
 

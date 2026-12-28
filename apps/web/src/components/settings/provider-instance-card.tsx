@@ -500,7 +500,9 @@ function ProviderInstanceCardDialogs({
           editBaseUrl={card.editBaseUrl}
           editLabel={card.editLabel}
           fieldErrors={card.editFieldErrors}
-          hideIdentity={card.providerType === "netra"}
+          hideIdentity={
+            card.providerType === "netra" || card.providerType === "opencode_go"
+          }
           hostMode={instance.hostMode ?? undefined}
           manageModels={card.editManageModels}
           onBaseUrlChange={card.setEditBaseUrl}

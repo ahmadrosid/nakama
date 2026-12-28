@@ -2460,7 +2460,7 @@ export class AgentService {
         {
           ...(input.allowAnyone !== undefined && {
             // The route passes the body through, so only a real `true` opens the number.
-            allowAnyone: input.allowAnyone,
+            allowAnyone: input.allowAnyone === true,
           }),
           ...(input.allowedPhones !== undefined && {
             allowedPhones: input.allowedPhones,
@@ -2481,7 +2481,7 @@ export class AgentService {
             requireGroupMention: input.requireGroupMention,
           }),
           ...(input.singleMessageReplies !== undefined && {
-            singleMessageReplies: input.singleMessageReplies,
+            singleMessageReplies: input.singleMessageReplies === true,
           }),
         },
         orgId
@@ -4864,10 +4864,9 @@ export class AgentService {
     }
 
     if (request.provider === "opencode_go") {
-      const baseUrl =
-        request.baseUrl?.trim() || defaultDiscoveryBaseUrl("opencode_go")!;
+      const baseUrl = defaultDiscoveryBaseUrl("opencode_go")!;
 
-      const entries = await fetchOpenCodeGoModels(apiKey, baseUrl);
+      const entries = await fetchOpenCodeGoModels(apiKey);
 
       return discoveredModels(
         "opencode_go",
@@ -4995,7 +4994,7 @@ export class AgentService {
         instance.type === "ollama"
           ? await fetchOllamaModels(baseUrl, apiKey)
           : instance.type === "opencode_go"
-            ? await fetchOpenCodeGoModels(apiKey, baseUrl)
+            ? await fetchOpenCodeGoModels(apiKey)
             : instance.type === "netra"
               ? (await fetchNetraModels(apiKey, instance.baseUrl)).map(
                   (entry) => ({

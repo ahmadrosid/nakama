@@ -13,6 +13,7 @@ import { defaultDiscoveryBaseUrl } from "@nakama/core/discovery-providers";
 import { fetchNotLinkLocal } from "../../services/mcp-fetch";
 import { createAnthropicProvider } from "../anthropic";
 import { createOpenAIProvider } from "../openai";
+import { generateOpenAIResponsesChat } from "../openai/responses";
 import {
   parseJsonRecord,
   readProviderNumber,
@@ -29,6 +30,8 @@ const OPENCODE_GO_CHAT_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
 const OPENCODE_GO_MESSAGES_BASE_URL =
   "https://opencode.ai/inference/go/anthropic";
 
+type OpenCodeGoApi = "chat-completions" | "messages" | "responses";
+
 /** The provider routes by this value, so it must stay a safe header size. */
 const MAX_SESSION_ID_LENGTH = 64;
 
@@ -37,6 +40,7 @@ const SESSION_HASH_LENGTH = 12;
 const UNSAFE_SESSION_CHARS = /[^a-zA-Z0-9_-]/g;
 
 const MESSAGES_MODELS = new Set([
+  "opencode-go/claude-haiku-5-5",
   "opencode-go/minimax-m3",
   "opencode-go/minimax-m2.7",
   "opencode-go/minimax-m2.5",
@@ -44,7 +48,108 @@ const MESSAGES_MODELS = new Set([
   "opencode-go/qwen3.7-plus",
   "opencode-go/qwen3.6-plus",
   "opencode-go/qwen3.5-plus",
+  "opencode-go/qwen3.8-max",
+  "opencode-go/qwen3.8-flash",
+  "opencode-go/qwen4-max",
 ]);
+
+const RESPONSES_MODELS = new Set([
+  "opencode-go/grok-4.7",
+  "opencode-go/gpt-5.6-luna",
+  "opencode-go/gpt-6-luna",
+  "opencode-go/muse-ember-1.1",
+  "opencode-go/subq-savant-1.4",
+  "opencode-go/subq-savant-1.5",
+]);
+
+// Bounded in-memory map populated by live /models discovery (bare model id -> API).
+const MODEL_API_CACHE_MAX = 500;
+
+const discoveredModelApis = new Map<string, OpenCodeGoApi>();
+
+function resolveOpenCodeGoApi(
+  record: ReturnType<typeof readRecord>
+): OpenCodeGoApi | null {
+  const api = readRecord(record.api);
+  const hasApiMap = Object.keys(api).length > 0;
+
+  const recommendedApi = readProviderString(record.recommended_api)
+    ?.trim()
+    .toLowerCase();
+
+  if (
+    recommendedApi === "chat-completions" ||
+    recommendedApi === "messages" ||
+    recommendedApi === "responses"
+  ) {
+    return recommendedApi;
+  }
+
+  if (hasApiMap) {
+    if ("messages" in api) {
+      return "messages";
+    }
+
+    if ("responses" in api) {
+      return "responses";
+    }
+
+    if ("chat-completions" in api) {
+      return "chat-completions";
+    }
+
+    return null;
+  }
+
+  if (recommendedApi) {
+    return null;
+  }
+
+  return "chat-completions";
+}
+
+function rememberModelApi(bareId: string, api: OpenCodeGoApi): void {
+  if (
+    !discoveredModelApis.has(bareId) &&
+    discoveredModelApis.size >= MODEL_API_CACHE_MAX
+  ) {
+    const oldest = discoveredModelApis.keys().next().value;
+
+    if (oldest !== undefined) {
+      discoveredModelApis.delete(oldest);
+    }
+  }
+
+  discoveredModelApis.set(bareId, api);
+}
+
+function resolveUpstreamApi(
+  model: string,
+  upstreamModel: string,
+  savedEntry?: CustomModelEntry
+): OpenCodeGoApi {
+  if (savedEntry?.recommendedApi) {
+    return savedEntry.recommendedApi;
+  }
+
+  const cached = discoveredModelApis.get(upstreamModel);
+
+  if (cached) {
+    return cached;
+  }
+
+  const prefixed = `opencode-go/${upstreamModel}`;
+
+  if (MESSAGES_MODELS.has(model) || MESSAGES_MODELS.has(prefixed)) {
+    return "messages";
+  }
+
+  if (RESPONSES_MODELS.has(model) || RESPONSES_MODELS.has(prefixed)) {
+    return "responses";
+  }
+
+  return "chat-completions";
+}
 
 function endpointHost(baseUrl: string): string {
   try {
@@ -82,15 +187,32 @@ function customModelEntryFromOpenCodeGoRecord<Value>(
     return null;
   }
 
+  const api = resolveOpenCodeGoApi(record);
+
+  if (!api) {
+    return null;
+  }
+
+  const bareId = rawId.replace(/^opencode-go\//, "");
+  rememberModelApi(bareId, api);
+
   const id = rawId.startsWith("opencode-go/") ? rawId : `opencode-go/${rawId}`;
 
   const entry: CustomModelEntry = {
     id,
     name: readProviderString(record.name)?.trim() || rawId,
+    recommendedApi: api,
   };
 
   const limit = readRecord(record.limit);
-  const contextWindow = positiveInteger(limit.context);
+  const rawContextWindow = positiveInteger(limit.context);
+  const inputLimit = positiveInteger(limit.input);
+
+  const contextWindow =
+    rawContextWindow !== undefined && inputLimit !== undefined
+      ? Math.min(rawContextWindow, inputLimit)
+      : (inputLimit ?? rawContextWindow);
+
   const maxOutputTokens = positiveInteger(limit.output);
 
   if (contextWindow !== undefined) {
@@ -141,12 +263,11 @@ function customModelEntryFromOpenCodeGoRecord<Value>(
 }
 
 export async function fetchOpenCodeGoModels(
-  apiKey: string,
-  baseUrl?: string
+  apiKey: string
 ): Promise<CustomModelEntry[]> {
   const base =
-    normalizeBaseUrl(baseUrl?.trim() || "") ||
-    defaultDiscoveryBaseUrl("opencode_go")!;
+    normalizeBaseUrl(defaultDiscoveryBaseUrl("opencode_go") ?? "") ||
+    "https://opencode.ai/inference/go/v1";
 
   const headers = new Headers({ Accept: "application/json" });
 
@@ -208,6 +329,7 @@ export async function fetchOpenCodeGoModels(
 
 export interface OpenCodeGoProviderOptions {
   apiKey: string;
+  customModels?: CustomModelEntry[];
   model?: string;
   sessionId?: string;
 }
@@ -253,15 +375,17 @@ export function createOpenCodeGoProvider(
   const model = options.model ?? "opencode-go/kimi-k2.7-code";
   const upstreamModel = model.replace(/^opencode-go\//, "");
 
-  const useMessages =
-    MESSAGES_MODELS.has(model) ||
-    MESSAGES_MODELS.has(`opencode-go/${upstreamModel}`);
+  const savedEntry = options.customModels?.find(
+    (entry) => entry.id === model || entry.id === `opencode-go/${upstreamModel}`
+  );
+
+  const upstreamApi = resolveUpstreamApi(model, upstreamModel, savedEntry);
 
   const extraHeaders = {
     "x-opencode-session": formatOpenCodeSessionId(options.sessionId),
   };
 
-  if (useMessages) {
+  if (upstreamApi === "messages") {
     const anthropic = createAnthropicProvider({
       apiKey: options.apiKey,
       baseUrl: OPENCODE_GO_MESSAGES_BASE_URL,
@@ -281,6 +405,60 @@ export function createOpenCodeGoProvider(
           { ...input, providerOptions: undefined },
           handlers
         ),
+    };
+  }
+
+  if (upstreamApi === "responses") {
+    return {
+      generateChat: (input: GenerateChatInput) =>
+        generateOpenAIResponsesChat({
+          apiKey: options.apiKey,
+          baseUrl: OPENCODE_GO_CHAT_BASE_URL,
+          customModels: options.customModels,
+          extraHeaders,
+          input,
+          label: "OpenCode Go",
+          model: upstreamModel,
+          provider: "opencode_go",
+          stream: false,
+          supportsThinking: savedEntry?.supportsThinking,
+        }),
+      generateText: async (input: GenerateTextInput) => {
+        const result = await generateOpenAIResponsesChat({
+          apiKey: options.apiKey,
+          baseUrl: OPENCODE_GO_CHAT_BASE_URL,
+          customModels: options.customModels,
+          extraHeaders,
+          input: {
+            messages: [{ content: input.prompt, role: "user" }],
+            system: input.system ?? "",
+          },
+          label: "OpenCode Go",
+          model: upstreamModel,
+          provider: "opencode_go",
+          stream: false,
+          supportsThinking: savedEntry?.supportsThinking,
+        });
+
+        return result.usage
+          ? { content: result.content, usage: result.usage }
+          : { content: result.content };
+      },
+      name: "opencode_go",
+      streamChat: (input: GenerateChatInput, handlers: StreamChatHandlers) =>
+        generateOpenAIResponsesChat({
+          apiKey: options.apiKey,
+          baseUrl: OPENCODE_GO_CHAT_BASE_URL,
+          customModels: options.customModels,
+          extraHeaders,
+          handlers,
+          input,
+          label: "OpenCode Go",
+          model: upstreamModel,
+          provider: "opencode_go",
+          stream: true,
+          supportsThinking: savedEntry?.supportsThinking,
+        }),
     };
   }
 

@@ -171,7 +171,7 @@ describe("estimateUsageCostUsd", () => {
     ).toEqual({ inputPerMillionUsd: 0.293, outputPerMillionUsd: 2.253 });
   });
 
-  test("prices a saved OpenCode Go list from its entries and never guesses", () => {
+  test("prices a saved OpenCode Go list and keeps catalog prices as fallback", () => {
     const providerInstance = {
       apiKey: "test",
       createdAt: "2026-12-28T00:00:00.000Z",
@@ -199,25 +199,27 @@ describe("estimateUsageCostUsd", () => {
       inputPerMillionUsd: 3,
       outputPerMillionUsd: 15,
     });
-    // Without saved rates, discovery pricing stays null instead of guessing.
+    // A saved built-in id without rates keeps its catalog price.
     expect(
       getModelPricing("opencode-go/kimi-k2.7-code", {
         provider: "opencode_go",
         providerInstance,
       })
-    ).toBeNull();
+    ).toEqual({ inputPerMillionUsd: 0.95, outputPerMillionUsd: 4 });
+    // A new id without rates stays unknown instead of using house pricing.
     expect(
       getModelPricing("opencode-go/unknown", {
         provider: "opencode_go",
         providerInstance,
       })
     ).toBeNull();
+    // Without a saved list, the built-in catalog still prices its models.
     expect(
       getModelPricing("opencode-go/kimi-k2.7-code", {
         provider: "opencode_go",
         providerInstance: { ...providerInstance, customModels: undefined },
       })
-    ).toBeNull();
+    ).toEqual({ inputPerMillionUsd: 0.95, outputPerMillionUsd: 4 });
   });
 
   test("uses fallback pricing for unknown models", () => {

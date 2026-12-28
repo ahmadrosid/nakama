@@ -165,7 +165,24 @@ async function configureProvider(client: NakamaClient): Promise<void> {
       if (provider === "netra" || provider === "opencode_go") {
         const response = await client.discoverModels({ apiKey, provider });
 
-        return response.models;
+        return response.models.map((model) => {
+          const custom = response.customModels?.find(
+            (entry) => entry.id === model.id
+          );
+
+          return custom?.cachedInputPerMillionUsd !== undefined ||
+            custom?.recommendedApi !== undefined
+            ? {
+                ...model,
+                ...(custom.cachedInputPerMillionUsd !== undefined && {
+                  cachedInputPerMillionUsd: custom.cachedInputPerMillionUsd,
+                }),
+                ...(custom.recommendedApi !== undefined && {
+                  recommendedApi: custom.recommendedApi,
+                }),
+              }
+            : model;
+        });
       }
 
       const baseUrl = defaultDiscoveryBaseUrl(provider);

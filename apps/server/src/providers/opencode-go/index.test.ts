@@ -9,6 +9,16 @@ import {
 
 const ORIGINAL_FETCH = globalThis.fetch;
 
+interface CapturedRequest {
+  model: string | null;
+  session: string | null;
+  url: string;
+}
+
+function createCapturedRequest(): CapturedRequest {
+  return { model: null, session: null, url: "" };
+}
+
 function mockFetch(
   handler: (request: Request) => Promise<Response> | Response
 ): void {
@@ -109,15 +119,13 @@ describe("createOpenCodeGoProvider", () => {
   });
 
   test("routes messages models to the Anthropic-style endpoint with x-opencode-session", async () => {
-    let capturedUrl = "";
-    let capturedSessionHeader: string | null = null;
-    let capturedBodyModel: string | null = null;
+    const captured = createCapturedRequest();
 
     mockFetch(async (request) => {
-      capturedUrl = request.url;
-      capturedSessionHeader = request.headers.get("x-opencode-session");
+      captured.url = request.url;
+      captured.session = request.headers.get("x-opencode-session");
       const body = readRecord(await request.json());
-      capturedBodyModel = readProviderString(body.model) ?? null;
+      captured.model = readProviderString(body.model) ?? null;
 
       return new Response(
         JSON.stringify({
@@ -143,20 +151,105 @@ describe("createOpenCodeGoProvider", () => {
       system: "You are a helpful assistant.",
     });
 
-    expect(capturedUrl).toBe(
+    expect(captured.url).toBe(
       "https://opencode.ai/inference/go/anthropic/v1/messages"
     );
-    expect(capturedBodyModel).toBe("qwen3.7-max");
-    expect(capturedSessionHeader).toBe("ses_existing_123");
+    expect(captured.model).toBe("qwen3.7-max");
+    expect(captured.session).toBe("ses_existing_123");
     expect(result.content).toBe("Hello from messages");
   });
 
+  test("routes responses models to the Responses API endpoint with x-opencode-session", async () => {
+    const captured = createCapturedRequest();
+
+    mockFetch(async (request) => {
+      captured.url = request.url;
+      captured.session = request.headers.get("x-opencode-session");
+      const body = readRecord(await request.json());
+      captured.model = readProviderString(body.model) ?? null;
+
+      return Response.json({
+        output: [
+          {
+            content: [{ text: "Hello from responses", type: "output_text" }],
+            type: "message",
+          },
+        ],
+        status: "completed",
+      });
+    });
+
+    const provider = createOpenCodeGoProvider({
+      apiKey: "test",
+      model: "opencode-go/subq-savant-1.5",
+      sessionId: "ses_resp_123",
+    });
+
+    const result = await provider.generateChat({
+      messages: [{ content: "Hi", role: "user" }],
+      system: "You are a helpful assistant.",
+    });
+
+    expect(captured.url).toBe(
+      "https://opencode.ai/inference/go/openai/v1/responses"
+    );
+    expect(captured.model).toBe("subq-savant-1.5");
+    expect(captured.session).toBe("ses_resp_123");
+    expect(result.content).toBe("Hello from responses");
+  });
+
+  test("routes a brand-new model using saved recommendedApi without discovery cache", async () => {
+    const captured = createCapturedRequest();
+
+    mockFetch(() =>
+      Response.json({
+        output: [
+          {
+            content: [{ text: "From persisted api", type: "output_text" }],
+            type: "message",
+          },
+        ],
+        status: "completed",
+      })
+    );
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = asTestFetch((input, init?) => {
+      const request = new Request(input, init);
+      captured.url = request.url;
+
+      return originalFetch(request);
+    });
+
+    const provider = createOpenCodeGoProvider({
+      apiKey: "test",
+      customModels: [
+        {
+          id: "opencode-go/future-responses-model",
+          recommendedApi: "responses",
+          supportsThinking: true,
+        },
+      ],
+      model: "opencode-go/future-responses-model",
+    });
+
+    const result = await provider.generateChat({
+      messages: [{ content: "Hi", role: "user" }],
+      system: "You are a helpful assistant.",
+    });
+
+    expect(captured.url).toBe(
+      "https://opencode.ai/inference/go/openai/v1/responses"
+    );
+    expect(result.content).toBe("From persisted api");
+  });
+
   test("strips the opencode-go/ prefix on chat-completions requests", async () => {
-    let capturedBodyModel: string | null = null;
+    const captured = createCapturedRequest();
 
     mockFetch(async (request) => {
       const body = readRecord(await request.json());
-      capturedBodyModel = readProviderString(body.model) ?? null;
+      captured.model = readProviderString(body.model) ?? null;
 
       return Response.json({
         choices: [{ message: { content: "OK" } }],
@@ -173,7 +266,7 @@ describe("createOpenCodeGoProvider", () => {
       system: "You are a helpful assistant.",
     });
 
-    expect(capturedBodyModel).toBe("hy4");
+    expect(captured.model).toBe("hy4");
   });
 
   test.each([
@@ -272,6 +365,35 @@ describe("fetchOpenCodeGoModels", () => {
             type: "decision",
           },
           {
+            api: { "chat-completions": {} },
+            id: "hy4",
+            limit: { context: 1_048_576, input: 983_040, output: 65_536 },
+            name: "Hy4",
+            recommended_api: "chat-completions",
+            type: "chat",
+          },
+          {
+            api: { responses: {} },
+            id: "gpt-6-luna",
+            name: "GPT-6 Luna",
+            recommended_api: "responses",
+            type: "chat",
+          },
+          {
+            api: { interactions: {} },
+            id: "gemini-4-argon",
+            name: "Gemini 4 Argon",
+            recommended_api: "interactions",
+            type: "chat",
+          },
+          {
+            api: { messages: {} },
+            id: "claude-haiku-5-5",
+            name: "Claude Haiku 5.5",
+            recommended_api: "messages",
+            type: "chat",
+          },
+          {
             id: "grok-4.7",
             name: "Grok 4.7",
             type: "chat",
@@ -293,12 +415,31 @@ describe("fetchOpenCodeGoModels", () => {
         maxOutputTokens: 384_000,
         name: "DeepSeek V4.1 Flash",
         outputPerMillionUsd: 0.6,
+        recommendedApi: "chat-completions",
         supportsThinking: true,
         supportsVision: true,
       },
       {
+        contextWindow: 983_040,
+        id: "opencode-go/hy4",
+        maxOutputTokens: 65_536,
+        name: "Hy4",
+        recommendedApi: "chat-completions",
+      },
+      {
+        id: "opencode-go/gpt-6-luna",
+        name: "GPT-6 Luna",
+        recommendedApi: "responses",
+      },
+      {
+        id: "opencode-go/claude-haiku-5-5",
+        name: "Claude Haiku 5.5",
+        recommendedApi: "messages",
+      },
+      {
         id: "opencode-go/grok-4.7",
         name: "Grok 4.7",
+        recommendedApi: "chat-completions",
       },
     ]);
   });

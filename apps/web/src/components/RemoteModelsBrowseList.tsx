@@ -175,6 +175,10 @@ export function RemoteModelsBrowseList({
           row.cachedInputPerMillionUsd = entry.cachedInputPerMillionUsd;
         }
 
+        if ("recommendedApi" in entry && entry.recommendedApi !== undefined) {
+          row.recommendedApi = entry.recommendedApi;
+        }
+
         return row;
       });
     },

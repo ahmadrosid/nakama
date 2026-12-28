@@ -79,6 +79,7 @@ const FALLBACK_DEFAULT_MODELS: Partial<Record<ProviderName, string>> = {
   gemini: "gemini-2.5-flash",
   meta: "muse-spark-1.3",
   mistral: "mistral-small-2603",
+  opencode_go: "opencode-go/kimi-k2.7-code",
   openrouter: "anthropic/claude-sonnet-4-6",
   perplexity: "sonar",
   qwen: "qwen3.7-plus",
@@ -213,7 +214,11 @@ export function getDefaultModel(
       : NETRA_AGENT_MODEL_ID;
   }
 
-  if (isDiscoveryModelProvider(provider) || provider === "xai_oauth") {
+  if (provider === "opencode_go") {
+    if (customModels?.length) {
+      return resolveCompatibleDefaultModel(customModels);
+    }
+  } else if (isDiscoveryModelProvider(provider) || provider === "xai_oauth") {
     // Discovery providers and Grok subscription fetch model lists live
     // and store them as instance custom models — no hardcoded catalog.
     return resolveCompatibleDefaultModel(customModels);
@@ -258,6 +263,12 @@ export function resolveModel(
 
   if (provider === "openrouter" && isOpenRouterModelSlug(trimmed)) {
     return trimmed;
+  }
+
+  if (provider === "opencode_go") {
+    return customModels?.length
+      ? resolveCompatibleDefaultModel(customModels, trimmed)
+      : trimmed;
   }
 
   // Each resolver returns `trimmed` when it is a saved model, else the default.

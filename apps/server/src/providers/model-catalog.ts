@@ -1,11 +1,12 @@
 import type { ProviderModelOption as ContractProviderModelOption } from "@nakama/core/contract";
+import { OPENCODE_GO_MODELS } from "./opencode-go/model-catalog";
 
 export type ProviderModelOption = ContractProviderModelOption & {
   contextWindow: number;
 };
 
 function visionDefault(model: ProviderModelOption): boolean | undefined {
-  if (model.provider === "deepseek") {
+  if (model.provider === "opencode_go" || model.provider === "deepseek") {
     return false;
   }
 
@@ -786,4 +787,5 @@ const BASE_MODELS: ProviderModelOption[] = withVisionDefaults([
 export const AVAILABLE_MODELS: ProviderModelOption[] = [
   ...BASE_MODELS,
   ...CHATGPT_MODELS,
+  ...withVisionDefaults(OPENCODE_GO_MODELS),
 ];
