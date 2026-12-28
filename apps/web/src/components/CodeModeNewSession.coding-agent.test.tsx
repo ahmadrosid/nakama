@@ -268,7 +268,7 @@ async function expectStartsWith(
 
 async function typeTask(container: HTMLElement, text: string) {
   const task = await waitFor(() =>
-    container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
+    container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Task"]')
   );
 
   await act(async () => {
