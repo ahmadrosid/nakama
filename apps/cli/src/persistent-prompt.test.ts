@@ -9,8 +9,16 @@ import type { PromptLineResult } from "./prompt";
 import { consumeTerminalInput } from "./terminal-input";
 import type { ComposerState, TerminalRenderer } from "./terminal-renderer";
 
-class FakeRenderer implements Pick<TerminalRenderer, "setComposerState"> {
+class FakeRenderer implements Pick<
+  TerminalRenderer,
+  "appendOutputLine" | "setComposerState"
+> {
+  notices: string[] = [];
   state: ComposerState | null = null;
+
+  appendOutputLine(line: string): void {
+    this.notices.push(line);
+  }
 
   setComposerState(state: ComposerState): void {
     this.state = state;
@@ -45,10 +53,6 @@ describe("PersistentPrompt", () => {
     typeof spyOn<typeof process.stdout, "write">
   > | null = null;
 
-  let stderrWriteSpy: ReturnType<
-    typeof spyOn<typeof process.stderr, "write">
-  > | null = null;
-
   afterEach(() => {
     for (const prompt of prompts) {
       prompt.stop();
@@ -57,8 +61,6 @@ describe("PersistentPrompt", () => {
     prompts.length = 0;
     stdoutWriteSpy?.mockRestore();
     stdoutWriteSpy = null;
-    stderrWriteSpy?.mockRestore();
-    stderrWriteSpy = null;
   });
 
   test.each(["\u0016", "\x1b[118;5u", "\x1b[27;5;118~", "\x1b[200~\x1b[201~"])(
@@ -194,6 +196,46 @@ describe("PersistentPrompt", () => {
       read.mockRestore();
     }
   });
+
+  test.each(["missing file", "no image"])(
+    "shows a failed attach in the transcript and keeps the draft: %s",
+    async (reason) => {
+      stdoutWriteSpy = spyOn(process.stdout, "write").mockReturnValue(true);
+      const stderr = spyOn(process.stderr, "write").mockReturnValue(true);
+      const read = spyOn(clipboard, "readClipboardImage");
+
+      if (reason === "no image") {
+        read.mockResolvedValue(null);
+      } else {
+        read.mockRejectedValue(new Error("ENOENT"));
+      }
+
+      const terminalInput = new FakeTerminalInput();
+      const renderer = new FakeRenderer();
+
+      const prompt = new PersistentPrompt({
+        onCancel: () => {},
+        onSubmit: () => {},
+        renderer,
+        terminalInput,
+      });
+
+      prompts.push(prompt);
+
+      try {
+        prompt.start();
+        prompt.prefill("my draft");
+        terminalInput.emit("\x1b[200~/tmp/missing.png\x1b[201~");
+        await Bun.sleep(0);
+        expect(renderer.notices).toHaveLength(1);
+        expect(renderer.state?.value).toBe("my draft");
+        expect(stderr).not.toHaveBeenCalled();
+      } finally {
+        read.mockRestore();
+        stderr.mockRestore();
+      }
+    }
+  );
 
   test("keyboard scrolling reaches history without capturing mouse selection", () => {
     stdoutWriteSpy = spyOn(process.stdout, "write").mockImplementation(
@@ -371,16 +413,6 @@ describe("PersistentPrompt", () => {
     stdoutWriteSpy = spyOn(process.stdout, "write").mockImplementation(
       () => true
     );
-    const stderrChunks: string[] = [];
-    // SAFETY: The test only writes string or byte chunks and returns success.
-    stderrWriteSpy = spyOn(process.stderr, "write").mockImplementation(((
-      chunk: string | Uint8Array
-    ) => {
-      stderrChunks.push(String(chunk));
-
-      return true;
-    }) as typeof process.stderr.write);
-
     const renderer = new FakeRenderer();
     const terminalInput = new FakeTerminalInput();
 
@@ -398,7 +430,7 @@ describe("PersistentPrompt", () => {
     terminalInput.emit(`\x1b[200~${"a".repeat(MAX_BRACKETED_PASTE_BYTES + 1)}`);
 
     expect(renderer.state?.value).toBe("keep-me");
-    expect(stderrChunks.join("")).toContain("256 KB");
+    expect(renderer.notices).toHaveLength(1);
 
     terminalInput.emit("!");
     expect(renderer.state?.value).toBe("keep-me!");

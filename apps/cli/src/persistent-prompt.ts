@@ -29,13 +29,13 @@ export interface PersistentPromptOptions {
   ) => void;
   onSubmit: (result: PromptLineResult) => void | Promise<void>;
   prefix?: string;
-  renderer: Pick<TerminalRenderer, "setComposerState">;
+  renderer: Pick<TerminalRenderer, "appendOutputLine" | "setComposerState">;
   terminalInput: Pick<TerminalInput, "onInput">;
 }
 
 export class PersistentPrompt {
   private readonly prefix: string;
-  private readonly renderer: Pick<TerminalRenderer, "setComposerState">;
+  private readonly renderer: PersistentPromptOptions["renderer"];
   private readonly terminalInput: Pick<TerminalInput, "onInput">;
   private readonly getSuggestions: (input: string) => PromptSuggestion[];
   private readonly onSubmit: (result: PromptLineResult) => void | Promise<void>;
@@ -163,8 +163,7 @@ export class PersistentPrompt {
   }
 
   private notifyClipboard(message: string): void {
-    process.stderr.write(`\x1b[33m${message}\x1b[0m\n`);
-    this.render();
+    this.renderer.appendOutputLine(message);
   }
 
   private queueClipboardAttach(filePath?: string): void {

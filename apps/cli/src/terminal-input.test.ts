@@ -27,6 +27,7 @@ test.each(["\x1b", "\x1b[27u"])("one Esc press %j stops a reply", (key) => {
     onCancel: () => {},
     onSubmit: () => {},
     renderer: {
+      appendOutputLine: () => {},
       setComposerState: (state) => {
         value = state.value;
       },
