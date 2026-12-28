@@ -8,7 +8,6 @@ import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
   AiBrain01Icon,
-  AppleReminderIcon,
   ArrowDown01Icon,
   File01Icon,
   Message01Icon,
@@ -67,7 +66,7 @@ function ChatStatusSection({
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <section className="rounded-xl border border-border px-3 py-2.5">
+    <section className="border-border/50 border-b py-4 last:border-b-0">
       <div className="flex items-center justify-between gap-2">
         <button
           aria-expanded={open}
@@ -324,7 +323,7 @@ function useChatStatusPanel() {
     }
 
     show({
-      bodyClassName: "flex flex-col gap-2 p-3",
+      bodyClassName: "flex flex-col px-4 py-0",
       content: <ChatStatusBody />,
       fixedWidth: 340,
       id: CHAT_STATUS_PANEL_ID,
@@ -374,6 +373,28 @@ export function ChatStatusShortcut() {
   return null;
 }
 
+/** LayoutListIcon of Hugeicons 4, which `hugeicons-react` does not have. */
+function LayoutListIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-4"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeWidth="1.5"
+      viewBox="0 0 24 24"
+    >
+      <path d="M11.996 5H21.996" />
+      <path d="M11.996 9H17.996" />
+      <path d="M11.996 15H21.996" />
+      <path d="M11.996 19H17.996" />
+      <path d="M1.99603 7C1.99603 6.06812 1.99603 5.60218 2.14827 5.23463C2.35126 4.74458 2.74061 4.35523 3.23067 4.15224C3.59821 4 4.06415 4 4.99603 4C5.92792 4 6.39386 4 6.7614 4.15224C7.25146 4.35523 7.6408 4.74458 7.84379 5.23463C7.99603 5.60218 7.99603 6.06812 7.99603 7C7.99603 7.93188 7.99603 8.39782 7.84379 8.76537C7.6408 9.25542 7.25146 9.64477 6.7614 9.84776C6.39386 10 5.92792 10 4.99603 10C4.06415 10 3.59821 10 3.23067 9.84776C2.74061 9.64477 2.35126 9.25542 2.14827 8.76537C1.99603 8.39782 1.99603 7.93188 1.99603 7Z" />
+      <path d="M1.99603 17C1.99603 16.0681 1.99603 15.6022 2.14827 15.2346C2.35126 14.7446 2.74061 14.3552 3.23067 14.1522C3.59821 14 4.06415 14 4.99603 14C5.92792 14 6.39386 14 6.7614 14.1522C7.25146 14.3552 7.6408 14.7446 7.84379 15.2346C7.99603 15.6022 7.99603 16.0681 7.99603 17C7.99603 17.9319 7.99603 18.3978 7.84379 18.7654C7.6408 19.2554 7.25146 19.6448 6.7614 19.8478C6.39386 20 5.92792 20 4.99603 20C4.06415 20 3.59821 20 3.23067 19.8478C2.74061 19.6448 2.35126 19.2554 2.14827 18.7654C1.99603 18.3978 1.99603 17.9319 1.99603 17Z" />
+    </svg>
+  );
+}
+
 /**
  * Opens the chat status in the right side panel: agent, model and channel,
  * context use, MCP servers and files the agent made.
@@ -395,7 +416,7 @@ export function ChatStatusButton() {
       title={`Status (${isMacPlatform() ? "⇧⌘S" : "Ctrl+Shift+S"})`}
       variant="ghost"
     >
-      <AppleReminderIcon aria-hidden className="size-4" />
+      <LayoutListIcon />
     </Button>
   );
 }
