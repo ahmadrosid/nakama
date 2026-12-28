@@ -55,7 +55,7 @@ async function renderComposer(
   onStop?: () => void,
   plan?: Pick<
     Extract<ChatComposerProps, { onPlan?: unknown }>,
-    "busy" | "onLeavePlanMode" | "onPlan" | "optionsBelow" | "planMode"
+    "busy" | "onLeavePlanMode" | "onPlan" | "planMode"
   >
 ) {
   const container = document.createElement("div");
@@ -438,7 +438,6 @@ test.each([
       onLeavePlanMode: () => {
         left += 1;
       },
-      optionsBelow: true,
       planMode: true,
     }
   );

@@ -1,5 +1,5 @@
 import { cn } from "@nakama/ui/utils";
-import { Cancel01Icon, Image01Icon } from "hugeicons-react";
+import { Image01Icon } from "hugeicons-react";
 import { useEffect, useId } from "react";
 import { useOptionalChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 
@@ -7,7 +7,6 @@ interface ImageAttachmentPreviewProps {
   caption?: string | null;
   className?: string;
   description?: string | null;
-  onRemove?: () => void;
   url?: string;
 }
 
@@ -21,7 +20,6 @@ export function ImageAttachmentPreview({
   url,
   description,
   caption,
-  onRemove,
   className,
 }: ImageAttachmentPreviewProps) {
   const panelId = useId();
@@ -30,9 +28,7 @@ export function ImageAttachmentPreview({
   const hide = attachmentPanel?.hide;
 
   const interactive =
-    !onRemove &&
-    Boolean(attachmentPanel) &&
-    Boolean(url || description?.trim());
+    Boolean(attachmentPanel) && Boolean(url || description?.trim());
 
   const chipPreview = previewText(description);
 
@@ -126,41 +122,14 @@ export function ImageAttachmentPreview({
     );
   }
 
-  const removeButton = onRemove ? (
-    <button
-      aria-label="Remove image"
-      className="absolute top-0.5 right-0.5 flex size-6 items-center justify-center rounded-full border border-border/60 bg-background/90 text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-background"
-      onClick={onRemove}
-      type="button"
-    >
-      <Cancel01Icon className="size-3" />
-    </button>
-  ) : null;
-
-  if (onRemove && url && !chipPreview) {
-    return (
-      <div
-        className={cn(
-          "relative size-14 shrink-0 overflow-hidden rounded-lg border border-border bg-muted",
-          className
-        )}
-      >
-        <img alt="" className="size-full object-cover" src={url} />
-        {removeButton}
-      </div>
-    );
-  }
-
   return (
     <div
       className={cn(
         "relative inline-flex max-w-full shrink-0 items-center gap-2 rounded-lg border border-border bg-muted px-2 py-2",
-        onRemove ? "pr-10" : undefined,
         className
       )}
     >
       {chip}
-      {removeButton}
     </div>
   );
 }
