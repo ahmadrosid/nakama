@@ -46,7 +46,6 @@ import {
   CommandIcon,
   CommandLineIcon,
   DashboardSpeed01Icon,
-  File01Icon,
   Folder01Icon,
   Image01Icon,
   Plug01Icon,
@@ -96,8 +95,6 @@ import { ChatAddCapabilitiesDialogs } from "@/components/chat/chat-add-capabilit
 import { ChatContextUsageRing } from "@/components/chat/chat-context-usage";
 import { ChatSkillPicker } from "@/components/chat/chat-skill-picker";
 import { ChatSkillTokenOverlay } from "@/components/chat/chat-skill-token-overlay";
-import { ImageAttachmentPreview } from "@/components/chat/image-attachment-preview";
-import { TextAttachmentPreview } from "@/components/chat/text-attachment-preview";
 import { ModelLogo } from "@/components/coding-agent-logos";
 import { useAuth } from "@/context/use-auth";
 import { useOptionalChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
@@ -162,6 +159,7 @@ import {
 import {
   isPastedTextDocument,
   LONG_PASTE_WORD_THRESHOLD,
+  wordCountFromPastedFilename,
 } from "@/lib/pasted-text";
 import { queryKeys } from "@/lib/query-keys";
 import { THINKING_EFFORT_OPTIONS } from "@/lib/thinking-settings";
@@ -219,7 +217,6 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
   permission?: PermissionControl;
   /** Shows the Plan chip. */
   planMode?: boolean;
-  primarySupportsVision?: boolean;
   profileId?: string | null;
   profileModelId?: string | null;
   providerConfigured?: boolean;
@@ -331,7 +328,6 @@ function ChatComposerBarePrompt({
   onStop,
   onSubmit,
   placeholder,
-  primarySupportsVision,
   fullProps,
   setAttachmentError,
   showTips,
@@ -350,7 +346,6 @@ function ChatComposerBarePrompt({
   onStop?: () => void;
   onSubmit: (text: string, files: FileUIPart[]) => void;
   placeholder: string;
-  primarySupportsVision?: boolean;
   fullProps?: ChatComposerFullProps;
   setAttachmentError: (message: string | null) => void;
   showTips: boolean;
@@ -388,9 +383,7 @@ function ChatComposerBarePrompt({
         prepareFiles={isMinimal ? undefined : prepareChatUploadFiles}
         rimActive={busy}
       >
-        {isMinimal ? null : (
-          <ChatAttachmentHeader primarySupportsVision={primarySupportsVision} />
-        )}
+        {isMinimal ? null : <ChatAttachmentHeader />}
         <PromptInputBody>
           <ChatComposerTextarea
             availableSkills={availableSkills}
@@ -526,9 +519,6 @@ function ChatComposerMain({
         {...promptProps}
         fullProps={isFullComposer(props) ? props : undefined}
         isMinimal={layout.isMinimal}
-        primarySupportsVision={
-          isFullComposer(props) ? props.primarySupportsVision : undefined
-        }
       />
     </>
   );
@@ -2196,11 +2186,6 @@ const composerSubmitButtonClassName = cn(
   "size-8 shrink-0 rounded-full bg-primary text-primary-foreground shadow-none transition-[color,background-color,transform,opacity] hover:bg-primary/90 active:scale-[0.96] disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 dark:disabled:bg-foreground/10"
 );
 
-const composerAttachmentRemoveClassName = cn(
-  composerHitTargetClass,
-  "absolute top-1 right-1 flex size-7 items-center justify-center rounded-full border border-border/60 bg-background/90 text-foreground shadow-sm backdrop-blur-sm transition-[color,background-color,transform,opacity] hover:bg-background active:scale-[0.96]"
-);
-
 function ChatComposerSubmitButton({
   chatStatus,
   busy,
@@ -2254,94 +2239,74 @@ function ChatComposerSubmitButton({
   );
 }
 
-function ChatAttachmentHeader({
-  primarySupportsVision,
-}: {
-  primarySupportsVision?: boolean;
-}) {
+function ChatAttachmentHeader() {
   const attachments = usePromptInputAttachments();
 
   if (attachments.files.length === 0) {
     return null;
   }
 
-  const useImageAttachmentPreview = primarySupportsVision === false;
+  // The height cap shows three rows and the top of the fourth.
+  return (
+    <PromptInputHeader className="no-scrollbar -mt-1.5 max-h-32 gap-1.5 overflow-y-auto p-0">
+      {attachments.files.map((file) => (
+        <ChatAttachmentChip
+          file={file}
+          key={file.id}
+          onRemove={() => attachments.remove(file.id)}
+        />
+      ))}
+    </PromptInputHeader>
+  );
+}
+
+function ChatAttachmentChip({
+  file,
+  onRemove,
+}: {
+  file: FileUIPart;
+  onRemove: () => void;
+}) {
+  const filename = file.filename ?? "Document";
+
+  const pastedWords = isPastedTextDocument(filename, file.mediaType ?? "")
+    ? wordCountFromPastedFilename(filename)
+    : null;
+
+  // A long name is cut in the middle, so the file type stays visible.
+  const extension = filename.match(/\.(\w{1,8})$/)?.[1] ?? "";
+
+  const shortName =
+    filename.length > 24 ? `${filename.slice(0, 17)}…${extension}` : filename;
 
   return (
-    <PromptInputHeader className="pb-0">
-      <div className="flex w-full flex-wrap gap-2 border-border/60 border-b pb-3">
-        {attachments.files.map((file) => {
-          const filename = file.filename ?? "Document";
-          const mediaType = file.mediaType ?? "";
-
-          if (isImageFilePart(file)) {
-            if (useImageAttachmentPreview) {
-              return (
-                <ImageAttachmentPreview
-                  key={file.id}
-                  onRemove={() => attachments.remove(file.id)}
-                  url={file.url}
-                />
-              );
-            }
-
-            return (
-              <div
-                className="relative size-[4.5rem] shrink-0 overflow-hidden rounded-lg bg-muted outline outline-1 outline-black/10 dark:outline-white/10"
-                key={file.id}
-              >
-                <img
-                  alt={filename}
-                  className="size-full object-cover"
-                  src={file.url}
-                />
-                <button
-                  aria-label={`Remove ${filename}`}
-                  className={composerAttachmentRemoveClassName}
-                  onClick={() => attachments.remove(file.id)}
-                  type="button"
-                >
-                  <Cancel01Icon className="size-3.5" />
-                </button>
-              </div>
-            );
-          }
-
-          if (isPastedTextDocument(filename, mediaType)) {
-            return (
-              <TextAttachmentPreview
-                filename={filename}
-                key={file.id}
-                onRemove={() => attachments.remove(file.id)}
-              />
-            );
-          }
-
-          return (
-            <div
-              className="relative flex max-w-full shrink-0 items-center gap-2 overflow-hidden rounded-lg border border-border bg-muted px-3 py-2"
-              key={file.id}
-            >
-              <File01Icon
-                aria-hidden
-                className="size-4 shrink-0 text-muted-foreground"
-              />
-              <span className="truncate font-medium text-foreground text-xs">
-                {filename}
-              </span>
-              <button
-                aria-label={`Remove ${filename}`}
-                className={composerAttachmentRemoveClassName}
-                onClick={() => attachments.remove(file.id)}
-                type="button"
-              >
-                <Cancel01Icon className="size-3.5" />
-              </button>
-            </div>
-          );
-        })}
-      </div>
-    </PromptInputHeader>
+    <div className="flex h-8 shrink-0 items-center rounded-md bg-muted pl-2.5 font-normal text-13 text-foreground dark:bg-foreground/10">
+      {isImageFilePart(file) ? (
+        <img
+          alt=""
+          className="mr-1.5 size-5 shrink-0 rounded-sm object-cover"
+          src={file.url}
+        />
+      ) : null}
+      {pastedWords === null ? (
+        <span title={filename}>{shortName}</span>
+      ) : (
+        <span>
+          Pasted text{" "}
+          <span className="text-muted-foreground">
+            {pastedWords.toLocaleString()} words
+          </span>
+        </span>
+      )}
+      <button
+        aria-label={`Remove ${filename}`}
+        className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+        onClick={onRemove}
+        type="button"
+      >
+        <Cancel01Icon className="size-3" />
+      </button>
+    </div>
   );
 }
 
