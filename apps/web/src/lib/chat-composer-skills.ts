@@ -191,6 +191,19 @@ export function filterReservedSlashCommands(
   return (matches ?? []).map((index) => commands[index]);
 }
 
+/**
+ * The agent's commands for a slash after other text. The name must contain the
+ * query: a loose match would replace a typed path such as `/tmp` on Enter.
+ */
+export function filterAgentCommandsInText(
+  query: string,
+  commands: ReservedSlashCommand[]
+): ReservedSlashCommand[] {
+  const needle = query.toLowerCase();
+
+  return commands.filter(({ name }) => name.toLowerCase().includes(needle));
+}
+
 export function filterComposerMentionSuggestions(
   query: string
 ): ComposerSuggestion[] {
