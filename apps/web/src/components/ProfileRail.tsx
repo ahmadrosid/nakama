@@ -199,6 +199,20 @@ type ProfileRailProps = {
   onNavigate?: () => void;
 };
 
+function RailLogo() {
+  const { resolvedTheme } = useTheme();
+
+  return (
+    <div className="flex size-7 shrink-0 items-center justify-center">
+      <img
+        alt="Nakama"
+        className="size-5.5 -translate-y-px object-contain"
+        src={markLogoSrc(resolvedTheme)}
+      />
+    </div>
+  );
+}
+
 function RailExpandButton({ onExpand }: { onExpand: () => void }) {
   return (
     <Button
@@ -229,7 +243,6 @@ export function ProfileRail({ onExpand, onNavigate }: ProfileRailProps = {}) {
   const { activeProfileId, profiles, selectProfile } = useSelectProfile();
 
   const { user, activeOrg } = useAuth();
-  const { resolvedTheme } = useTheme();
   const { syncForOrg } = useActiveChatProfile();
   const navigate = useNavigate();
   const location = useLocation();
@@ -258,8 +271,6 @@ export function ProfileRail({ onExpand, onNavigate }: ProfileRailProps = {}) {
 
     syncForOrg({ orgId: activeOrg?.id ?? null, profiles });
   }, [activeOrg?.id, profiles, syncForOrg]);
-
-  const logoSrc = markLogoSrc(resolvedTheme);
 
   const orderedProfiles = profiles.toSorted(
     (left, right) =>
@@ -453,15 +464,7 @@ export function ProfileRail({ onExpand, onNavigate }: ProfileRailProps = {}) {
       className="flex h-full w-14 shrink-0 flex-col items-center gap-2 border-border/50 border-r bg-sidebar/60 py-3"
       data-profile-rail=""
     >
-      <div className="flex size-7 shrink-0 items-center justify-center">
-        <img
-          alt="Nakama"
-          className="size-5.5 -translate-y-px object-contain"
-          src={logoSrc}
-        />
-      </div>
-
-      {onExpand ? <RailExpandButton onExpand={onExpand} /> : null}
+      {onExpand ? <RailExpandButton onExpand={onExpand} /> : <RailLogo />}
       <RailMenu canSort={canSort} onSort={setSort} sort={sort} />
 
       <div className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 py-1">
