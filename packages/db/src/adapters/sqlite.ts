@@ -520,6 +520,7 @@ interface CustomRoleColumns {
   custom_role_created_at?: string | null;
   custom_role_id?: string | null;
   custom_role_name?: string | null;
+  custom_role_org_id?: string | null;
   custom_role_permissions?: string | null;
   custom_role_updated_at?: string | null;
 }
@@ -4459,10 +4460,13 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       role: string;
       user_context?: string | null;
       created_at: string;
+      all_teams: number;
+      from_parent: number;
     },
     SQLQueryBindings[]
   >(`
     SELECT m.org_id, m.user_id, m.role, m.user_context, m.created_at,
+      m.all_teams, m.from_parent,
       ${CUSTOM_ROLE_COLUMNS}
     FROM org_members m
     ${CUSTOM_ROLE_JOIN}
@@ -4528,7 +4532,41 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(org_id, user_id) DO UPDATE SET
       role = excluded.role,
+      custom_role_id = excluded.custom_role_id,
+      all_teams = CASE WHEN excluded.role = 'admin' THEN 0 ELSE all_teams END,
+      from_parent = 0
+  `);
+
+  // One user or all of them, in one team or all of them. A role the team gave
+  // the person itself stays.
+  const addAllTeamsMembersStmt = db.prepare(`
+    INSERT INTO org_members (org_id, user_id, role, custom_role_id, created_at, from_parent)
+    SELECT t.id, p.user_id, p.role, p.custom_role_id, ?2, 1
+    FROM org_members p
+    JOIN organizations t ON t.parent_org_id = p.org_id
+    WHERE p.org_id = ?1 AND p.all_teams = 1 AND p.role = 'member'
+      AND (?3 IS NULL OR p.user_id = ?3)
+      AND (?4 IS NULL OR t.id = ?4)
+      AND t.archived_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM org_team_creation_requests
+        WHERE team_org_id = t.id AND completed_at IS NULL)
+    ON CONFLICT(org_id, user_id) DO UPDATE SET
+      role = excluded.role,
       custom_role_id = excluded.custom_role_id
+      WHERE org_members.from_parent = 1
+  `);
+
+  const deleteAllTeamsMemberStmt = db.prepare<
+    { org_id: string },
+    SQLQueryBindings[]
+  >(`
+    DELETE FROM org_members
+    WHERE user_id = ?2 AND from_parent = 1
+      AND org_id IN (SELECT id FROM organizations WHERE parent_org_id = ?1)
+      AND NOT EXISTS (SELECT 1 FROM org_members p
+        WHERE p.org_id = ?1 AND p.user_id = ?2
+          AND p.all_teams = 1 AND p.role = 'member')
+    RETURNING org_id
   `);
 
   const listOrgRolesStmt = db.prepare<OrgRoleRow, SQLQueryBindings[]>(`
@@ -4539,7 +4577,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
   `);
 
   const orgRoleExistsStmt = db.prepare(
-    "SELECT 1 FROM org_roles WHERE org_id = ? AND id = ?"
+    `SELECT 1 FROM org_roles WHERE id = ?2 AND (org_id = ?1
+      OR org_id = (SELECT parent_org_id FROM organizations WHERE id = ?1))`
   );
 
   const createOrgRoleStmt = db.prepare(`
@@ -4556,16 +4595,17 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
   `);
 
   // The in-use check lives in the statement, so a role given to someone at the
-  // same moment is never deleted under them.
+  // same moment is never deleted under them. It looks at every org, because the
+  // teams use their parent's roles.
   const deleteOrgRoleStmt = db.prepare(`
     DELETE FROM org_roles
     WHERE org_id = ?1 AND id = ?2
       AND NOT EXISTS (SELECT 1 FROM org_members
-        WHERE org_id = ?1 AND custom_role_id = ?2)
+        WHERE custom_role_id = ?2)
       AND NOT EXISTS (SELECT 1 FROM org_join_requests
-        WHERE org_id = ?1 AND custom_role_id = ?2)
+        WHERE custom_role_id = ?2)
       AND NOT EXISTS (SELECT 1 FROM org_invites
-        WHERE org_id = ?1 AND custom_role_id = ?2
+        WHERE custom_role_id = ?2
           AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?3)
   `);
 
@@ -4824,6 +4864,26 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
   );
 
   // A member is never also waiting for approval in the same org
+  /**
+   * Makes the person's team memberships match their parent row. Call it in the
+   * transaction that changed a membership, in the parent or in a team.
+   */
+  const syncAllTeamsMember = (orgId: string, userId: string) => {
+    const parentOrgId =
+      getOrganizationByIdStmt.get(orgId)?.parent_org_id ?? orgId;
+
+    const now = new Date().toISOString();
+
+    for (const { org_id } of deleteAllTeamsMemberStmt.all(
+      parentOrgId,
+      userId
+    )) {
+      revokeComputersForOrgMemberStmt.run(now, org_id, userId);
+    }
+
+    addAllTeamsMembersStmt.run(parentOrgId, now, userId, null);
+  };
+
   const runUpsertOrgMemberStmt = (record: StoredOrgMemberRecord) => {
     upsertOrgMemberStmt.run(
       record.orgId,
@@ -4834,6 +4894,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       record.createdAt
     );
     deleteOrgJoinRequestStmt.run(record.orgId, record.userId);
+    syncAllTeamsMember(record.orgId, record.userId);
   };
 
   const upsertOrgMemberTransaction = db.transaction(
@@ -5011,14 +5072,17 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         return false;
       }
 
-      return (
+      const completed =
         completeOrgTeamCreationStmt.run(
           completedAt,
           parentOrgId,
           requestId,
           teamOrgId
-        ).changes > 0
-      );
+        ).changes > 0;
+
+      addAllTeamsMembersStmt.run(parentOrgId, completedAt, null, teamOrgId);
+
+      return completed;
     }
   );
 
@@ -5049,10 +5113,13 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       role: string;
       user_context?: string | null;
       created_at: string;
+      all_teams: number;
+      from_parent: number;
     },
     SQLQueryBindings[]
   >(`
     SELECT m.org_id, m.user_id, m.role, m.user_context, m.created_at,
+      m.all_teams, m.from_parent,
       ${CUSTOM_ROLE_COLUMNS}
     FROM org_members m
     ${CUSTOM_ROLE_JOIN}
@@ -5083,6 +5150,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       o.created_at,
       o.updated_at,
       m.role,
+      m.from_parent,
       m.created_at AS joined_at,
       ${CUSTOM_ROLE_COLUMNS}
     FROM org_members m
@@ -5109,7 +5177,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
   `);
 
   const updateOrgMemberRoleStmt = db.prepare(`
-    UPDATE org_members SET role = ?, custom_role_id = ?
+    UPDATE org_members SET role = ?, custom_role_id = ?,
+      all_teams = CASE WHEN ? = 'admin' THEN 0 ELSE COALESCE(?, all_teams) END
     WHERE org_id = ? AND user_id = ?
       AND (? = 'admin' OR role != 'admin'
         OR (SELECT COUNT(*) FROM org_members m
@@ -5999,6 +6068,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
             orgId,
             userId
           );
+          syncAllTeamsMember(orgId, userId);
         }
 
         return deleted > 0;
@@ -6355,6 +6425,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         // SAFETY: The adapter writes this row value through its typed contract.
         role: row.role as StoredOrgMemberRecord["role"],
         ...toCustomRoleFields(row),
+        allTeams: Boolean(row.all_teams),
+        fromParent: Boolean(row.from_parent),
         userContext: row.user_context ?? null,
         userId: row.user_id,
       };
@@ -7243,6 +7315,8 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
           // SAFETY: The adapter writes this row value through its typed contract.
           role: member.role as StoredOrgMemberRecord["role"],
           ...toCustomRoleFields(member),
+          allTeams: Boolean(member.all_teams),
+          fromParent: Boolean(member.from_parent),
           userContext: member.user_context ?? null,
           userId: member.user_id,
         };
@@ -7474,11 +7548,13 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         // SAFETY: The adapter writes this row value through its typed contract.
         const record = row as OrganizationRow &
           CustomRoleColumns & {
+            from_parent: number;
             joined_at: string;
             role: string;
           };
 
         return {
+          fromParent: Boolean(record.from_parent),
           joinedAt: record.joined_at,
           ...toCustomRoleFields(record),
           organization: toOrganizationRecord(record),
@@ -7864,17 +7940,26 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       );
     },
 
-    async updateOrgMemberRole(orgId, userId, role, customRoleId) {
-      const result = updateOrgMemberRoleStmt.run(
-        role,
-        assignableCustomRoleId({ customRoleId, orgId, role }),
-        orgId,
-        userId,
-        role,
-        orgId
-      );
+    async updateOrgMemberRole(orgId, userId, role, customRoleId, allTeams) {
+      return db.transaction(() => {
+        const updated =
+          updateOrgMemberRoleStmt.run(
+            role,
+            assignableCustomRoleId({ customRoleId, orgId, role }),
+            role,
+            allTeams === undefined ? null : Number(allTeams),
+            orgId,
+            userId,
+            role,
+            orgId
+          ).changes > 0;
 
-      return result.changes > 0;
+        if (updated) {
+          syncAllTeamsMember(orgId, userId);
+        }
+
+        return updated;
+      })();
     },
 
     async updateOrgMemoryProposalStatus(orgId, id, update) {
@@ -9040,12 +9125,16 @@ function toUserRecord(row: UserRow): StoredUserRecord {
 const CUSTOM_ROLE_COLUMNS = `
       m.custom_role_id,
       r.name AS custom_role_name,
+      r.org_id AS custom_role_org_id,
       r.permissions AS custom_role_permissions,
       r.created_at AS custom_role_created_at,
       r.updated_at AS custom_role_updated_at`;
 
-const CUSTOM_ROLE_JOIN =
-  "LEFT JOIN org_roles r ON r.id = m.custom_role_id AND r.org_id = m.org_id";
+// A team can use its parent's roles. A role of any other org joins to nothing,
+// which gives no permissions.
+const CUSTOM_ROLE_JOIN = `
+    LEFT JOIN org_roles r ON r.id = m.custom_role_id AND (r.org_id = m.org_id
+      OR r.org_id = (SELECT parent_org_id FROM organizations WHERE id = m.org_id))`;
 
 function toOrgRoleRecord(row: OrgRoleRow): StoredOrgRoleRecord {
   // The adapter writes this column through its typed contract.
@@ -9064,7 +9153,7 @@ function toOrgRoleRecord(row: OrgRoleRow): StoredOrgRoleRecord {
 }
 
 function toCustomRoleFields(
-  row: CustomRoleColumns & { org_id?: string; id?: string }
+  row: CustomRoleColumns
 ): Pick<StoredOrgMemberRecord, "customRole" | "customRoleId"> {
   return {
     customRole:
@@ -9073,7 +9162,7 @@ function toCustomRoleFields(
             created_at: row.custom_role_created_at ?? "",
             id: row.custom_role_id,
             name: row.custom_role_name,
-            org_id: row.org_id ?? row.id ?? "",
+            org_id: row.custom_role_org_id ?? "",
             permissions: row.custom_role_permissions ?? "[]",
             updated_at: row.custom_role_updated_at ?? "",
           })

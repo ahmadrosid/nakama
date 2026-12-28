@@ -115,11 +115,13 @@ export function OrgRolesPanel({
               people={people.get(role.id) ?? 0}
               role={role}
             >
-              <RoleActions
-                name={role.name}
-                onDelete={() => setDeleting(role)}
-                onEdit={data.licensed ? () => setEditing(role) : undefined}
-              />
+              {role.parentOrgName ? null : (
+                <RoleActions
+                  name={role.name}
+                  onDelete={() => setDeleting(role)}
+                  onEdit={data.licensed ? () => setEditing(role) : undefined}
+                />
+              )}
             </RoleRow>
           ))}
         </tbody>
@@ -164,7 +166,14 @@ function RoleRow({
   return (
     <tr>
       <td className="px-4 py-3 align-middle">
-        <p className="break-words text-foreground">{role.name}</p>
+        <p className="break-words text-foreground">
+          {role.name}
+          {role.parentOrgName ? (
+            <span className="ml-1.5 text-muted-foreground">
+              {role.parentOrgName}
+            </span>
+          ) : null}
+        </p>
         <p className="text-muted-foreground">
           {permissionSummary(role.permissions)}
         </p>

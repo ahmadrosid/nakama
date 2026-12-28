@@ -55,6 +55,7 @@ export function registerOrgMemberRoutes(
     .object({
       id: z.string(),
       name: z.string(),
+      parentOrgName: z.string().optional(),
       permissions: z.array(z.enum(ORG_PERMISSIONS)),
     })
     .openapi("CustomOrgRole");
@@ -107,6 +108,7 @@ export function registerOrgMemberRoutes(
 
   const updateOrgMemberSchema = z
     .object({
+      allTeams: z.boolean().optional(),
       customRoleId,
       name: z.string().nullable().optional(),
       phone: z.string().nullable().optional(),

@@ -42,6 +42,7 @@ export function OrgMemberRoleCards({
         hint: permissionSummary(customRole.permissions),
         id: customRole.id,
         name: customRole.name,
+        parentOrgName: customRole.parentOrgName,
       })),
   ].filter((option) =>
     canGiveRole(org, user?.isPlatformAdmin === true, option.assignment)
@@ -70,6 +71,11 @@ export function OrgMemberRoleCards({
           <span className="min-w-0">
             <span className="block break-words font-medium text-sm">
               {option.name}
+              {"parentOrgName" in option && option.parentOrgName ? (
+                <span className="ml-1.5 font-normal text-muted-foreground">
+                  {option.parentOrgName}
+                </span>
+              ) : null}
             </span>
             <span className="block text-muted-foreground text-xs">
               {option.hint}

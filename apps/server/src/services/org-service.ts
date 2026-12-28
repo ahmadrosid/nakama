@@ -19,6 +19,7 @@ import {
   knowledgeBaseMutationLock,
   listOrganizationKnowledgeBaseDocuments,
   loadUserConfig,
+  log,
   NakamaApiError,
   parseSkillMarkdown,
   readProfileManifestForReference,
@@ -77,6 +78,7 @@ import type {
   StoredPasswordResetTokenRecord,
   StoredProfileRecord,
   StoredToolRecord,
+  StoredUserOrganizationRecord,
   StoredUserRecord,
 } from "@nakama/db";
 import {
@@ -1414,6 +1416,21 @@ export class OrgService {
 
         const ready = await this.requireActiveOrganization(organization.id);
 
+        if (!pending.completedAt) {
+          for (const member of await this.databaseAdapter.listOrgMembers(
+            ready.id
+          )) {
+            if (member.fromParent) {
+              await this.auditTeamAccess(
+                "member.add",
+                ready.id,
+                member.userId,
+                creatorUserId
+              );
+            }
+          }
+        }
+
         return {
           adminMember: {
             member: toOrgMemberSummary(
@@ -1865,15 +1882,23 @@ export class OrgService {
     assertOrgMemberUserId(userId);
     await this.requireActiveOrganization(orgId);
 
+    const current = await this.databaseAdapter.getOrgMember(orgId, userId);
+    assertNotFromParent(current);
+
     if (actorUserId) {
-      await this.assertCanAssign(
-        orgId,
-        actorUserId,
-        await this.databaseAdapter.getOrgMember(orgId, userId)
-      );
+      await this.assertCanAssign(orgId, actorUserId, current);
     }
 
     await this.assertCanChangeAdminMembership(orgId, userId);
+
+    const teams = await this.listInheritedTeams(orgId, userId);
+
+    for (const team of teams) {
+      await this.databaseAdapter.deleteAutomationWebhookSecretsForUser(
+        userId,
+        team.organization.id
+      );
+    }
 
     // A webhook secret lets its maker start runs, so it ends with their access.
     // Revoke first: a failed revoke keeps the member row, so a retry still works.
@@ -1890,6 +1915,8 @@ export class OrgService {
       await this.assertCanChangeAdminMembership(orgId, userId);
       throw new NakamaApiError("Not found", 404);
     }
+
+    await this.auditInheritedTeams(orgId, userId, teams, actorUserId);
 
     // The org middleware stops org routes for a non-member, but the cookie stays
     // valid on /v1/auth/* until it expires. Revoke like changePassword does: all
@@ -2041,13 +2068,15 @@ export class OrgService {
     input: UpdateOrgMemberRequest,
     actorUserId?: string
   ): Promise<OrgMemberResponse> {
-    await this.requireActiveOrganization(orgId);
+    const organization = await this.requireActiveOrganization(orgId);
 
     const current = await this.databaseAdapter.getOrgMember(orgId, userId);
 
     if (!current) {
       throw new NakamaApiError("Not found", 404);
     }
+
+    assertNotFromParent(current);
 
     const next = await this.nextAssignment(current, input);
 
@@ -2070,6 +2099,22 @@ export class OrgService {
       }
     }
 
+    const allTeams =
+      next.role !== "admin" && (input.allTeams ?? current.allTeams === true);
+
+    const allTeamsChanged = allTeams !== (current.allTeams === true);
+
+    if (
+      actorUserId &&
+      (allTeamsChanged || (roleChanged && current.allTeams)) &&
+      !(await this.isFullAdmin(orgId, actorUserId))
+    ) {
+      throw new NakamaApiError(
+        "Only an admin can change access to every team.",
+        403
+      );
+    }
+
     const member = await this.assertCanChangeAdminMembership(
       orgId,
       userId,
@@ -2080,6 +2125,10 @@ export class OrgService {
 
     if (!user) {
       throw new NakamaApiError("Not found", 404);
+    }
+
+    if (input.allTeams && (allTeamsChanged || !allTeams)) {
+      await this.assertCanJoinEveryTeam(organization, user.email, next.role);
     }
 
     const now = new Date().toISOString();
@@ -2102,14 +2151,26 @@ export class OrgService {
       );
     }
 
-    if (roleChanged) {
+    if (roleChanged || allTeamsChanged) {
+      const teams = await this.listInheritedTeams(orgId, userId);
+
+      const keepsAutomations =
+        user.isPlatformAdmin ||
+        resolveOrgPermissions(next).includes("automations.manage");
+
+      if (!(allTeams && keepsAutomations)) {
+        for (const team of teams) {
+          await this.databaseAdapter.deleteAutomationWebhookSecretsForUser(
+            userId,
+            team.organization.id
+          );
+        }
+      }
+
       // Only admins may hold secrets for email-capable profiles, so demotion revokes all of this user's secrets in the org.
       if (
         (member.role === "admin" && next.role !== "admin") ||
-        !(
-          user.isPlatformAdmin ||
-          resolveOrgPermissions(next).includes("automations.manage")
-        )
+        !keepsAutomations
       ) {
         await this.databaseAdapter.deleteAutomationWebhookSecretsForUser(
           userId,
@@ -2121,19 +2182,27 @@ export class OrgService {
         orgId,
         userId,
         next.role,
-        next.customRoleId
+        next.customRoleId,
+        allTeams
       );
 
       if (!updated) {
         await this.assertCanChangeAdminMembership(orgId, userId, next.role);
         throw new NakamaApiError("Not found", 404);
       }
+
+      await this.auditInheritedTeams(orgId, userId, teams, actorUserId);
+
+      // Same reason as in removeMember: the session may still be in a team.
+      if (current.allTeams && !allTeams) {
+        await this.databaseAdapter.revokeBrowserSessionsForUser(userId, now);
+      }
     }
 
     return {
       member: toOrgMemberSummary(
         { ...user, name, phone, updatedAt: now },
-        next,
+        { ...next, allTeams },
         member.createdAt
       ),
     };
@@ -2648,13 +2717,134 @@ export class OrgService {
   }
 
   async listRoles(orgId: string): Promise<ListOrgRolesResponse> {
-    await this.requireActiveOrganization(orgId);
-    const roles = await this.databaseAdapter.listOrgRoles(orgId);
+    const { parentOrgId } = await this.requireActiveOrganization(orgId);
+
+    const parent = parentOrgId
+      ? await this.databaseAdapter.getOrganizationById(parentOrgId)
+      : null;
 
     return {
       licensed: await this.isEnterprise(),
-      roles: roles.map(toCustomOrgRole),
+      roles: (await this.listUsableRoles(orgId, parentOrgId)).map((role) =>
+        parent && role.orgId === parent.id
+          ? { ...toCustomOrgRole(role), parentOrgName: parent.name }
+          : toCustomOrgRole(role)
+      ),
     };
+  }
+
+  /** The org's own roles, then its parent's. */
+  private async listUsableRoles(
+    orgId: string,
+    parentOrgId: string | null | undefined
+  ): Promise<StoredOrgRoleRecord[]> {
+    return [
+      ...(await this.databaseAdapter.listOrgRoles(orgId)),
+      ...(parentOrgId
+        ? await this.databaseAdapter.listOrgRoles(parentOrgId)
+        : []),
+    ];
+  }
+
+  /** The teams where the person has access only through the parent. */
+  private async listInheritedTeams(
+    parentOrgId: string,
+    userId: string
+  ): Promise<StoredUserOrganizationRecord[]> {
+    return (await this.databaseAdapter.listUserOrganizations(userId)).filter(
+      (entry) =>
+        entry.fromParent && entry.organization.parentOrgId === parentOrgId
+    );
+  }
+
+  /** Each team's own audit log shows what the parent changed there. */
+  private async auditInheritedTeams(
+    parentOrgId: string,
+    userId: string,
+    before: StoredUserOrganizationRecord[],
+    actorUserId?: string
+  ): Promise<void> {
+    const after = await this.listInheritedTeams(parentOrgId, userId);
+    const had = new Map(before.map((team) => [team.organization.id, team]));
+
+    for (const team of after) {
+      const old = had.get(team.organization.id);
+      had.delete(team.organization.id);
+
+      if (!old || old.customRoleId !== team.customRoleId) {
+        await this.auditTeamAccess(
+          old ? "member.role_update" : "member.add",
+          team.organization.id,
+          userId,
+          actorUserId
+        );
+      }
+    }
+
+    for (const teamOrgId of had.keys()) {
+      await this.auditTeamAccess(
+        "member.remove",
+        teamOrgId,
+        userId,
+        actorUserId
+      );
+    }
+  }
+
+  private async auditTeamAccess(
+    action: "member.add" | "member.remove" | "member.role_update",
+    teamOrgId: string,
+    userId: string,
+    actorUserId?: string
+  ): Promise<void> {
+    try {
+      await this.databaseAdapter.createAuditEvent({
+        action,
+        actorUserId: actorUserId ?? null,
+        createdAt: new Date().toISOString(),
+        id: `audit_${crypto.randomUUID()}`,
+        metadata: { fromParent: true },
+        orgId: teamOrgId,
+        requestId: null,
+        resourceId: userId,
+        resourceType: "user",
+      });
+    } catch (error) {
+      // The access change is already saved, so report it and go on.
+      log("error", "audit.write_failed", {
+        action,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  private async assertCanJoinEveryTeam(
+    organization: StoredOrganizationRecord,
+    email: string,
+    role: OrgRole
+  ): Promise<void> {
+    if (organization.parentOrgId || role === "admin") {
+      throw new NakamaApiError(
+        "Only a member of a parent organization can get access to every team.",
+        400
+      );
+    }
+
+    await this.requireEnterprise();
+
+    const blocked = (await this.databaseAdapter.listOrganizations()).filter(
+      (team) =>
+        team.parentOrgId === organization.id &&
+        !team.archivedAt &&
+        !isAllowedInviteDomain(email, team)
+    );
+
+    if (blocked.length > 0) {
+      throw new NakamaApiError(
+        `Email domain is not allowed in ${blocked.map((team) => team.name).join(", ")}.`,
+        400
+      );
+    }
   }
 
   /** Makes a role, or changes the one `roleId` names. */
@@ -2698,8 +2888,12 @@ export class OrgService {
     const roles = await this.databaseAdapter.listOrgRoles(orgId);
 
     if (roles.some((role) => role.id === roleId)) {
+      const teams = await this.listTeamsUsingRole(orgId, roleId);
+
       throw new NakamaApiError(
-        "Give everyone who has this role another one first.",
+        teams.length > 0
+          ? `Give everyone who has this role another one first. It is in use in ${teams.join(", ")}.`
+          : "Give everyone who has this role another one first.",
         409
       );
     }
@@ -2707,7 +2901,34 @@ export class OrgService {
     throw new NakamaApiError("Not found", 404);
   }
 
-  /** Checks a role from a request against the org's own roles. */
+  /** Names of the teams where a person, an invite or a request has the role. */
+  private async listTeamsUsingRole(
+    parentOrgId: string,
+    roleId: string
+  ): Promise<string[]> {
+    const names: string[] = [];
+    const now = new Date().toISOString();
+
+    for (const org of await this.databaseAdapter.listOrganizations()) {
+      if (org.parentOrgId !== parentOrgId) {
+        continue;
+      }
+
+      const holders = [
+        ...(await this.databaseAdapter.listOrgMembers(org.id)),
+        ...(await this.databaseAdapter.listPendingOrgInvites(org.id, now)),
+        ...(await this.databaseAdapter.listOrgJoinRequests(org.id)),
+      ];
+
+      if (holders.some((holder) => holder.customRoleId === roleId)) {
+        names.push(org.name);
+      }
+    }
+
+    return names;
+  }
+
+  /** Checks a role from a request against the org's own and its parent's roles. */
   private async resolveAssignment(
     orgId: string,
     role: OrgRole,
@@ -2723,9 +2944,11 @@ export class OrgService {
 
     await this.requireEnterprise();
 
-    const customRole = (await this.databaseAdapter.listOrgRoles(orgId)).find(
-      (entry) => entry.id === customRoleId
-    );
+    const organization = await this.requireActiveOrganization(orgId);
+
+    const customRole = (
+      await this.listUsableRoles(orgId, organization.parentOrgId)
+    ).find((entry) => entry.id === customRoleId);
 
     if (role !== "member" || !customRole) {
       throw new NakamaApiError("Invalid org role.", 400);
@@ -3094,6 +3317,15 @@ interface ResolvedRoleAssignment {
   role: OrgRole;
 }
 
+function assertNotFromParent(member: StoredOrgMemberRecord | null): void {
+  if (member?.fromParent) {
+    throw new NakamaApiError(
+      "This person's access comes from the parent organization. Change it there.",
+      409
+    );
+  }
+}
+
 function toCustomOrgRole(record: StoredOrgRoleRecord): CustomOrgRole {
   return {
     id: record.id,
@@ -3128,10 +3360,13 @@ function toOrgInviteSummary(record: StoredOrgInviteRecord): OrgInviteSummary {
 
 function toOrgMemberSummary(
   user: StoredUserRecord,
-  assignment: Pick<StoredOrgMemberRecord, "customRole" | "role">,
+  assignment: Pick<
+    StoredOrgMemberRecord,
+    "allTeams" | "customRole" | "fromParent" | "role"
+  >,
   createdAt: string
 ): OrgMemberSummary {
-  return {
+  const summary: OrgMemberSummary = {
     createdAt,
     customRole: assignment.customRole
       ? toCustomOrgRole(assignment.customRole)
@@ -3143,4 +3378,14 @@ function toOrgMemberSummary(
     role: assignment.role,
     userId: user.id,
   };
+
+  if (assignment.allTeams) {
+    summary.allTeams = true;
+  }
+
+  if (assignment.fromParent) {
+    summary.fromParent = true;
+  }
+
+  return summary;
 }

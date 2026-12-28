@@ -16,6 +16,7 @@ import { Copy01Icon, Search01Icon, Tick02Icon } from "hugeicons-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { OrgMemberRoleCards } from "@/components/settings/org-member-role-select";
+import { AllTeamsSwitch } from "@/ee/AllTeamsSwitch";
 import { emailSettingsQueryOptions } from "@/hooks/use-app-queries";
 import { roleName } from "@/lib/org-roles";
 
@@ -470,9 +471,11 @@ export function OrgMemberEditDialog({
   editName,
   editPhone,
   editRole,
+  editAllTeams,
   formError,
   pending,
   onOpenChange,
+  onEditAllTeamsChange,
   onEditNameChange,
   onEditPhoneChange,
   onEditRoleChange,
@@ -484,9 +487,11 @@ export function OrgMemberEditDialog({
   editName: string;
   editPhone: string;
   editRole: string;
+  editAllTeams: boolean;
   formError: string | null;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
+  onEditAllTeamsChange: (allTeams: boolean) => void;
   onEditNameChange: (value: string) => void;
   onEditPhoneChange: (value: string) => void;
   onEditRoleChange: (role: string) => void;
@@ -558,6 +563,13 @@ export function OrgMemberEditDialog({
               value={editRole}
             />
           </div>
+          <AllTeamsSwitch
+            checked={editAllTeams}
+            onChange={onEditAllTeamsChange}
+            orgId={orgId}
+            role={editRole}
+            saved={editingMember?.allTeams === true}
+          />
           {formError ? (
             <p className="text-destructive text-sm">{formError}</p>
           ) : null}

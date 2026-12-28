@@ -31,6 +31,7 @@ For example:
 | Person with a custom role | One organization | Chat, plus only what the role allows |
 
 Parent admin access does not grant access to a team's chats or files.
+The **Also in every team** switch does give a person access to every team.
 Team membership does not grant access to private parent resources.
 Team users see sibling summaries only when they also belong to those teams.
 Parent admins can see all team summaries. A summary does not grant team access.
@@ -63,7 +64,8 @@ An org admin makes roles in **System → Organization**, on the **Roles** tab of
 | Audit and usage | Read the audit log, usage by person, and LLM limits | No |
 
 - Chat is always on. A role does not change which agents a person can see.
-- A person has one role in each organization. A team has its own roles.
+- A person has one role in each organization.
+- A team can use its parent's roles and its own. Only the parent can edit or delete its roles.
 - Choose the role when you invite, add, or edit a person. A change works on the next request.
 - A person who manages people can give only roles with permissions they have. Only an admin can give the Admin role.
 - A role that someone has cannot be deleted. Give those people another role first. Open invites and join requests also count.
@@ -72,6 +74,22 @@ An org admin makes roles in **System → Organization**, on the **Roles** tab of
 - Telegram, WhatsApp, Discord, Slack, and Teams users who are not linked to a Nakama account keep member access.
 
 Roles, organization settings, team creation, and publishing stay with full admins.
+
+### Give a role in one team, some teams, or every team
+
+Make the role once in the parent organization.
+
+- **One team or some teams:** switch to each team, add the person, and choose the role. If the person should have access only there, give them a role with every switch off in the parent.
+- **Every team:** in the parent organization, edit the person and turn on **Also in every team**. The switch shows when the parent has a team and a license.
+
+**Also in every team** gives the person their parent role in all current teams and in each team you create later. A role change in the parent applies in the teams too. Turn the switch off, or remove the person from the parent, to end their access in the teams.
+
+- Only a full admin of the parent can use the switch. An Admin cannot have it. Add a team admin in the team.
+- If a team gave the person its own role, that role applies in that team.
+- Team admins see the person in their list, but cannot change or remove them.
+- The person becomes a real member of each team. They can use its shared agents and see its shared files. They also see Telegram, Discord, Slack, and WhatsApp chats of agents they can use. Private chats stay private.
+- If a team's email domains do not allow the person, the change is refused and names the team.
+- When the license ends, the person keeps this access, also in new teams. You can only turn it off.
 
 ## Share resources with teams
 

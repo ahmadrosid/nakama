@@ -509,6 +509,10 @@ CREATE TABLE IF NOT EXISTS org_members (
   custom_role_id TEXT,
   user_context TEXT,
   created_at TEXT NOT NULL,
+  -- On a parent row: the person has this role in every team too.
+  all_teams INTEGER NOT NULL DEFAULT 0,
+  -- On a team row: written from a parent row with all_teams, and kept in step.
+  from_parent INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (org_id, user_id),
   FOREIGN KEY (org_id) REFERENCES organizations (id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE

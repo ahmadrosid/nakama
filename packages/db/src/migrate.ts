@@ -3109,6 +3109,20 @@ CREATE TABLE IF NOT EXISTS org_roles (
   for (const table of ["org_members", "org_invites", "org_join_requests"]) {
     addNullableTextColumnIfMissing(db, table, "custom_role_id");
   }
+
+  const columns = db
+    .query<{ name: string }, SQLQueryBindings[]>(
+      "PRAGMA table_info(org_members)"
+    )
+    .all();
+
+  for (const name of ["all_teams", "from_parent"]) {
+    if (!columns.some((column) => column.name === name)) {
+      db.exec(
+        `ALTER TABLE org_members ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0;`
+      );
+    }
+  }
 }
 
 function migrateRegressionCaseRunsTable(db: Database): void {

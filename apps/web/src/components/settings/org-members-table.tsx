@@ -115,13 +115,22 @@ export function OrgMembersTable({
                   </p>
                 ) : null}
               </td>
-              <td className={`${CELL} break-words px-2`}>{roleName(member)}</td>
+              <td className={`${CELL} break-words px-2`}>
+                {roleName(member)}
+                {member.allTeams || member.fromParent ? (
+                  <p className="text-muted-foreground text-xs">
+                    {member.allTeams ? "Every team" : "From parent"}
+                  </p>
+                ) : null}
+              </td>
               <td className={`${CELL} px-2 text-muted-foreground`}>
                 {formatJoined(member.createdAt)}
               </td>
               {editable ? (
                 <td className={`${CELL} px-2 text-right`}>
-                  {isSelf || canEdit?.(member) === false ? null : (
+                  {isSelf ||
+                  member.fromParent ||
+                  canEdit?.(member) === false ? null : (
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         render={

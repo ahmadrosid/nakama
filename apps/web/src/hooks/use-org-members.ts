@@ -115,6 +115,17 @@ function invalidateOrgMembers(
   ]);
 }
 
+/** A parent's roles and people also show in its teams, so those reload too. */
+function invalidateAllOrgMembers(
+  queryClient: ReturnType<typeof useQueryClient>
+) {
+  return invalidateQueries(
+    queryClient,
+    ["orgMembers"],
+    ["organizationOverview"]
+  );
+}
+
 export function useOrgInvites(orgId: string | null) {
   return useQuery({
     enabled: Boolean(orgId),
@@ -153,7 +164,7 @@ export function useSaveOrgRole(orgId: string) {
       roleId
         ? client.updateOrgRole(orgId, roleId, request)
         : client.createOrgRole(orgId, request),
-    onSuccess: () => invalidateOrgMembers(queryClient, orgId),
+    onSuccess: () => invalidateAllOrgMembers(queryClient),
   });
 }
 
@@ -174,7 +185,7 @@ export function useDeleteOrgRole(orgId: string) {
   return useMutation({
     mutationFn: (roleId: string) => client.deleteOrgRole(orgId, roleId),
     // Also after a 409: someone may have just been given the role
-    onSettled: () => invalidateOrgMembers(queryClient, orgId),
+    onSettled: () => invalidateAllOrgMembers(queryClient),
   });
 }
 
@@ -231,7 +242,7 @@ export function useUpdateOrgMember(orgId: string) {
       userId: string;
       request: UpdateOrgMemberRequest;
     }) => client.updateOrgMember(orgId, userId, request),
-    onSuccess: () => invalidateOrgMembers(queryClient, orgId),
+    onSuccess: () => invalidateAllOrgMembers(queryClient),
   });
 }
 
@@ -251,6 +262,6 @@ export function useRemoveOrgMember(orgId: string) {
 
   return useMutation({
     mutationFn: (userId: string) => client.removeOrgMember(orgId, userId),
-    onSuccess: () => invalidateOrgMembers(queryClient, orgId),
+    onSuccess: () => invalidateAllOrgMembers(queryClient),
   });
 }

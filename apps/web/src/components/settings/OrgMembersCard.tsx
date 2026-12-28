@@ -1,4 +1,7 @@
-import type { OrgMemberSummary } from "@nakama/core/contract";
+import type {
+  OrgMemberSummary,
+  UpdateOrgMemberRequest,
+} from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { Card, CardContent } from "@nakama/ui/card";
 import { Input } from "@nakama/ui/input";
@@ -61,6 +64,7 @@ type OrgMembersState = {
   editName: string;
   editPhone: string;
   editRole: string;
+  editAllTeams: boolean;
   formError: string | null;
   secretHint: string | null;
   secretValue: string | null;
@@ -76,6 +80,7 @@ const initialOrgMembersState: OrgMembersState = {
   addOpen: false,
   addPhone: "",
   addRole: "member",
+  editAllTeams: false,
   editingMember: null,
   editName: "",
   editOpen: false,
@@ -124,6 +129,7 @@ function orgMembersReducer(
     case "reset-edit":
       return {
         ...state,
+        editAllTeams: false,
         editingMember: null,
         editName: "",
         editPhone: "",
@@ -135,6 +141,7 @@ function orgMembersReducer(
     case "open-edit":
       return {
         ...state,
+        editAllTeams: action.member.allTeams === true,
         editingMember: action.member,
         editName: action.member.name ?? "",
         editOpen: true,
@@ -269,7 +276,18 @@ function useOrgMemberActions(
 
     dispatch({ type: "patch", values: { formError: null } });
 
-    const profile = { name: state.editName, phone: state.editPhone };
+    const profile: UpdateOrgMemberRequest = {
+      name: state.editName,
+      phone: state.editPhone,
+    };
+
+    // The server ends team access itself when the person becomes an admin.
+    if (
+      state.editRole !== "admin" &&
+      state.editAllTeams !== (state.editingMember.allTeams === true)
+    ) {
+      profile.allTeams = state.editAllTeams;
+    }
 
     updateMemberMutation.mutate(
       {
@@ -972,11 +990,15 @@ function OrgMembersCardDialogs({
       />
 
       <OrgMemberEditDialog
+        editAllTeams={state.editAllTeams}
         editingMember={state.editingMember}
         editName={state.editName}
         editPhone={state.editPhone}
         editRole={state.editRole}
         formError={state.formError}
+        onEditAllTeamsChange={(value) =>
+          dispatch({ type: "patch", values: { editAllTeams: value } })
+        }
         onEditNameChange={(value) =>
           dispatch({ type: "patch", values: { editName: value } })
         }

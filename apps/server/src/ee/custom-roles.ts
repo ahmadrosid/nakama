@@ -84,17 +84,21 @@ export async function saveCustomRole(
   // The webhook check already refuses these secrets; delete them so that a
   // later role edit does not bring them back.
   if (existing && !record.permissions.includes("automations.manage")) {
-    const members = await databaseAdapter.listOrgMembers(orgId);
+    const teams = (await databaseAdapter.listOrganizations()).filter(
+      (org) => org.parentOrgId === orgId
+    );
 
-    for (const member of members) {
-      if (
-        member.customRoleId === record.id &&
-        !(await databaseAdapter.getUserById(member.userId))?.isPlatformAdmin
-      ) {
-        await databaseAdapter.deleteAutomationWebhookSecretsForUser(
-          member.userId,
-          orgId
-        );
+    for (const roleOrgId of [orgId, ...teams.map((team) => team.id)]) {
+      for (const member of await databaseAdapter.listOrgMembers(roleOrgId)) {
+        if (
+          member.customRoleId === record.id &&
+          !(await databaseAdapter.getUserById(member.userId))?.isPlatformAdmin
+        ) {
+          await databaseAdapter.deleteAutomationWebhookSecretsForUser(
+            member.userId,
+            roleOrgId
+          );
+        }
       }
     }
   }

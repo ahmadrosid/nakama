@@ -358,6 +358,10 @@ describe("custom org roles", () => {
       sqlite.exec(`ALTER TABLE ${table} DROP COLUMN custom_role_id`);
     }
 
+    for (const column of ["all_teams", "from_parent"]) {
+      sqlite.exec(`ALTER TABLE org_members DROP COLUMN ${column}`);
+    }
+
     release();
     const reopened = await createSqliteDatabase(`file:${path}`);
 
@@ -366,6 +370,9 @@ describe("custom org roles", () => {
         await reopened.adapter.getOrgMember("org_a", member!)
       )
     ).toEqual([...MEMBER_PERMISSIONS]);
+    expect(await reopened.adapter.getOrgMember("org_a", member!)).toMatchObject(
+      { allTeams: false, fromParent: false }
+    );
     reopened.release();
   });
 });

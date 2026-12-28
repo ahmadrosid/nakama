@@ -1339,6 +1339,8 @@ export const MAX_ORG_ROLE_NAME_LENGTH = 60;
 export interface CustomOrgRole {
   id: string;
   name: string;
+  /** Set in a team, on a role of its parent. Only the parent can change it. */
+  parentOrgName?: string;
   permissions: OrgPermission[];
 }
 
@@ -1642,11 +1644,15 @@ export interface SetActiveOrgRequest {
 }
 
 export interface OrgMemberSummary {
+  /** The role applies in every team of this organization too. */
+  allTeams?: boolean;
   createdAt: string;
   customRole?: CustomOrgRole | null;
   /** Set while the account is disabled; disabling is install-wide, not per org. */
   disabledAt?: string | null;
   email: string;
+  /** In a team: the parent gave this access, so only the parent can change it. */
+  fromParent?: boolean;
   name: string | null;
   phone: string | null;
   role: OrgRole;
@@ -1766,6 +1772,8 @@ export interface OrgMemberResponse {
 }
 
 export interface UpdateOrgMemberRequest {
+  /** Gives the role in every team too, also in later ones. Full admins only. */
+  allTeams?: boolean;
   /** Leave out to keep the current custom role; null makes them a plain member. */
   customRoleId?: string | null;
   name?: string | null;

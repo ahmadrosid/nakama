@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import type {
   CustomOrgRole,
+  OrganizationOverviewResponse,
   OrgMemberSummary,
   UserOrgSummary,
 } from "@nakama/core/contract";
@@ -375,4 +376,89 @@ test("without a license an admin can only delete roles and move people off them"
       ...document.body.querySelectorAll<HTMLInputElement>("input[type=radio]"),
     ].map((choice) => choice.value)
   ).toEqual(["admin", "member", "role_auditor"]);
+});
+
+const overview = (teamCount: number): OrganizationOverviewResponse => ({
+  activeOrgId: "org_a",
+  canManageOrganization: true,
+  organization: { id: "org_a", name: "Acme" },
+  sharedResources: [],
+  teams: Array.from({ length: teamCount }, (_, index) => ({
+    canSwitch: false,
+    id: `team_${index}`,
+    isCurrent: false,
+    localResourceCounts: { agents: 0, knowledge: 0, skills: 0, tools: 0 },
+    memberCount: 1,
+    name: `Team ${index}`,
+    slug: `team-${index}`,
+  })),
+});
+
+const teamSwitch = () =>
+  document.body.querySelector<HTMLElement>('[aria-label="Also in every team"]');
+
+test("an admin gives a person their role in every team", async () => {
+  const update = spyOn(client, "updateOrgMember").mockResolvedValue({
+    member: person("ana", { allTeams: true, customRole: auditor }),
+  });
+
+  restore.push(
+    update,
+    spyOn(client, "getOrganizationOverview").mockResolvedValue(overview(2))
+  );
+  await render({ role: "admin" });
+  await openMenu("ana");
+  await click("Edit ana");
+  await click("Also in every team");
+  await click("Save changes");
+
+  expect(update).toHaveBeenCalledWith("org_a", "ana", {
+    allTeams: true,
+    name: "ana",
+    phone: "",
+  });
+
+  // An admin of the parent never has it, so the switch goes away.
+  await openMenu("ana");
+  await click("Edit ana");
+  expect(teamSwitch()).not.toBeNull();
+  await act(async () =>
+    document.body
+      .querySelector<HTMLInputElement>('input[type=radio][value="admin"]')!
+      .click()
+  );
+  expect(teamSwitch()).toBeNull();
+});
+
+test("an organization without teams has no every-team switch", async () => {
+  restore.push(
+    spyOn(client, "getOrganizationOverview").mockResolvedValue(overview(0))
+  );
+  await render({ role: "admin" });
+  await openMenu("ana");
+  await click("Edit ana");
+
+  expect(button("Save changes")).toBeDefined();
+  expect(teamSwitch()).toBeNull();
+});
+
+test("a team shows its parent's roles and people but cannot change them", async () => {
+  restore.push(
+    spyOn(client, "listOrgMembers").mockResolvedValue({
+      members: [person("exec", { customRole: auditor, fromParent: true })],
+    }),
+    spyOn(client, "listOrgRoles").mockResolvedValue({
+      licensed: true,
+      roles: [scheduler, { ...auditor, parentOrgName: "Holding" }],
+    })
+  );
+  await render({ parentOrgId: "org_parent", role: "admin" });
+
+  expect(container.textContent).toContain("exec");
+  expect(() => button("Actions for exec")).toThrow();
+
+  await click("Roles");
+  expect(container.textContent).toContain("Holding");
+  expect(button("Actions for Scheduler")).toBeDefined();
+  expect(() => button("Actions for Auditor")).toThrow();
 });

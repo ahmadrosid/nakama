@@ -661,10 +661,14 @@ export interface StoredOrgJoinRequestRecord {
 }
 
 export interface StoredOrgMemberRecord {
+  /** On a parent org: the role applies in every team too. Reads only. */
+  allTeams?: boolean;
   createdAt: string;
   /** The role row behind customRoleId; null when it is gone. Reads only. */
   customRole?: StoredOrgRoleRecord | null;
   customRoleId?: string | null;
+  /** On a team: the parent's `allTeams` gave this membership. Reads only. */
+  fromParent?: boolean;
   orgId: string;
   role: OrgRole;
   userContext?: string | null;
@@ -675,6 +679,8 @@ export interface StoredUserOrganizationRecord {
   /** The role row behind customRoleId; null when it is gone. Reads only. */
   customRole?: StoredOrgRoleRecord | null;
   customRoleId?: string | null;
+  /** On a team: the parent's `allTeams` gave this membership. */
+  fromParent?: boolean;
   joinedAt: string;
   organization: StoredOrganizationRecord;
   role: OrgRole;
@@ -1126,7 +1132,7 @@ export interface DatabaseAdapter {
     pluginId: string,
     expectedRevision: number
   ): Promise<boolean>;
-  /** False while a member, an open invite or a join request has the role. */
+  /** False while a member, an open invite or a join request has the role, here or in a team. */
   deleteOrgRole(orgId: string, id: string, now: string): Promise<boolean>;
   deleteOrgSharedResource(orgId: string, id: string): Promise<boolean>;
   deletePasskeys(userId: string): Promise<void>;
@@ -1830,12 +1836,16 @@ export interface DatabaseAdapter {
     lastUsedAt: string,
     userAgent?: string | null
   ): Promise<void>;
-  /** False when the change would leave the org without an admin. */
+  /**
+   * False when the change would leave the org without an admin. Leave out
+   * `allTeams` to keep it; an admin never has it.
+   */
   updateOrgMemberRole(
     orgId: string,
     userId: string,
     role: OrgRole,
-    customRoleId?: string | null
+    customRoleId?: string | null,
+    allTeams?: boolean
   ): Promise<boolean>;
   updateOrgMemoryProposalStatus(
     orgId: string,
