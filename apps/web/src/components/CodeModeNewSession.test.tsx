@@ -234,7 +234,7 @@ test("starting a session creates a code chat with the picked model, opens it and
   );
 
   const task = await waitFor(() =>
-    container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
+    container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Task"]')
   );
 
   await act(async () => {
@@ -356,7 +356,7 @@ test("a platform admin can start a code chat on a coding agent model", async () 
   await act(async () => model.click());
 
   const task = await waitFor(() =>
-    container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
+    container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Task"]')
   );
 
   await act(async () => {
@@ -458,11 +458,10 @@ test("the project picker switches the project the session works in", async () =>
 
   await act(async () => api.click());
 
-  await waitFor(() =>
-    container.querySelector('textarea[placeholder="What should api build?"]')
-  );
   expect(
-    container.querySelector('button[aria-label="Project: api"]')
+    await waitFor(() =>
+      container.querySelector('button[aria-label="Project: api"]')
+    )
   ).not.toBeNull();
 });
 
@@ -660,7 +659,7 @@ test("Worktree stays on between projects and is off for a folder without Git", a
   await trigger("Worktree");
 
   const task = await waitFor(() =>
-    container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
+    container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Task"]')
   );
 
   await act(async () => {

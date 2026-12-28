@@ -1,11 +1,14 @@
 import type { CodePermissionMode } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
+import { cn } from "@nakama/ui/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { CheckListIcon, Wrench01Icon } from "hugeicons-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AttachMenu,
   PermissionPicker,
+  PICKER_CLASS,
   ProjectPicker,
   RunsOnPicker,
 } from "@/components/CodeModeComposerMenus";
@@ -583,9 +586,7 @@ function NewSessionBody(state: NewSessionState) {
           commands={commandSource(model, project?.absolutePath ?? null)}
           onChange={setTask}
           onSubmit={submit}
-          placeholder={
-            project ? `What should ${project.name} build?` : "Describe a task"
-          }
+          placeholder="Describe a task"
           value={task}
         >
           <AttachMenu
@@ -611,11 +612,24 @@ function NewSessionBody(state: NewSessionState) {
           />
           <button
             aria-pressed={planMode}
-            className="h-7 rounded-full px-2 font-medium text-[13px] hover:bg-muted"
+            className={cn(PICKER_CLASS, "shrink-0", planMode && "bg-muted")}
             disabled={start.isPending}
             onClick={() => setPlanMode(!planMode)}
             type="button"
           >
+            {planMode ? (
+              <CheckListIcon
+                aria-hidden
+                className="size-3.5 shrink-0"
+                strokeWidth={1.75}
+              />
+            ) : (
+              <Wrench01Icon
+                aria-hidden
+                className="size-3.5 shrink-0"
+                strokeWidth={1.75}
+              />
+            )}
             {planMode ? "Plan" : "Build"}
           </button>
         </div>
