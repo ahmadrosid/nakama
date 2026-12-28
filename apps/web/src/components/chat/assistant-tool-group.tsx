@@ -855,7 +855,6 @@ function QuietToolOutput({ message }: { message: ChatListItem }) {
 const PRESENT_VERBS = new Map([
   ["Deleted", "Deleting"],
   ["Edited", "Editing"],
-  ["Ran", "Running"],
   ["Read", "Reading"],
   ["Searched", "Searching"],
   ["Wrote", "Writing"],
@@ -876,13 +875,20 @@ function currentStepLabel(
   return step && runningToolLabel(step);
 }
 
-/** The running step as its action, e.g. "Writing App.swift". */
+/**
+ * The running step as its action, e.g. "Writing App.swift". A shell command
+ * stays out of the line: the open list shows it.
+ */
 function runningToolLabel(message: ChatListItem): string {
-  const label = formatToolActionLabel(
+  const action = formatToolActionLabel(
     message.tool,
     message.toolInput,
     message.toolResult
   );
+
+  // "Wrote App.swift, then swift build" names the rest of the command.
+  const label =
+    message.tool === "bash" ? action.replace(/, then .*$/s, "") : action;
 
   const split = label.indexOf(" ");
   const present = PRESENT_VERBS.get(split > 0 ? label.slice(0, split) : "");
