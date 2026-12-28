@@ -17,6 +17,7 @@ import { cn } from "@nakama/ui/utils";
 import {
   Delete02Icon,
   FilterMailIcon,
+  LayoutAlignLeftIcon,
   PencilEdit02Icon,
   PinIcon,
   PinOffIcon,
@@ -32,6 +33,7 @@ import { ProfileAdminPlusButton } from "@/components/ProfileAdminPlusButton";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { ProfileCreateDialog } from "@/components/ProfileCreateDialog";
 import { ServiceWorkerUpdateRailButton } from "@/components/ServiceWorkerUpdatePrompt";
+import { SidebarNotifications } from "@/components/SidebarNotifications";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useActiveChatProfile } from "@/context/use-active-chat-profile";
 import { useAuth } from "@/context/use-auth";
@@ -191,7 +193,39 @@ function RailDivider() {
   );
 }
 
-export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
+type ProfileRailProps = {
+  /** Set while the sidebar is collapsed and nothing else can open it. */
+  onExpand?: () => void;
+  onNavigate?: () => void;
+};
+
+function RailExpandButton({ onExpand }: { onExpand: () => void }) {
+  return (
+    <Button
+      aria-label="Expand sidebar"
+      className="shrink-0 text-muted-foreground hover:text-foreground"
+      onClick={onExpand}
+      size="icon-sm"
+      title="Expand sidebar"
+      type="button"
+      variant="ghost"
+    >
+      <LayoutAlignLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
+    </Button>
+  );
+}
+
+function RailFooter({ notifications }: { notifications: boolean }) {
+  return (
+    <div className="flex shrink-0 flex-col items-center gap-2">
+      {notifications ? <SidebarNotifications collapsed /> : null}
+      <ServiceWorkerUpdateRailButton />
+      <SidebarUserMenu />
+    </div>
+  );
+}
+
+export function ProfileRail({ onExpand, onNavigate }: ProfileRailProps = {}) {
   const { activeProfileId, profiles, selectProfile } = useSelectProfile();
 
   const { user, activeOrg } = useAuth();
@@ -427,6 +461,7 @@ export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
         />
       </div>
 
+      {onExpand ? <RailExpandButton onExpand={onExpand} /> : null}
       <RailMenu canSort={canSort} onSort={setSort} sort={sort} />
 
       <div className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 py-1">
@@ -460,10 +495,7 @@ export function ProfileRail({ onNavigate }: { onNavigate?: () => void } = {}) {
         />
       )}
 
-      <div className="flex shrink-0 flex-col items-center gap-2">
-        <ServiceWorkerUpdateRailButton />
-        <SidebarUserMenu />
-      </div>
+      <RailFooter notifications={onExpand !== undefined} />
 
       {editingGroup ? (
         <GroupDialog
