@@ -238,6 +238,29 @@ async function listSkillScripts(directory: string): Promise<string[]> {
   return found.sort();
 }
 
+/** A helper module, such as `import { x } from "./helper.mjs"` in a script. */
+async function isImportedByScript(
+  script: string,
+  present: string[]
+): Promise<boolean> {
+  for (const other of present) {
+    if (other === script || path.dirname(other) !== path.dirname(script)) {
+      continue;
+    }
+
+    const source = await readFile(other, "utf8").catch(() => {
+      // An unreadable script imports nothing, so its helper stays reported.
+      return "";
+    });
+
+    if (source.includes(`from "./${path.basename(script)}"`)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * Resolves the scripts a skill declares in `scripts:` into callable tools, and
  * reports every shipped script that nothing will run.
@@ -347,6 +370,10 @@ export async function resolveSkillScripts(input: {
     );
 
     if (command.test(input.body ?? "")) {
+      continue;
+    }
+
+    if (await isImportedByScript(script, present)) {
       continue;
     }
 

@@ -16,4 +16,6 @@ chmod -R u+w plugin-drafts/<plugin-id>
 
 The release keeps `src/`, `src/BUILD.md`, and the migrations. Its version ends in `+dev.<digest>`: drop that suffix and raise the version in both `nakama.plugin.json` and `package.json`. Keep every existing migration and add new ones after them, because the installed data already ran them. If the release has no `src/`, tell the user the plugin cannot be changed from source here.
 
+If `src/ui.css` defines its own colors, the page follows a design from the user: keep that look and build with `--design`.
+
 Then edit, run `build-plugin.mjs`, and submit as for a new draft.
