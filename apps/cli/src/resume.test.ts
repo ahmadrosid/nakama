@@ -92,26 +92,32 @@ async function openChat() {
     return session;
   };
 
+  const profiles = spyOn(client, "listProfiles").mockResolvedValue({
+    profiles: [selected],
+  });
+
+  const models = spyOn(client, "getModels").mockResolvedValue({
+    currentProviderId: "mock",
+    displayName: null,
+    models: ["model-a", "model-b"].map((id) => ({
+      id,
+      name: id,
+      provider: "openai",
+      providerId: "mock",
+    })),
+    provider: "openai",
+    providers: [],
+  });
+
   const spies = [
     list,
     load,
+    models,
+    profiles,
     spyOn(client, "createChatSession").mockImplementation(openSession),
     spyOn(client, "createSession").mockImplementation(async () =>
       openSession("current")
     ),
-    spyOn(client, "getModels").mockResolvedValue({
-      currentProviderId: "mock",
-      displayName: null,
-      models: ["model-a", "model-b"].map((id) => ({
-        id,
-        name: id,
-        provider: "openai",
-        providerId: "mock",
-      })),
-      provider: "openai",
-      providers: [],
-    }),
-    spyOn(client, "listProfiles").mockResolvedValue({ profiles: [selected] }),
     spyOn(client, "getSessionJobs").mockImplementation(async (id) => ({
       jobs: [],
       pending: false,
@@ -195,6 +201,8 @@ async function openChat() {
     list,
     load,
     menu: () => menu,
+    models,
+    profiles,
     reply,
     sentTo,
     shown,
@@ -343,3 +351,29 @@ test("chat ages fit the menu's label column", () => {
     "400d ago",
   ]);
 });
+
+test.each(["/model", "/profile other"])(
+  "%s shows why its list did not load, and works again after that",
+  async (command) => {
+    await using chat = await openChat();
+    const { profiles } = await chat.profiles();
+    const failure = new Error("server unavailable");
+
+    if (command === "/model") {
+      chat.models.mockRejectedValueOnce(failure);
+    } else {
+      chat.profiles.mockRejectedValueOnce(failure);
+    }
+
+    await chat.enter(command, () =>
+      chat.shown.includes("output: server unavailable")
+    );
+
+    // One failed load does not empty the list that the menu already had.
+    await chat.enter("/profile", () =>
+      chat.shown.some((line) => line.includes(`${profiles[0]?.name} (current)`))
+    );
+    await chat.enter("/model", () => chat.composer() === "/model ");
+    expect(chat.menu()).toHaveLength(2);
+  }
+);

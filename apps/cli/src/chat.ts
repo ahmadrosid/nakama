@@ -480,11 +480,13 @@ interface ChatCache {
   profiles: ProfileSummary[];
   refreshModels(): Promise<void>;
   refreshProfiles(): Promise<void>;
+  /** Starts empty and loads both. The chat stays open if a load fails. */
+  reload(offline?: boolean): Promise<void>;
 }
 
 /**
- * Models and profiles the chat reads between turns. A failed load leaves them
- * empty. `client` is read on each refresh, since /org swaps it.
+ * Models and profiles the chat reads between turns. A failed refresh throws and
+ * keeps the last list. `client` is read on each refresh, since /org swaps it.
  */
 async function loadChatCache(
   client: () => NakamaClient,
@@ -494,26 +496,22 @@ async function loadChatCache(
     models: null,
     profiles: [],
     async refreshModels(): Promise<void> {
-      try {
-        cache.models = await client().getModels();
-      } catch {
-        cache.models = null;
-      }
+      cache.models = await client().getModels();
     },
     async refreshProfiles(): Promise<void> {
-      try {
-        cache.profiles = (await client().listProfiles()).profiles;
-      } catch {
-        cache.profiles = [];
-      }
+      cache.profiles = (await client().listProfiles()).profiles;
+    },
+    async reload(withoutModels): Promise<void> {
+      cache.models = null;
+      cache.profiles = [];
+      await Promise.allSettled([
+        cache.refreshProfiles(),
+        withoutModels ? undefined : cache.refreshModels(),
+      ]);
     },
   };
 
-  await cache.refreshProfiles();
-
-  if (!offline) {
-    await cache.refreshModels();
-  }
+  await cache.reload(offline);
 
   return cache;
 }
@@ -1129,12 +1127,9 @@ async function runStickyChat(
           context.onProfileChange(currentProfileId, currentProfile);
           context.onSessionChange(session);
           lastUserMessage = null;
-          cache.models = null;
-          cache.profiles = [];
           resumeChats = [];
           renderer.clear();
-          await cache.refreshProfiles();
-          await cache.refreshModels();
+          await cache.reload();
           writeOutput(
             `Organization switched. Chatting with ${currentProfile.name}.`
           );
@@ -1274,7 +1269,13 @@ async function runStickyChat(
     }
 
     if (!modelArg) {
-      await cache.refreshModels();
+      try {
+        await cache.refreshModels();
+      } catch (error) {
+        writeError(error);
+
+        return "handled";
+      }
 
       if (!cache.models?.models.length) {
         writeOutput("No models available.");
@@ -1949,8 +1950,7 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
             currentProfileId = next.profile.id;
             session = next.session;
             context.onSessionChange(session);
-            await cache.refreshProfiles();
-            await cache.refreshModels();
+            await cache.reload();
             printLine(
               `Organization switched. Chatting with ${next.profile.name}.`
             );
