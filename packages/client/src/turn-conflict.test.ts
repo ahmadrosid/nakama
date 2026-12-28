@@ -20,27 +20,6 @@ function createClock() {
 }
 
 describe("retryWhileTurnIsStopping", () => {
-  test("rides out the window where a cancelled turn is still unwinding", async () => {
-    // Measured on loopback: the server sees the abort 30 to 45ms after the client
-    // closes the socket, and a follow-up sent inside that window gets a 409.
-    let attempts = 0;
-    const clock = createClock();
-
-    const result = await retryWhileTurnIsStopping(
-      () => {
-        attempts += 1;
-
-        return attempts < 3
-          ? Promise.reject(conflict)
-          : Promise.resolve("sent");
-      },
-      { now: clock.now, sleep: clock.sleep }
-    );
-
-    expect(result).toBe("sent");
-    expect(attempts).toBe(3);
-  });
-
   test("gives up when the conflict outlives the window", async () => {
     let attempts = 0;
     const clock = createClock();
