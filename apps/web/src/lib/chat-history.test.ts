@@ -83,6 +83,28 @@ describe("chatMessagesToListItems", () => {
     });
   });
 
+  test("hides a summary made during a turn, and shows one that replaced messages", () => {
+    const messages: ChatMessage[] = [
+      { content: "Older messages", role: "assistant", summary: true },
+      { content: "Goal", role: "user" },
+      { content: "Step one", role: "assistant" },
+      { content: "For the model", role: "assistant", summary: true },
+      { content: "Done", role: "assistant" },
+    ];
+
+    expect(
+      chatMessagesToListItems(messages).map(({ content, historyIndex }) => [
+        content,
+        historyIndex,
+      ])
+    ).toEqual([
+      ["Older messages", 0],
+      ["Goal", 1],
+      ["Step one", 2],
+      ["Done", 4],
+    ]);
+  });
+
   test("folds usage of hidden tool-call steps into the next rendered reply", () => {
     const messages: ChatMessage[] = [
       { content: "Hello", role: "user" },
