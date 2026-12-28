@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { NakamaClient } from "@nakama/client";
 import {
   type ChatMessage,
@@ -44,7 +44,14 @@ const NEW = chatSummary("new", "2026-01-03T00:00:00.000Z");
 
 /** The sticky chat on a scripted server, with every transcript line recorded. */
 async function openChat(
-  options: { failFirstLoad?: boolean; model?: string } = {}
+  options: {
+    continueLast?: boolean;
+    failFirstLoad?: boolean;
+    lastChatModel?: string;
+    model?: string;
+    resolveWorkFolder?: () => Promise<string | undefined>;
+    sessions?: SessionSummary[];
+  } = {}
 ) {
   // SAFETY: These fields cover every profile value read by these tests.
   const selected = {
@@ -58,13 +65,14 @@ async function openChat(
   const exit = new AbortController();
   const shown: string[] = [];
   const sentTo: string[] = [];
+  const opened: string[] = [];
   const create = client.createChatSession.bind(client);
   const reply = { release: Promise.resolve() };
   let composer = "";
   let menu: string[] = [];
 
   const list = spyOn(client, "listSessions").mockResolvedValue({
-    sessions: [OLD, NEW],
+    sessions: options.sessions ?? [OLD, NEW],
   });
 
   const messages: ChatMessage[] = [
@@ -88,8 +96,15 @@ async function openChat(
     todos: [],
   });
 
+  if (options.lastChatModel) {
+    const history = await client.getSessionMessages("new");
+    load.mockResolvedValueOnce({ ...history, model: options.lastChatModel });
+    load.mockClear();
+  }
+
   const openSession = (id: string) => {
     const session = create(id, "cli");
+    opened.push(id);
 
     session.sendStream = async () => {
       sentTo.push(id);
@@ -127,12 +142,12 @@ async function openChat(
   );
 
   const spies = [
+    createSession,
     list,
     load,
     models,
     profiles,
     spyOn(client, "createChatSession").mockImplementation(openSession),
-    createSession,
     spyOn(client, "getSessionJobs").mockImplementation(async (id) => ({
       jobs: [],
       pending: false,
@@ -183,7 +198,9 @@ async function openChat(
   const chat = runChat({
     channel: "cli",
     client,
+    continueLast: options.continueLast,
     offline: true,
+    resolveWorkFolder: options.resolveWorkFolder,
     signal: exit.signal,
   });
 
@@ -201,6 +218,7 @@ async function openChat(
     client,
     composer: () => composer,
     createSession,
+    opened,
     async enter(text: string, done: () => boolean) {
       if (text) {
         emit(text);
@@ -264,6 +282,106 @@ test("/resume brings back the model of the chat", async () => {
     false,
     true,
   ]);
+});
+
+test("--continue opens the newest chat without creating one", async () => {
+  await using chat = await openChat({ continueLast: true });
+
+  expect(chat.opened).toEqual(["new"]);
+  expect(chat.shown).toEqual([
+    'resumed: Resumed "Title new". Folder: /srv/billing',
+    "user: How many retries?",
+    "reply: Three.",
+    `output: ${JOB_ENDED_PREFIX}bun test`,
+    "reply: Tests passed.",
+    "user: [attachment]",
+  ]);
+
+  await chat.enter("Raise it", () => chat.sentTo.length === 1);
+  await chat.enter("Thanks", () => chat.sentTo.length === 2);
+  expect(chat.sentTo).toEqual(["new", "new"]);
+  // The old wake-up reply is in the history, so it does not print again.
+  expect(chat.shown.slice(6)).toEqual(["user: Raise it", "user: Thanks"]);
+});
+
+test("--continue keeps the folder of the chat, also after /model", async () => {
+  const resolveWorkFolder = mock(async () => "/srv/other");
+  await using chat = await openChat({ continueLast: true, resolveWorkFolder });
+
+  await chat.enter("/model mock::model-b", () => chat.opened.length === 2);
+
+  expect(resolveWorkFolder).not.toHaveBeenCalled();
+  expect(chat.createSession.mock.calls[0]?.[1]?.codingWorkspaceRoot).toBe(
+    "/srv/billing"
+  );
+});
+
+test("a new chat works in the folder that the user allowed", async () => {
+  await using chat = await openChat({
+    continueLast: true,
+    resolveWorkFolder: async () => "/srv/other",
+    sessions: [],
+  });
+
+  expect(chat.createSession.mock.calls[0]?.[1]?.codingWorkspaceRoot).toBe(
+    "/srv/other"
+  );
+});
+
+test("--continue loads the chat after its running reply ends", async () => {
+  const status = spyOn(NakamaClient.prototype, "getSessionStatus")
+    .mockResolvedValueOnce({ active: true })
+    .mockResolvedValue({ active: false });
+
+  try {
+    await using chat = await openChat({
+      continueLast: true,
+      sessions: [{ ...NEW, active: true }],
+    });
+
+    expect(status).toHaveBeenCalledTimes(2);
+    expect(chat.load.mock.invocationCallOrder[0]).toBeGreaterThan(
+      status.mock.invocationCallOrder[1] ?? Number.POSITIVE_INFINITY
+    );
+  } finally {
+    status.mockRestore();
+  }
+});
+
+test("--continue starts a new chat when there is no earlier one", async () => {
+  await using chat = await openChat({ continueLast: true, sessions: [] });
+
+  await chat.enter("hello", () => chat.sentTo.length === 1);
+  expect(chat.sentTo).toEqual(["current"]);
+});
+
+test("--continue fails, without a new chat, when the chat cannot load", async () => {
+  // SAFETY: These fields cover every profile value read before the load.
+  const selected = { id: "test", model: null, name: "Test" } as ProfileSummary;
+  const client = new NakamaClient();
+  const createSession = spyOn(client, "createSession");
+
+  const startup = spyOn(profile, "resolveStartupProfile").mockResolvedValue({
+    profile: selected,
+    profileId: selected.id,
+  });
+
+  spyOn(client, "listSessions").mockResolvedValue({ sessions: [NEW] });
+  spyOn(client, "getSessionJobs").mockResolvedValue({
+    jobs: [],
+    pending: false,
+    wakeups: 0,
+  });
+  spyOn(client, "getSessionMessages").mockRejectedValue(new Error("down"));
+
+  try {
+    await expect(
+      runChat({ channel: "cli", client, continueLast: true })
+    ).rejects.toThrow("down");
+    expect(createSession).not.toHaveBeenCalled();
+  } finally {
+    startup.mockRestore();
+  }
 });
 
 test("/resume waits while a reply streams", async () => {
@@ -413,6 +531,23 @@ test("a failed load at startup is shown, and /resume keeps the profile model", a
     false,
     true,
   ]);
+});
+
+test("after --continue and a failed load, /resume uses the profile's own model", async () => {
+  await using chat = await openChat({
+    continueLast: true,
+    failFirstLoad: true,
+    lastChatModel: "mock::model-a",
+    model: "mock::model-b",
+  });
+
+  const before = chat.shown.length;
+  const current = () => chat.menu().map((entry) => entry.includes("(current)"));
+
+  await chat.enter("/resume", () => chat.composer() === "/resume ");
+  await chat.enter("", () => chat.shown.length >= before + 6);
+  await chat.enter("/model", () => chat.composer() === "/model ");
+  expect(current()).toEqual([false, true]);
 });
 
 test("a failed /profile switch keeps the current profile and can be tried again", async () => {

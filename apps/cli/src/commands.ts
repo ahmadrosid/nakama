@@ -200,7 +200,7 @@ const commandSearch = new uFuzzy({
 /** Chats that `/resume` offers: started by the user, newest first. */
 export function resumableChats(
   sessions: SessionSummary[],
-  currentSessionId: string
+  currentSessionId?: string
 ): SessionSummary[] {
   return sessions
     .filter(
