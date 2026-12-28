@@ -1205,6 +1205,8 @@ async function runConversation(
     if (!enableToolLoop || result.toolCalls.length === 0) {
       if (
         enableToolLoop &&
+        // Plan mode cannot do or close the todos.
+        !toolContext?.planMode &&
         openTodoNudges < MAX_OPEN_TODO_NUDGES &&
         producedTokens < MAX_TURN_OUTPUT_TOKENS
       ) {
