@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { AppSidebar } from "@/components/AppSidebar";
 import { CodeModeSidebar } from "@/components/CodeModeSidebar";
-import { DesktopTitleBar } from "@/components/Layout";
+import { DesktopTitleBar, SidebarColumn } from "@/components/Layout";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { AppContext } from "@/context/app-context-shared";
 import {
@@ -231,11 +231,19 @@ test("a collapsed desktop sidebar hides in full in both modes", async () => {
   expect(codeSidebar()).toBeNull();
 });
 
-test("on the web, with no title bar, the collapsed agent sidebar keeps its strip and toggle", async () => {
-  await renderApp("/chat", <AppSidebar />, "Mozilla/5.0");
+test("on the web the collapsed sidebar leaves only the rail, which expands it", async () => {
+  await renderApp("/chat", <SidebarColumn />, "Mozilla/5.0");
 
+  expect(button("Profiles")).not.toBeNull();
+  expect(agentSidebar()).toBeNull();
+
+  await click(await waitFor(() => button("Expand sidebar")));
   expect(agentSidebar()).not.toBeNull();
-  expect(button("Expand sidebar")).not.toBeNull();
+  expect(button("Expand sidebar")).toBeNull();
+
+  await click(await waitFor(() => button("Collapse sidebar")));
+  expect(agentSidebar()).toBeNull();
+  expect(button("Profiles")).not.toBeNull();
 });
 
 const modeSwitches = () =>
