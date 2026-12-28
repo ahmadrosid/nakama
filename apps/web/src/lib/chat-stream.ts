@@ -1143,5 +1143,11 @@ export const composerShellClass = cn(
   "[&_[data-slot=input-group]]:rounded-xl [&_[data-slot=input-group]]:border [&_[data-slot=input-group]]:border-border [&_[data-slot=input-group]]:shadow-xs [&_[data-slot=input-group]]:transition-[box-shadow,border-color]"
 );
 
+/** One row: +, text, actions. The actions wrap under the text when the box is too narrow. */
+export const composerShellSingleLineClass = cn(
+  composerShellClass,
+  "[&_[data-slot=input-group]]:flex-row [&_[data-slot=input-group]]:flex-wrap [&_[data-slot=input-group]]:items-end [&_[data-slot=input-group]]:gap-1.5 [&_[data-slot=input-group]]:p-1.5 sm:[&_[data-slot=input-group]]:p-1.5"
+);
+
 export const composerShellCompactClass =
   "[&_[data-slot=input-group]]:h-auto [&_[data-slot=input-group]]:flex-col [&_[data-slot=input-group]]:items-stretch [&_[data-slot=input-group]]:gap-0 [&_[data-slot=input-group]]:rounded-xl [&_[data-slot=input-group]]:border-border [&_[data-slot=input-group]]:p-2.5 [&_[data-slot=input-group]]:shadow-xs [&_[data-slot=input-group]]:transition-[box-shadow,border-color]";
