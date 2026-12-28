@@ -655,10 +655,6 @@
     @apply w-60 bg-sidebar motion-reduce:transition-none;
   }
 
-  .sidebar-shell[data-collapsed] {
-    @apply w-14 items-center bg-sidebar/60;
-  }
-
   /* Code mode has no rail, so its sidebar takes the rail's width too. */
   .sidebar-shell--wide:not([data-collapsed]) {
     @apply w-74;
@@ -672,21 +668,12 @@
     @apply p-2;
   }
 
-  .sidebar-shell[data-collapsed] nav {
-    @apply w-full items-center gap-1.5 px-0 py-3;
-  }
-
   .sidebar-nav-label {
     @apply min-w-0 overflow-hidden whitespace-nowrap;
   }
 
   .sidebar-shell:not([data-collapsed]) .sidebar-nav-label {
     @apply max-w-48 opacity-100;
-  }
-
-  .sidebar-shell[data-collapsed] .sidebar-nav-label {
-    max-width: none;
-    @apply pointer-events-none absolute h-0 w-0 overflow-hidden opacity-0;
   }
 
   .app-shell-header {
@@ -813,13 +800,8 @@
     @apply motion-reduce:transition-none;
   }
 
-  .sidebar-shell:not([data-collapsed]) .app-shell-header,
-  .sidebar-shell[data-collapsed] .app-shell-header {
+  .sidebar-shell:not([data-collapsed]) .app-shell-header {
     @apply h-12 flex-row gap-2.5 px-3;
-  }
-
-  .sidebar-shell[data-collapsed] .app-shell-header {
-    @apply justify-center;
   }
 
   .sidebar-nav-link {
@@ -851,10 +833,6 @@
       transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
       transition-duration: 1.4s;
     }
-  }
-
-  .sidebar-nav-link--collapsed {
-    @apply relative size-9 w-9 shrink-0 justify-center gap-0 self-center rounded-md px-0 py-0;
   }
 
   aside:not([data-collapsed]) .sidebar-nav-link:hover {
@@ -893,28 +871,8 @@
     @apply bg-sidebar-accent;
   }
 
-  aside[data-collapsed] .sidebar-nav-link {
-    @apply relative justify-center text-muted-foreground/70;
-  }
-
-  aside[data-collapsed] .sidebar-nav-link:hover {
-    @apply bg-sidebar-accent/55 text-sidebar-foreground;
-  }
-
-  aside[data-collapsed] .sidebar-nav-link[data-active] {
-    @apply bg-sidebar-accent font-normal text-sidebar-foreground;
-  }
-
-  aside[data-collapsed] .sidebar-nav-link[data-active]:hover {
-    @apply bg-sidebar-accent text-sidebar-foreground;
-  }
-
   .sidebar-nav-icon {
     @apply size-3.5 shrink-0;
-  }
-
-  .sidebar-nav-link--collapsed .sidebar-nav-icon {
-    @apply size-4;
   }
 
   .sidebar-nav-group-label {
@@ -935,11 +893,6 @@
     @apply max-h-8 opacity-100;
   }
 
-  .sidebar-shell[data-collapsed] .sidebar-nav-group-label {
-    transition-delay: 0ms;
-    @apply pointer-events-none mb-0 max-h-0 opacity-0;
-  }
-
   .sidebar-nav-group-chevron {
     @apply size-3 shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none;
   }
@@ -952,10 +905,6 @@
     @apply mx-3;
   }
 
-  aside[data-collapsed] .sidebar-nav-divider {
-    @apply mx-0 my-1.5;
-  }
-
   .sidebar-nav-group {
     @apply flex flex-col;
   }
@@ -964,20 +913,8 @@
     @apply mt-3;
   }
 
-  .sidebar-shell[data-collapsed] .sidebar-nav-group[data-tree] {
-    @apply mt-1.5;
-  }
-
   .sidebar-nav-group-items {
     @apply flex flex-col gap-0.5 overflow-visible;
-  }
-
-  aside[data-collapsed] .sidebar-nav-group {
-    @apply items-center;
-  }
-
-  aside[data-collapsed] .sidebar-nav-group-items {
-    @apply items-center gap-1.5;
   }
 
   .sidebar-nav-group[data-tree][data-items-hidden] .sidebar-nav-group-items {
