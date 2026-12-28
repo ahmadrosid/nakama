@@ -239,7 +239,7 @@ export function SessionRow({
       <Link
         aria-current="page"
         className={cn(
-          "flex h-8 min-w-0 items-center gap-2.5 rounded-md bg-foreground/10 pl-2 text-muted-foreground",
+          "flex h-8 min-w-0 items-center gap-2.5 rounded-md -outline-offset-2 bg-foreground/10 pl-2 text-muted-foreground",
           session.active ? "pr-1" : "pr-2"
         )}
         to={href}
@@ -256,7 +256,7 @@ export function SessionRow({
   return (
     <Link
       className={cn(
-        "flex h-8 min-w-0 items-center gap-2.5 rounded-md pl-2 text-[13px] text-muted-foreground group-focus-within/row:bg-muted/60 group-focus-within/row:text-foreground group-hover/row:bg-muted/60 group-hover/row:text-foreground",
+        "flex h-8 min-w-0 items-center gap-2.5 rounded-md -outline-offset-2 pl-2 text-[13px] text-muted-foreground group-focus-within/row:bg-muted/60 group-focus-within/row:text-foreground group-hover/row:bg-muted/60 group-hover/row:text-foreground",
         session.active ? "pr-1" : "pr-2"
       )}
       to={href}
