@@ -9,16 +9,8 @@ import type { PromptLineResult } from "./prompt";
 import { consumeTerminalInput } from "./terminal-input";
 import type { ComposerState, TerminalRenderer } from "./terminal-renderer";
 
-class FakeRenderer implements Pick<
-  TerminalRenderer,
-  "appendOutputLine" | "setComposerState"
-> {
-  notices: string[] = [];
+class FakeRenderer implements Pick<TerminalRenderer, "setComposerState"> {
   state: ComposerState | null = null;
-
-  appendOutputLine(line: string): void {
-    this.notices.push(line);
-  }
 
   setComposerState(state: ComposerState): void {
     this.state = state;
@@ -198,7 +190,7 @@ describe("PersistentPrompt", () => {
   });
 
   test.each(["missing file", "no image"])(
-    "shows a failed attach in the transcript and keeps the draft: %s",
+    "shows a failed attach in the composer and keeps the draft: %s",
     async (reason) => {
       stdoutWriteSpy = spyOn(process.stdout, "write").mockReturnValue(true);
       const stderr = spyOn(process.stderr, "write").mockReturnValue(true);
@@ -227,9 +219,11 @@ describe("PersistentPrompt", () => {
         prompt.prefill("my draft");
         terminalInput.emit("\x1b[200~/tmp/missing.png\x1b[201~");
         await Bun.sleep(0);
-        expect(renderer.notices).toHaveLength(1);
+        expect(renderer.state?.notice).toBeTruthy();
         expect(renderer.state?.value).toBe("my draft");
         expect(stderr).not.toHaveBeenCalled();
+        terminalInput.emit("!");
+        expect(renderer.state?.notice).toBeUndefined();
       } finally {
         read.mockRestore();
         stderr.mockRestore();
@@ -430,7 +424,7 @@ describe("PersistentPrompt", () => {
     terminalInput.emit(`\x1b[200~${"a".repeat(MAX_BRACKETED_PASTE_BYTES + 1)}`);
 
     expect(renderer.state?.value).toBe("keep-me");
-    expect(renderer.notices).toHaveLength(1);
+    expect(renderer.state?.notice).toBeTruthy();
 
     terminalInput.emit("!");
     expect(renderer.state?.value).toBe("keep-me!");

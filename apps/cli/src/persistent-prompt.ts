@@ -29,7 +29,7 @@ export interface PersistentPromptOptions {
   ) => void;
   onSubmit: (result: PromptLineResult) => void | Promise<void>;
   prefix?: string;
-  renderer: Pick<TerminalRenderer, "appendOutputLine" | "setComposerState">;
+  renderer: Pick<TerminalRenderer, "setComposerState">;
   terminalInput: Pick<TerminalInput, "onInput">;
 }
 
@@ -49,6 +49,7 @@ export class PersistentPrompt {
   private value = "";
   private textPastes: { start: number; end: number }[] = [];
   private attachedImages: ImageAttachment[] = [];
+  private notice: string | undefined;
   private cursorVisible = true;
   private active = false;
   private selectedIndex = 0;
@@ -150,6 +151,7 @@ export class PersistentPrompt {
     this.renderer.setComposerState({
       cursorVisible: this.cursorVisible,
       imageCount: this.attachedImages.length || undefined,
+      notice: this.notice,
       prefix: this.prefix,
       selectedIndex: this.selectedIndex,
       suggestions,
@@ -163,7 +165,8 @@ export class PersistentPrompt {
   }
 
   private notifyClipboard(message: string): void {
-    this.renderer.appendOutputLine(message);
+    this.notice = message;
+    this.render();
   }
 
   private queueClipboardAttach(filePath?: string): void {
@@ -318,6 +321,11 @@ export class PersistentPrompt {
   private onData = (key: string): void => {
     if (!key) {
       return;
+    }
+
+    if (this.notice) {
+      this.notice = undefined;
+      this.render();
     }
 
     if (

@@ -11,7 +11,7 @@ import {
 } from "./styled-text";
 import type { TerminalInput } from "./terminal-input";
 import { getTerminalColumns, TerminalLayout } from "./terminal-layout";
-import { truncateText, visibleLength } from "./text-measure";
+import { truncateText, visibleLength, wrapText } from "./text-measure";
 
 interface ComposerSuggestion {
   description: string;
@@ -21,6 +21,8 @@ interface ComposerSuggestion {
 export interface ComposerState {
   cursorVisible: boolean;
   imageCount?: number;
+  /** Shown above the input, so it stays visible and never splits a reply. */
+  notice?: string;
   prefix: string;
   selectedIndex: number;
   suggestions: ComposerSuggestion[];
@@ -92,6 +94,14 @@ function buildComposerLines(
 
   const continuationPrefix = " ".repeat(state.composer.prefix.length);
   const lines: StyledLine[] = [...pendingLines];
+
+  if (state.composer.notice) {
+    lines.push(
+      ...wrapText(state.composer.notice, composerWidth).map((line) =>
+        styledLine(line, { color: "yellow" })
+      )
+    );
+  }
 
   lines.push(composerSurfaceLine(""));
 
