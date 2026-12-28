@@ -218,8 +218,8 @@ export function resolveModelLimits(
 }
 
 /**
- * Undefined when the operator did not set it. The minimum keeps a small model
- * from a limit that the system prompt and tools alone already pass.
+ * Undefined when the operator did not set it. The minimum leaves some
+ * room for the chat, but a large system prompt and tools can still pass it.
  */
 export function resolveCompactAtPercent(
   env: NodeJS.ProcessEnv = process.env
