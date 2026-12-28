@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { NakamaApiError } from "./api-error";
 import type { ChatMessage } from "./contract";
 import {
-  countUserImages,
   getUserMessageText,
   MAX_ATTACHMENTS_PER_MESSAGE,
   messagesIncludeUserImages,
@@ -236,17 +235,6 @@ describe("parseDocumentDataUrl", () => {
 
   test("returns null for non-data url", () => {
     expect(parseDocumentDataUrl("invalid", "doc.txt")).toBeNull();
-  });
-});
-
-describe("countUserImages", () => {
-  test("counts image parts", () => {
-    expect(
-      countUserImages([
-        { text: "x", type: "text" },
-        { data: tinyPngBase64, mediaType: "image/png", type: "image" },
-      ])
-    ).toBe(1);
   });
 });
 
