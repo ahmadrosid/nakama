@@ -296,7 +296,7 @@ test("Backspace at the start removes the selected command", async () => {
   expect(sent).toEqual(["the auth change"]);
 });
 
-test("a coding agent's slash command is offered at the start and sent as typed", async () => {
+test("a coding agent's slash command is offered anywhere and sent as typed", async () => {
   const sent: string[] = [];
 
   const { container, textarea } = await renderComposer(
@@ -312,6 +312,10 @@ test("a coding agent's slash command is offered at the start and sent as typed",
     );
 
   await typeText(textarea, "please /rev");
+  expect(options()).toHaveLength(1);
+
+  // A path that only loosely matches the name is left alone.
+  await typeText(textarea, "please /rew");
   expect(options()).toHaveLength(0);
 
   await typeText(textarea, "/rev");
@@ -330,7 +334,9 @@ test("a coding agent's slash command is offered at the start and sent as typed",
 
   await typeText(textarea, "/review src");
   await submit(container, textarea);
-  expect(sent).toEqual(["/review src"]);
+  await typeText(textarea, "please /review src");
+  await submit(container, textarea);
+  expect(sent).toEqual(["/review src", "please /review src"]);
 });
 
 test("while the agent replies, one button stops it, or queues what is typed", async () => {

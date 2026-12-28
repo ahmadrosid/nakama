@@ -467,7 +467,7 @@ test("a session started in Ask mode asks", async () => {
   );
 });
 
-test("a slash at the start of a task lists the coding agent's commands", async () => {
+test("a slash in a task lists the coding agent's commands", async () => {
   const read = spyOn(client, "readCodeAgentCommands").mockResolvedValue({
     commands: [
       { description: "Review the changes", name: "review" },
@@ -486,9 +486,8 @@ test("a slash at the start of a task lists the coding agent's commands", async (
       : null
   );
 
-  // The read starts the agent, so plain text and a later slash do not ask.
+  // The read starts the agent, so plain text does not ask.
   await typeTask(container, "Fix it");
-  await typeTask(container, "Fix /rev");
   expect(read).not.toHaveBeenCalled();
 
   await typeTask(container, "/rev");

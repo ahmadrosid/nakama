@@ -118,6 +118,7 @@ import {
   type ComposerAddCommandAction,
   type ComposerOpenPlugin,
   type ComposerSuggestion,
+  filterAgentCommandsInText,
   filterComposerMentionSuggestions,
   filterComposerSlashSuggestions,
   findActiveSkillSlashRange,
@@ -1092,7 +1093,7 @@ function useComposerSuggestions({
   const enablePlan = useContext(PlanCommandContext);
   const agentCommands = useContext(AgentCommandsContext);
 
-  // The agent reads a command only at the start of the message.
+  // Later in the message, the agent gets a command's name as plain text.
   const atStart =
     slashRange !== null && !value.slice(0, slashRange.start).trim();
 
@@ -1106,7 +1107,9 @@ function useComposerSuggestions({
     return mentionOpen
       ? filterComposerMentionSuggestions(slashRange.query)
       : filterComposerSlashSuggestions(availableSkills, slashRange.query, {
-          agentCommands: atStart ? agentCommands : undefined,
+          agentCommands: atStart
+            ? agentCommands
+            : filterAgentCommandsInText(slashRange.query, agentCommands),
           enableAddCommands: onAddCommand != null,
           enableBtw,
           enablePlan: enablePlan && atStart,
