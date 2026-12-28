@@ -844,6 +844,7 @@ test("clients send org context on authenticated requests", async () => {
   const headers = new Headers(fetchCalls[0]!.init?.headers);
   expect(headers.get("Authorization")).toBe("Bearer local-auth-token");
   expect(headers.get("X-Org-Id")).toBe("org_test");
+  expect(headers.get("Content-Type")).toBeNull();
 });
 
 test("listProfiles takes an org id per call, overriding the client's", async () => {
@@ -856,18 +857,6 @@ test("listProfiles takes an org id per call, overriding the client's", async () 
 
   const headers = new Headers(fetchCalls[0]!.init?.headers);
   expect(headers.get("X-Org-Id")).toBe("org_other");
-});
-
-test("non-browser clients send local auth as a bearer token", async () => {
-  const { client, fetchCalls } = createRecordingClient(() =>
-    Response.json({ ok: true })
-  );
-
-  await client.health();
-
-  const headers = new Headers(fetchCalls[0]!.init?.headers);
-  expect(headers.get("Authorization")).toBe("Bearer local-auth-token");
-  expect(headers.get("Content-Type")).toBeNull();
 });
 
 test("data export returns the raw ZIP stream with filename metadata", async () => {

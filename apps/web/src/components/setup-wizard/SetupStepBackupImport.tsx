@@ -1,6 +1,5 @@
 import type { DataImportPreviewResponse } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
-import { Card } from "@nakama/ui/card";
 import { Spinner } from "@nakama/ui/spinner";
 import { cn } from "@nakama/ui/utils";
 import {
@@ -205,61 +204,57 @@ function SetupRestoreProgressCard({
 }) {
   if (phase === "restoring") {
     return (
-      <Card className="p-6">
-        <div
-          aria-live="polite"
-          className="flex flex-col items-center justify-center gap-3 py-10 text-center"
-          role="status"
-        >
-          <Spinner className="size-8 text-primary" />
-          <p className="text-balance font-medium text-foreground text-sm">
-            Restoring backup…
-          </p>
-        </div>
-      </Card>
-    );
-  }
-
-  return (
-    <Card className="p-6">
       <div
         aria-live="polite"
         className="flex flex-col items-center justify-center gap-3 py-10 text-center"
         role="status"
       >
-        <span
-          aria-hidden
-          className={cn(
-            "flex size-10 items-center justify-center text-primary",
-            "transition-[opacity,filter,scale] duration-300 ease-[cubic-bezier(0.2,0,0,1)]",
-            "motion-reduce:transition-none",
-            successEntered
-              ? "scale-100 opacity-100 blur-0"
-              : "scale-[0.25] opacity-0 blur-[4px]"
-          )}
-        >
-          <CheckmarkCircle01Icon className="size-10" strokeWidth={1.75} />
-        </span>
-        <div
-          className={cn(
-            "space-y-1 transition-[opacity,filter,translate] duration-300 ease-out",
-            "motion-reduce:transition-none",
-            successEntered
-              ? "translate-y-0 opacity-100 blur-0 delay-100"
-              : "translate-y-3 opacity-0 blur-[4px]"
-          )}
-        >
-          <p className="text-balance font-medium text-foreground text-sm">
-            Backup restored
-          </p>
-          <p className="text-pretty text-muted-foreground text-xs">
-            {requiresRestart
-              ? "Restart Nakama, then sign in with your restored account."
-              : "Taking you to sign in…"}
-          </p>
-        </div>
+        <Spinner className="size-8 text-primary" />
+        <p className="text-balance font-medium text-foreground text-sm">
+          Restoring backup…
+        </p>
       </div>
-    </Card>
+    );
+  }
+
+  return (
+    <div
+      aria-live="polite"
+      className="flex flex-col items-center justify-center gap-3 py-10 text-center"
+      role="status"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "flex size-10 items-center justify-center text-primary",
+          "transition-[opacity,filter,scale] duration-300 ease-[cubic-bezier(0.2,0,0,1)]",
+          "motion-reduce:transition-none",
+          successEntered
+            ? "scale-100 opacity-100 blur-0"
+            : "scale-[0.25] opacity-0 blur-[4px]"
+        )}
+      >
+        <CheckmarkCircle01Icon className="size-10" strokeWidth={1.75} />
+      </span>
+      <div
+        className={cn(
+          "space-y-1 transition-[opacity,filter,translate] duration-300 ease-out",
+          "motion-reduce:transition-none",
+          successEntered
+            ? "translate-y-0 opacity-100 blur-0 delay-100"
+            : "translate-y-3 opacity-0 blur-[4px]"
+        )}
+      >
+        <p className="text-balance font-medium text-foreground text-sm">
+          Backup restored
+        </p>
+        <p className="text-pretty text-muted-foreground text-xs">
+          {requiresRestart
+            ? "Restart Nakama, then sign in with your restored account."
+            : "Taking you to sign in…"}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -289,67 +284,65 @@ function SetupBackupImportForm({
   onBack: () => void;
 }) {
   return (
-    <Card className="p-6">
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-balance font-medium text-foreground text-sm">
-            Restore from a backup
-          </p>
-          <Button
-            disabled={isBusy}
-            onClick={() => inputRef.current?.click()}
-            size="sm"
-            type="button"
-            variant={selectedFile ? "outline" : "default"}
-          >
-            <PendingIcon idle={Upload04Icon} pending={previewPending} />
-            {selectedFile ? "Choose a different file" : "Choose backup file"}
-          </Button>
-          <input
-            accept=".zip,.enc,application/zip"
-            aria-label="Choose a backup file"
-            className="sr-only"
-            disabled={isBusy}
-            onChange={(event) => onChooseFile(event.target.files?.[0] ?? null)}
-            ref={inputRef}
-            type="file"
-          />
-        </div>
-
-        {selectedFile ? (
-          <DataImportPreview
-            fileName={selectedFile.name}
-            inspecting={previewPending}
-            onRestore={onRestore}
-            preview={preview}
-            restoreDisabled={!restoreAvailable}
-            restorePending={restorePending}
-          />
-        ) : null}
-
-        {error ? (
-          <div
-            className={cn(
-              "flex items-start gap-2 rounded-md border px-3 py-2 text-sm",
-              "border-destructive/30 bg-destructive/10 text-destructive"
-            )}
-          >
-            <Alert02Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
-            <span className="text-pretty">{error}</span>
-          </div>
-        ) : null}
-
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-balance font-medium text-foreground text-sm">
+          Restore from a backup
+        </p>
         <Button
-          className="w-full"
           disabled={isBusy}
-          onClick={onBack}
+          onClick={() => inputRef.current?.click()}
+          size="sm"
           type="button"
-          variant="outline"
+          variant={selectedFile ? "outline" : "default"}
         >
-          Back to account setup
+          <PendingIcon idle={Upload04Icon} pending={previewPending} />
+          {selectedFile ? "Choose a different file" : "Choose backup file"}
         </Button>
+        <input
+          accept=".zip,.enc,application/zip"
+          aria-label="Choose a backup file"
+          className="sr-only"
+          disabled={isBusy}
+          onChange={(event) => onChooseFile(event.target.files?.[0] ?? null)}
+          ref={inputRef}
+          type="file"
+        />
       </div>
-    </Card>
+
+      {selectedFile ? (
+        <DataImportPreview
+          fileName={selectedFile.name}
+          inspecting={previewPending}
+          onRestore={onRestore}
+          preview={preview}
+          restoreDisabled={!restoreAvailable}
+          restorePending={restorePending}
+        />
+      ) : null}
+
+      {error ? (
+        <div
+          className={cn(
+            "flex items-start gap-2 rounded-md border px-3 py-2 text-sm",
+            "border-destructive/30 bg-destructive/10 text-destructive"
+          )}
+        >
+          <Alert02Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span className="text-pretty">{error}</span>
+        </div>
+      ) : null}
+
+      <Button
+        className="h-12 w-full rounded-xl text-base"
+        disabled={isBusy}
+        onClick={onBack}
+        type="button"
+        variant="outline"
+      >
+        Back to account setup
+      </Button>
+    </div>
   );
 }
 

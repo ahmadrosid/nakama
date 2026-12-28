@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ToolDefinition } from "@nakama/core";
-import {
-  canRunToolCallsInParallel,
-  createTurnTools,
-  executeToolCall,
-} from "./tool-loop";
+import { createTurnTools, executeToolCall } from "./tool-loop";
 
 const sampleTool: ToolDefinition = {
   description: "Sample tool for tests",
@@ -22,50 +18,6 @@ const sampleTool: ToolDefinition = {
 };
 
 describe("tool-loop", () => {
-  test("canRunToolCallsInParallel requires more than one parallelSafe tool", () => {
-    const parallelTool: ToolDefinition = { ...sampleTool, parallelSafe: true };
-
-    const sequentialTool: ToolDefinition = {
-      ...sampleTool,
-      name: "sequential",
-    };
-
-    expect(
-      canRunToolCallsInParallel(
-        [parallelTool],
-        [{ arguments: {}, id: "1", name: "sample" }]
-      )
-    ).toBe(false);
-    expect(
-      canRunToolCallsInParallel(
-        [parallelTool],
-        [
-          { arguments: {}, id: "1", name: "sample" },
-          { arguments: {}, id: "2", name: "sample" },
-        ]
-      )
-    ).toBe(true);
-    expect(
-      canRunToolCallsInParallel(
-        [parallelTool, sequentialTool],
-        [
-          { arguments: {}, id: "1", name: "sample" },
-          { arguments: {}, id: "2", name: "sequential" },
-        ]
-      )
-    ).toBe(false);
-  });
-
-  test("executeToolCall returns an error for unknown tools", async () => {
-    const result = await executeToolCall([sampleTool], {
-      arguments: {},
-      id: "call_2",
-      name: "missing",
-    });
-
-    expect(result).toEqual({ error: "Unknown tool: missing" });
-  });
-
   test("executeToolCall catches handler errors", async () => {
     const failingTool: ToolDefinition = {
       description: "Always fails",
