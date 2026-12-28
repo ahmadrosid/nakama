@@ -50,6 +50,27 @@ test("a script nothing can run is reported instead of ignored", async () => {
   }
 });
 
+test("a module that another script imports is not reported", async () => {
+  const directory = await skillDir({
+    "scripts/build.mjs": 'import { lint } from "./lint.mjs";\nlint();\n',
+    "scripts/lint.mjs": "export const lint = () => {};\n",
+    "scripts/spare.mjs": "export const spare = 1;\n",
+  });
+
+  const resolved = await resolveSkillScripts({
+    body: "bun scripts/build.mjs",
+    declared: [],
+    directory,
+    skillName: "calc",
+    toolPath: null,
+  });
+
+  expect(resolved.issues.map(({ path }) => path)).toEqual([
+    "scripts/spare.mjs",
+  ]);
+  await rm(directory, { force: true, recursive: true });
+});
+
 test("documented shell scripts stay instructions instead of becoming tools", async () => {
   const directory = await skillDir({
     "scripts/new-plugin.mjs": "console.log('draft');\n",

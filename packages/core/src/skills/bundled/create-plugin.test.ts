@@ -460,11 +460,11 @@ describe("create-plugin scaffold", () => {
     // Schema keyword, heading, button column, unscoped rule, and hex color.
     expect(problems).toHaveLength(5);
 
-    // A design from the user drops the style rules, not the schema and scope.
+    // A design drops the style rules. Left: schema, scope, and an unused class.
     const design = run("build-plugin.mjs", "task-hub", "--design");
 
     expect(design.exitCode).toBe(1);
-    expect(design.stderr.toString().match(/^- /gm)).toHaveLength(2);
+    expect(design.stderr.toString().match(/^- /gm)).toHaveLength(3);
 
     delete manifest.actions[0].inputSchema.properties.name.default;
     await Bun.write(manifestPath, JSON.stringify(manifest, null, 2));
@@ -475,6 +475,19 @@ describe("create-plugin scaffold", () => {
 
     expect(run("build-plugin.mjs", "task-hub").exitCode).toBe(1);
     expect(run("build-plugin.mjs", "task-hub", "--design").exitCode).toBe(0);
+
+    // A class name that the page does not use hides the whole rule.
+    const css = await readFile(join(draft, "src", "ui.css"), "utf8");
+    await Bun.write(
+      join(draft, "src", "ui.css"),
+      css.replace("{", "{ .task-pgae { color: red; }")
+    );
+
+    const typo = run("build-plugin.mjs", "task-hub", "--design");
+
+    expect(typo.exitCode).toBe(1);
+    expect(typo.stderr.toString()).toContain("task-pgae");
+    await Bun.write(join(draft, "src", "ui.css"), css);
 
     await Bun.write(join(draft, "src", "x.css"), '@import "//a.test/x.css";');
 
