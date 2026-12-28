@@ -78,10 +78,13 @@ export function useReadingOrder(
     staleTime: Number.POSITIVE_INFINITY,
   });
 
+  const available = shown && fits && query.data?.status !== "no-model";
+
   return {
-    available: fits && query.data?.status !== "no-model",
+    available,
     byFolder,
-    query,
+    /** Null shows the files by folder. */
+    order: available && !byFolder ? query : null,
     setByFolder: (next: boolean) => {
       saveByFolder(next);
       setByFolder(next);
@@ -160,6 +163,7 @@ export function ReadingSteps({
 }) {
   const id = useId();
   const [read, setRead] = useKeptLines(`read:${headSha}`);
+  const readKeys = new Set(read);
 
   // Undefined until the user picks: the first unread step is open.
   const [picked, setPicked] = useState<string | null>();
@@ -167,7 +171,7 @@ export function ReadingSteps({
   // A file is in one step only, so its first file names a step.
   const list = joinReadingSteps(steps, files).map((step) => ({
     ...step,
-    isRead: read.includes(step.files[0].path),
+    isRead: readKeys.has(step.files[0].path),
     key: step.files[0].path,
   }));
 

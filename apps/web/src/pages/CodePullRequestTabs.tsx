@@ -79,7 +79,7 @@ export function TabBar({
   return (
     <PullRequestTabBar
       action={
-        tab === "files" && reading.available ? (
+        reading.available ? (
           <FileOrderSwitch
             byFolder={reading.byFolder}
             onChange={reading.setByFolder}
@@ -159,16 +159,10 @@ export function TabBody({
   const { tab } = useTab();
   const [draft, setDraft] = useKeptText("comment");
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  const reading = useReadingOrder(path, pullRequest, tab === "files");
-
-  const order =
-    tab === "files" && reading.available && !reading.byFolder
-      ? reading.query
-      : null;
+  const { order } = useReadingOrder(path, pullRequest, tab === "files");
 
   // Files by folder takes the full width and hides the task box.
   const column = tab !== "files" || order !== null;
-  const full = tab !== "files" && !isLight;
 
   return (
     <>
@@ -215,30 +209,16 @@ export function TabBody({
               />
             ) : null}
           </div>
-          {tab !== "files" && isLight && !failed ? <StateLoading /> : null}
-          {full ? (
-            <aside className="flex min-w-0 flex-col gap-5">
-              <PullRequestStatus onOpen={onOpen} pullRequest={pullRequest} />
-              <PullRequestPeople
-                assignees={pullRequest.assignees}
-                author={pullRequest.author}
-                labels={pullRequest.labels}
-                number={pullRequest.number}
-                onToggle={(change) => act({ action: "toggle", ...change })}
-                path={path}
-                reviewers={pullRequest.reviewers}
-                triage={pullRequest.can.triage}
-              />
-              <PullRequestIssues
-                closingIssueCount={pullRequest.closingIssueCount}
-                closingIssues={pullRequest.closingIssues}
-                repository={pullRequest.repository}
-              />
-              <div className="order-first empty:hidden">
-                <MergeCard act={act} pullRequest={pullRequest} />
-              </div>
-            </aside>
-          ) : null}
+          {tab === "files" ? null : (
+            <SidePanel
+              act={act}
+              failed={failed}
+              isLight={isLight}
+              onOpen={onOpen}
+              path={path}
+              pullRequest={pullRequest}
+            />
+          )}
         </div>
       </div>
       {isLight ? null : (
@@ -256,6 +236,50 @@ export function TabBody({
         </div>
       )}
     </>
+  );
+}
+
+function SidePanel({
+  act,
+  failed,
+  isLight,
+  onOpen,
+  path,
+  pullRequest,
+}: {
+  act: Act;
+  failed: boolean;
+  isLight: boolean;
+  onOpen: (action: OpenAction) => void;
+  path: string;
+  pullRequest: CodePullRequestDetail;
+}) {
+  if (isLight) {
+    return failed ? null : <StateLoading />;
+  }
+
+  return (
+    <aside className="flex min-w-0 flex-col gap-5">
+      <PullRequestStatus onOpen={onOpen} pullRequest={pullRequest} />
+      <PullRequestPeople
+        assignees={pullRequest.assignees}
+        author={pullRequest.author}
+        labels={pullRequest.labels}
+        number={pullRequest.number}
+        onToggle={(change) => act({ action: "toggle", ...change })}
+        path={path}
+        reviewers={pullRequest.reviewers}
+        triage={pullRequest.can.triage}
+      />
+      <PullRequestIssues
+        closingIssueCount={pullRequest.closingIssueCount}
+        closingIssues={pullRequest.closingIssues}
+        repository={pullRequest.repository}
+      />
+      <div className="order-first empty:hidden">
+        <MergeCard act={act} pullRequest={pullRequest} />
+      </div>
+    </aside>
   );
 }
 

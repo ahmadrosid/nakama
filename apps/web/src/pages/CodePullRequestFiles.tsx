@@ -7,7 +7,11 @@ import type {
 import { Button } from "@nakama/ui/button";
 import { buttonVariants } from "@nakama/ui/button-variants";
 import { cn } from "@nakama/ui/utils";
-import { useInfiniteQuery, useIsMutating } from "@tanstack/react-query";
+import {
+  type UseInfiniteQueryResult,
+  useInfiniteQuery,
+  useIsMutating,
+} from "@tanstack/react-query";
 import { ArrowDown01Icon, LinkSquare02Icon } from "hugeicons-react";
 import {
   type Dispatch,
@@ -169,6 +173,66 @@ function useFileThreads(path: string, number: number, reloading: boolean) {
   return { byPath, hiddenThreads, threadQuery };
 }
 
+function FilesInOrder({
+  before,
+  failure,
+  files,
+  headSha,
+  order,
+  query,
+  renderFile,
+}: {
+  before: ReactNode;
+  failure: ReactNode;
+  files: CodePullRequestFile[];
+  headSha: string;
+  order: ReadingOrderQuery;
+  query: UseInfiniteQueryResult;
+  renderFile: (file: CodePullRequestFile) => ReactNode;
+}) {
+  const { fetchNextPage, hasNextPage, isError, isFetching } = query;
+
+  // Each step needs its files, so this order reads all pages.
+  useEffect(() => {
+    if (hasNextPage && !isFetching && !isError) {
+      void fetchNextPage();
+    }
+  }, [fetchNextPage, hasNextPage, isError, isFetching]);
+
+  if (failure && (hasNextPage || files.length === 0)) {
+    return failure;
+  }
+
+  if (order.isError) {
+    return (
+      <Message
+        alert
+        busy={order.isFetching}
+        onRetry={() => void order.refetch()}
+        text={formatError(order.error)}
+      />
+    );
+  }
+
+  if (!order.data || hasNextPage) {
+    return <FilesLoading />;
+  }
+
+  return (
+    <>
+      {before}
+      <ReadingSteps
+        files={files}
+        headSha={headSha}
+        key={headSha}
+        renderFile={renderFile}
+        steps={order.data.steps}
+      />
+      {failure}
+    </>
+  );
+}
+
 export function PullRequestFiles({
   act,
   order,
@@ -231,15 +295,6 @@ export function PullRequestFiles({
     }
   }, [fetchFiles, fetchingFiles, filesFailed, moreFiles]);
 
-  const inOrder = order !== null;
-
-  // Each step needs its files, so this order reads all pages.
-  useEffect(() => {
-    if (inOrder && moreFiles && !fetchingFiles && !filesFailed) {
-      void fetchFiles();
-    }
-  }, [fetchFiles, fetchingFiles, filesFailed, inOrder, moreFiles]);
-
   const files = query.data?.pages.flat() ?? [];
 
   if (query.isPending) {
@@ -296,42 +351,21 @@ export function PullRequestFiles({
       file={file}
       pullRequest={pullRequest}
       threads={byPath.get(file.path) ?? NO_THREADS}
-      tinted={inOrder}
+      tinted={order !== null}
     />
   );
 
   if (order) {
-    if (failure && (query.hasNextPage || files.length === 0)) {
-      return failure;
-    }
-
-    if (order.isError) {
-      return (
-        <Message
-          alert
-          busy={order.isFetching}
-          onRetry={() => void order.refetch()}
-          text={formatError(order.error)}
-        />
-      );
-    }
-
-    if (!order.data || query.hasNextPage) {
-      return <FilesLoading />;
-    }
-
     return (
-      <>
-        {before}
-        <ReadingSteps
-          files={files}
-          headSha={headSha}
-          key={headSha}
-          renderFile={renderFile}
-          steps={order.data.steps}
-        />
-        {failure}
-      </>
+      <FilesInOrder
+        before={before}
+        failure={failure}
+        files={files}
+        headSha={headSha}
+        order={order}
+        query={query}
+        renderFile={renderFile}
+      />
     );
   }
 
