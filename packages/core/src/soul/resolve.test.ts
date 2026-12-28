@@ -56,13 +56,3 @@ describe("getProfileSoulDir", () => {
     expect(() => getOrgMemoryDir("../other")).toThrow();
   });
 });
-
-describe("app user soul workspaces", () => {
-  afterEach(() => {
-    if (originalConfigDir === undefined) {
-      delete process.env.NAKAMA_CONFIG_DIR;
-    } else {
-      process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
-    }
-  });
-});
