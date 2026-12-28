@@ -307,6 +307,7 @@ export function ChatPageContent({
         sessionUsage={sessionUsage}
         showOfflineHint={showOfflineHint}
         showTips={isEmptyState}
+        singleLine={!isEmptyState}
         thinkingEffort={thinkingEffort}
         thinkingEffortDisabled={thinkingEffortDisabled}
         thinkingEffortOptions={thinkingEffortOptions}
