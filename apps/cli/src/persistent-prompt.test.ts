@@ -305,6 +305,93 @@ describe("PersistentPrompt", () => {
     });
   });
 
+  test("arrows reach every suggestion, and enter submits the marked one", async () => {
+    stdoutWriteSpy = spyOn(process.stdout, "write").mockReturnValue(true);
+    const terminalInput = new FakeTerminalInput();
+    const renderer = new FakeRenderer();
+    const submitted: PromptLineResult[] = [];
+
+    const prompt = new PersistentPrompt({
+      getSuggestions: () =>
+        Array.from({ length: 12 }, (_, index) => ({
+          description: "",
+          insertValue: `/model ${index}`,
+          label: String(index),
+        })),
+      onCancel: () => {},
+      onSubmit: (result) => {
+        submitted.push(result);
+      },
+      renderer,
+      terminalInput,
+    });
+
+    prompts.push(prompt);
+    prompt.start();
+
+    const marked = () =>
+      renderer.state?.suggestions[renderer.state.selectedIndex]?.label;
+
+    for (let index = 0; index < 12; index += 1) {
+      expect(renderer.state?.suggestions).toHaveLength(8);
+      expect(renderer.state?.menuPosition).toBe(`${index + 1}/12`);
+      expect(marked()).toBe(String(index));
+      terminalInput.emit("\u001b[B");
+    }
+
+    expect(marked()).toBe("0");
+    terminalInput.emit("\u001b[A");
+    expect(marked()).toBe("11");
+    terminalInput.emit("\r");
+    await Bun.sleep(0);
+    expect(submitted).toEqual([{ text: "/model 11" }]);
+  });
+
+  test("a row stays marked when the list gets shorter, and enter submits it", async () => {
+    stdoutWriteSpy = spyOn(process.stdout, "write").mockReturnValue(true);
+    const terminalInput = new FakeTerminalInput();
+    const renderer = new FakeRenderer();
+    const submitted: PromptLineResult[] = [];
+    let count = 12;
+
+    const prompt = new PersistentPrompt({
+      getSuggestions: () =>
+        Array.from({ length: count }, (_, index) => ({
+          description: "",
+          insertValue: `/profile ${index}`,
+          label: String(index),
+        })),
+      onCancel: () => {},
+      onSubmit: (result) => {
+        submitted.push(result);
+      },
+      renderer,
+      terminalInput,
+    });
+
+    prompts.push(prompt);
+    prompt.start();
+    // Up from the first row marks the last one.
+    terminalInput.emit("\u001b[A");
+    expect(renderer.state?.menuPosition).toBe("12/12");
+
+    count = 9;
+    // The blink timer draws the new list.
+    const deadline = Date.now() + 2000;
+
+    while (renderer.state?.menuPosition === "12/12" && Date.now() < deadline) {
+      await Bun.sleep(0);
+    }
+
+    expect(renderer.state?.menuPosition).toBe("9/9");
+    expect(
+      renderer.state?.suggestions[renderer.state.selectedIndex]?.label
+    ).toBe("8");
+    terminalInput.emit("\r");
+    await Bun.sleep(0);
+    expect(submitted).toEqual([{ text: "/profile 8" }]);
+  });
+
   test("enter keeps the typed command when suggestions are not selectable", async () => {
     stdoutWriteSpy = spyOn(process.stdout, "write").mockImplementation(
       () => true

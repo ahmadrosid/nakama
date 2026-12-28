@@ -72,7 +72,7 @@ bun run cli -- --theme light
 
 ## Slash commands
 
-Inside chat, type `/` for autocomplete:
+Inside chat, type `/` for autocomplete. The menu shows 8 rows at a time. Press the arrow keys to see the rest, or type more letters to filter it:
 
 | Command | Description |
 |---|---|
@@ -93,7 +93,7 @@ Inside chat, type `/` for autocomplete:
 | `/org` | List or switch organizations |
 | `/exit` | Quit |
 
-`/resume` shows your last 8 CLI chats with the current profile. Pick one to show its messages and continue it. The chat keeps the folder it started in, even if you started the CLI in another folder. If that folder is gone, the agent works in its own folder.
+`/resume` shows your earlier CLI chats with the current profile, newest first. Pick one to show its messages and continue it. The chat keeps the folder it started in, even if you started the CLI in another folder. If that folder is gone, the agent works in its own folder.
 
 Switch models with `/model providerId::modelId` when the same model ID exists on multiple providers.
 
