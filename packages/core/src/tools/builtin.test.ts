@@ -854,6 +854,14 @@ describe("file builtin tools", () => {
       name: "rejects ambiguous whitespace-only searches",
     },
     {
+      content: "a b  \nＡ",
+      edits: [
+        { newText: "-", oldText: " " },
+        { newText: "B", oldText: "A" },
+      ],
+      name: "counts trailing spaces when a sibling edit is fuzzy",
+    },
+    {
       content: "Ａ A",
       edits: [{ newText: "B", oldText: "A" }],
       name: "rejects normalized duplicates even with one exact match",
