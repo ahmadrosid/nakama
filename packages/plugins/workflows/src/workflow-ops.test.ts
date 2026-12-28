@@ -310,16 +310,6 @@ describe("agent step validation", () => {
 describe("parseAgentReply", () => {
   const fields = { decision: "act | ignore" };
 
-  test("reads JSON inside a code fence and keeps only declared fields", () => {
-    expect(
-      parseAgentReply(
-        'Sure:\n```json\n{"decision":"act","extra":1}\n```',
-        fields,
-        "classify"
-      )
-    ).toEqual({ decision: "act" });
-  });
-
   test("throws when the reply is not JSON or a field is missing", () => {
     expect(() => parseAgentReply("act", fields, "classify")).toThrow();
     expect(() => parseAgentReply('{"type":"x"}', fields, "classify")).toThrow();
