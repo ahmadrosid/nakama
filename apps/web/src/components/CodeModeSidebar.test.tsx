@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { SessionSummary } from "@nakama/core/contract";
 import { TooltipProvider } from "@nakama/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -12,6 +12,10 @@ import {
   type AuthContextValue,
 } from "@/context/auth-context-shared";
 import { ThemeProvider } from "@/context/theme-context";
+import {
+  type ServiceWorkerUpdate,
+  ServiceWorkerUpdateContext,
+} from "@/hooks/use-service-worker-update";
 import { client } from "@/lib/client";
 import {
   isMacPlatform,
@@ -79,7 +83,12 @@ async function renderAt(
     "/repo/one": ["s1", "s2", "s3"],
     "/repo/two": ["t1"],
   },
-  fields: Record<string, Partial<SessionSummary>> = {}
+  fields: Record<string, Partial<SessionSummary>> = {},
+  update: ServiceWorkerUpdate = {
+    applyUpdate: () => undefined,
+    updateReady: false,
+    version: null,
+  }
 ) {
   selectCodeProject("~/repo/one");
 
@@ -128,7 +137,9 @@ async function renderAt(
             <AuthContext.Provider value={auth}>
               <TooltipProvider>
                 <MemoryRouter initialEntries={[path]}>
-                  <CodeModeSidebar />
+                  <ServiceWorkerUpdateContext.Provider value={update}>
+                    <CodeModeSidebar />
+                  </ServiceWorkerUpdateContext.Provider>
                   <CurrentPath />
                   <SelectedProject />
                 </MemoryRouter>
@@ -175,6 +186,22 @@ const readSelectedProject = () => document.querySelector("data")?.textContent;
 
 const click = (element: HTMLElement | null | undefined) =>
   act(async () => element?.click());
+
+test("the footer has the button that loads a waiting update", async () => {
+  const applyUpdate = mock(() => undefined);
+
+  const { container } = await renderAt("/chat/p1/s1", undefined, undefined, {
+    applyUpdate,
+    updateReady: true,
+    version: "0.4.88",
+  });
+
+  await click(
+    container.querySelector<HTMLElement>("button.app-update-rail-button")
+  );
+
+  expect(applyUpdate).toHaveBeenCalledTimes(1);
+});
 
 test("each chat's icon names its coding agent, else its AI provider", async () => {
   const { container } = await renderAt("/chat/p1/s1", undefined, {

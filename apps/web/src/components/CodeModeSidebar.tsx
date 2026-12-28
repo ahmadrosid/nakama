@@ -19,6 +19,7 @@ import { AddProjectButton } from "@/components/CodeModeAddProject";
 import { ProjectSections } from "@/components/CodeModeProjectSection";
 import { SessionFilterMenu } from "@/components/CodeModeSessionFilter";
 import { CodeModeSessionSwitcher } from "@/components/CodeModeSessionSwitcher";
+import { ServiceWorkerUpdateRailButton } from "@/components/ServiceWorkerUpdatePrompt";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useTheme } from "@/context/use-theme";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
@@ -364,6 +365,7 @@ export function CodeModeSidebar({
       <div className="flex shrink-0 items-center gap-0.5 px-3 pt-2 pb-3">
         <SidebarUserMenu />
         <div className="ml-auto flex items-center gap-0.5 text-muted-foreground">
+          <ServiceWorkerUpdateRailButton />
           <CodeNavButtons />
         </div>
       </div>
