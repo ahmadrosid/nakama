@@ -124,7 +124,7 @@ export class PersistentPrompt {
   }
 
   private currentSuggestions(): PromptSuggestion[] {
-    return this.getSuggestions(this.value).slice(0, MAX_VISIBLE_SUGGESTIONS);
+    return this.getSuggestions(this.value);
   }
 
   private render(): void {
@@ -132,10 +132,23 @@ export class PersistentPrompt {
       return;
     }
 
-    const suggestions = this.currentSuggestions().map((suggestion) => ({
-      description: suggestion.description,
-      label: suggestion.label,
-    }));
+    const all = this.currentSuggestions();
+
+    // The rows around the marked one, which stays in the middle of a long list.
+    const top = Math.max(
+      0,
+      Math.min(
+        this.selectedIndex - MAX_VISIBLE_SUGGESTIONS / 2,
+        all.length - MAX_VISIBLE_SUGGESTIONS
+      )
+    );
+
+    const suggestions = all
+      .slice(top, top + MAX_VISIBLE_SUGGESTIONS)
+      .map((suggestion) => ({
+        description: suggestion.description,
+        label: suggestion.label,
+      }));
 
     let display = "";
     let offset = 0;
@@ -150,8 +163,12 @@ export class PersistentPrompt {
     this.renderer.setComposerState({
       cursorVisible: this.cursorVisible,
       imageCount: this.attachedImages.length || undefined,
+      menuPosition:
+        all.length > MAX_VISIBLE_SUGGESTIONS
+          ? `${this.selectedIndex + 1}/${all.length}`
+          : undefined,
       prefix: this.prefix,
-      selectedIndex: this.selectedIndex,
+      selectedIndex: this.selectedIndex - top,
       suggestions,
       value: display,
     });
