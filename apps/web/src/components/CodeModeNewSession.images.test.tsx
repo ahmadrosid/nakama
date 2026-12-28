@@ -131,7 +131,7 @@ test("a pasted image goes with the task to the new session", async () => {
   });
 
   const task = await waitFor(() =>
-    container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
+    container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Task"]')
   );
 
   // The user pastes a screenshot, with no task typed.

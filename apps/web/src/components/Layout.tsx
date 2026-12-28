@@ -43,6 +43,7 @@ import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import { useOrgFromNotification, usePushPresence } from "@/hooks/use-web-push";
 import {
   isCodeModeAvailable,
+  isDesktopApp,
   isMacDesktopApp,
   useAppMode,
   useModeShortcut,
@@ -153,10 +154,11 @@ export function Layout() {
 /**
  * The rail and sidebar cost a fixed 296px, so on a phone they live in
  * MobileNavDrawer instead of the layout. On macOS the desktop title bar sits
- * on top of them while the sidebar is open.
+ * on top of them while the sidebar is open. Collapsed, only the rail stays.
  */
-function SidebarColumn() {
+export function SidebarColumn() {
   const { mode } = useAppMode();
+  const { collapsed, toggle } = useSidebarCollapsed();
 
   return (
     <div className="hidden h-full flex-col sm:flex">
@@ -166,7 +168,10 @@ function SidebarColumn() {
           <CodeModeSidebar />
         ) : (
           <>
-            <ProfileRail />
+            {/* The desktop title bar has its own expand button. */}
+            <ProfileRail
+              onExpand={collapsed && !isDesktopApp() ? toggle : undefined}
+            />
             <AppSidebar />
           </>
         )}

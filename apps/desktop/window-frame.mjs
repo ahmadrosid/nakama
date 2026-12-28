@@ -11,8 +11,8 @@ export const titleBarOverlay = () =>
 export const windowFrame = () => ({
   ...(process.platform === "darwin" && {
     titleBarStyle: "hiddenInset",
-    // Centered in the web app's 48px macOS title bar.
-    trafficLightPosition: { x: 14, y: 18 },
+    // Centered in the web app's 40px macOS title bar.
+    trafficLightPosition: { x: 14, y: 14 },
   }),
   ...(process.platform === "win32" && {
     titleBarOverlay: titleBarOverlay(),

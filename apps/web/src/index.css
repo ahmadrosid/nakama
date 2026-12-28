@@ -655,10 +655,6 @@
     @apply w-60 bg-sidebar motion-reduce:transition-none;
   }
 
-  .sidebar-shell[data-collapsed] {
-    @apply w-14 items-center bg-sidebar/60;
-  }
-
   /* Code mode has no rail, so its sidebar takes the rail's width too. */
   .sidebar-shell--wide:not([data-collapsed]) {
     @apply w-74;
@@ -672,21 +668,12 @@
     @apply p-2;
   }
 
-  .sidebar-shell[data-collapsed] nav {
-    @apply w-full items-center gap-1.5 px-0 py-3;
-  }
-
   .sidebar-nav-label {
     @apply min-w-0 overflow-hidden whitespace-nowrap;
   }
 
   .sidebar-shell:not([data-collapsed]) .sidebar-nav-label {
     @apply max-w-48 opacity-100;
-  }
-
-  .sidebar-shell[data-collapsed] .sidebar-nav-label {
-    max-width: none;
-    @apply pointer-events-none absolute h-0 w-0 overflow-hidden opacity-0;
   }
 
   .app-shell-header {
@@ -707,7 +694,13 @@
   /* macOS: as tall as the page header, as the two share a row while the
      sidebar is open. The desktop app puts the traffic lights at this height. */
   html[data-desktop="darwin"] .desktop-title-bar {
-    @apply h-12 pl-20;
+    @apply h-10 pl-20;
+  }
+
+  /* macOS: the row the title bar and the page header share is a little
+     shorter than the default. */
+  html[data-desktop="darwin"] .app-shell-header {
+    @apply h-10;
   }
 
   /* macOS, sidebar open: the bar is the top of the sidebar, with no line of
@@ -734,12 +727,12 @@
 
       /* Important, as the rail sets its padding with a utility class. */
       [data-profile-rail] {
-        padding-top: 3rem !important;
+        padding-top: 2.5rem !important;
       }
 
       /* A page with no header of its own starts below the bar. */
       [data-app-shell-content]:not(:has(.app-shell-header:not(.sm\:hidden))) {
-        padding-top: 3rem;
+        padding-top: 2.5rem;
       }
     }
 
@@ -799,7 +792,7 @@
   }
 
   .desktop-title-bar-search {
-    @apply absolute left-1/2 flex h-7 w-full max-w-sm -translate-x-1/2 items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 text-muted-foreground text-xs transition-colors hover:text-foreground;
+    @apply absolute left-1/2 flex h-6 w-full max-w-sm -translate-x-1/2 items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 text-muted-foreground text-xs transition-colors hover:text-foreground;
   }
 
   .sidebar-shell .app-shell-header {
@@ -807,13 +800,8 @@
     @apply motion-reduce:transition-none;
   }
 
-  .sidebar-shell:not([data-collapsed]) .app-shell-header,
-  .sidebar-shell[data-collapsed] .app-shell-header {
+  .sidebar-shell:not([data-collapsed]) .app-shell-header {
     @apply h-12 flex-row gap-2.5 px-3;
-  }
-
-  .sidebar-shell[data-collapsed] .app-shell-header {
-    @apply justify-center;
   }
 
   .sidebar-nav-link {
@@ -845,10 +833,6 @@
       transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
       transition-duration: 1.4s;
     }
-  }
-
-  .sidebar-nav-link--collapsed {
-    @apply relative size-9 w-9 shrink-0 justify-center gap-0 self-center rounded-md px-0 py-0;
   }
 
   aside:not([data-collapsed]) .sidebar-nav-link:hover {
@@ -887,28 +871,8 @@
     @apply bg-sidebar-accent;
   }
 
-  aside[data-collapsed] .sidebar-nav-link {
-    @apply relative justify-center text-muted-foreground/70;
-  }
-
-  aside[data-collapsed] .sidebar-nav-link:hover {
-    @apply bg-sidebar-accent/55 text-sidebar-foreground;
-  }
-
-  aside[data-collapsed] .sidebar-nav-link[data-active] {
-    @apply bg-sidebar-accent font-normal text-sidebar-foreground;
-  }
-
-  aside[data-collapsed] .sidebar-nav-link[data-active]:hover {
-    @apply bg-sidebar-accent text-sidebar-foreground;
-  }
-
   .sidebar-nav-icon {
     @apply size-3.5 shrink-0;
-  }
-
-  .sidebar-nav-link--collapsed .sidebar-nav-icon {
-    @apply size-4;
   }
 
   .sidebar-nav-group-label {
@@ -929,11 +893,6 @@
     @apply max-h-8 opacity-100;
   }
 
-  .sidebar-shell[data-collapsed] .sidebar-nav-group-label {
-    transition-delay: 0ms;
-    @apply pointer-events-none mb-0 max-h-0 opacity-0;
-  }
-
   .sidebar-nav-group-chevron {
     @apply size-3 shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none;
   }
@@ -946,10 +905,6 @@
     @apply mx-3;
   }
 
-  aside[data-collapsed] .sidebar-nav-divider {
-    @apply mx-0 my-1.5;
-  }
-
   .sidebar-nav-group {
     @apply flex flex-col;
   }
@@ -958,20 +913,8 @@
     @apply mt-3;
   }
 
-  .sidebar-shell[data-collapsed] .sidebar-nav-group[data-tree] {
-    @apply mt-1.5;
-  }
-
   .sidebar-nav-group-items {
     @apply flex flex-col gap-0.5 overflow-visible;
-  }
-
-  aside[data-collapsed] .sidebar-nav-group {
-    @apply items-center;
-  }
-
-  aside[data-collapsed] .sidebar-nav-group-items {
-    @apply items-center gap-1.5;
   }
 
   .sidebar-nav-group[data-tree][data-items-hidden] .sidebar-nav-group-items {
