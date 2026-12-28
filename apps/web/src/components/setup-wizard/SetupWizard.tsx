@@ -1,3 +1,4 @@
+import { cn } from "@nakama/ui/utils";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { SetupStepAccount } from "@/components/setup-wizard/SetupStepAccount";
@@ -16,6 +17,15 @@ import {
 import { useAppContext } from "@/context/use-app-context";
 import { markProviderSetupSeen } from "@/lib/code-mode";
 import { pathForPage } from "@/lib/navigation";
+
+/** Larger fields and main button in every step, also in the forms the steps share with Settings. */
+const SETUP_FIELDS_CLASS = cn(
+  "[&_:is([data-slot=input],[data-slot=input-group],[data-slot=popover-trigger],[data-slot=select-trigger])]:h-11.5",
+  "[&_:is([data-slot=input],[data-slot=input-group],[data-slot=popover-trigger],[data-slot=select-trigger],[data-slot=textarea])]:rounded-xl",
+  "[&_:is([data-slot=input],[data-slot=input-group-control],[data-slot=popover-trigger],[data-slot=select-trigger],[data-slot=textarea])]:px-4",
+  "[&_:is([data-slot=input],[data-slot=input-group-control],[data-slot=popover-trigger],[data-slot=select-trigger],[data-slot=textarea])]:text-base",
+  "[&_[type=submit]]:h-12 [&_[type=submit]]:rounded-xl [&_[type=submit]]:px-5 [&_[type=submit]]:text-base"
+);
 
 const NEXT_STEP: Record<SetupStepId, SetupStepId> = {
   1: 2,
@@ -100,17 +110,8 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
       : currentStep === 2
         ? "Create your organization"
         : currentStep === 3
-          ? "Welcome to Nakama"
+          ? "Add an AI provider"
           : "Tell us about yourself";
-
-  const subtitle =
-    currentStep === 1
-      ? "Set up your admin account to secure the dashboard, or restore a backup ZIP from a previous install."
-      : currentStep === 2
-        ? "Every workspace lives inside an organization. Name yours to finish setup."
-        : currentStep === 3
-          ? "Add an AI provider now, or skip it and add one from Settings later."
-          : "Help the agent understand your preferences. Optional.";
 
   function renderStep(): ReactNode {
     switch (currentStep) {
@@ -161,15 +162,17 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="font-semibold text-foreground text-xl">{heading}</h1>
-        <p className="text-muted-foreground text-sm">{subtitle}</p>
+    <div className="space-y-8">
+      <div className="flex items-end justify-between gap-4">
+        <h1 className="max-w-65 font-semibold text-[2rem] text-foreground leading-9 tracking-[-0.0375em]">
+          {heading}
+        </h1>
+        <SetupWizardStepper currentStep={currentStep} />
       </div>
 
-      <SetupWizardStepper currentStep={currentStep} />
-
-      <div key={currentStep}>{renderStep()}</div>
+      <div className={SETUP_FIELDS_CLASS} key={currentStep}>
+        {renderStep()}
+      </div>
     </div>
   );
 }

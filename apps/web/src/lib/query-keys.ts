@@ -8,6 +8,7 @@ export const queryKeys = {
   acpAgentPresets: ["acpAgentPresets"] as const,
   acpCommands: (sessionId: string) => ["acpCommands", sessionId] as const,
   acpSettings: {
+    all: ["acpSettings"] as const,
     profile: (profileId: string, agentKey: string) =>
       ["acpSettings", "profile", profileId, agentKey] as const,
     session: (sessionId: string, agentKey: string) =>

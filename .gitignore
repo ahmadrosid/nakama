@@ -28,6 +28,8 @@ data/logs/*
 !.agents/skills/record-demo/**
 !.agents/skills/release/
 !.agents/skills/release/**
+!.agents/skills/issue-reply/
+!.agents/skills/issue-reply/**
 apps/data/*
 .cursor/
 docs/plans/*

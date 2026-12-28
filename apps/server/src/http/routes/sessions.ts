@@ -1213,6 +1213,7 @@ export function registerSessionRoutes(
 
     return json<SessionStatusResponse>({
       active: status.active,
+      failure: status.failure,
       startedAt: status.startedAt ?? undefined,
     });
   });
