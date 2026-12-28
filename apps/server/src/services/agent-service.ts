@@ -457,6 +457,7 @@ import {
   createReadSessionHistoryTool,
   deleteSessionHistoryArchive,
   discardInFlightSessionWrites,
+  getSessionEpoch,
   loadSessionHistory,
   wrapPersistedSession,
 } from "./session-persistence";
@@ -8186,6 +8187,12 @@ export class AgentService {
       );
     }
 
+    // After the guard: the todo list is the chat's own, so no call asks. Plan
+    // mode refuses it, since write_plan holds the steps there.
+    if (planModeTools && policy.tools?.todo) {
+      tools = [...tools, ...this.todoTools];
+    }
+
     // A coding agent and a sub-agent chat have nobody to wake.
     const backgroundJobs =
       this.backgroundJobs &&
@@ -8413,6 +8420,8 @@ export class AgentService {
       setAcpToolAccess(`${orgId}:${sessionId}`, tools, toolContext);
     }
 
+    const epoch = getSessionEpoch(sessionId);
+
     const session = createAgentChatSession(harness, {
       archiveHistory: async (history) => {
         // A cognito chat is held unwrapped, and a rebuild replaces it.
@@ -8442,6 +8451,13 @@ export class AgentService {
       compaction,
       enableToolLoop: true,
       initialHistory,
+      // A profile or settings change can drop this chat from the cache first, so
+      // a later clear or delete never reaches this object.
+      isEnded: async () =>
+        cognito
+          ? !this.sessions.isCognito(sessionId)
+          : getSessionEpoch(sessionId) !== epoch ||
+            !(await this.db.getSession(sessionId)),
       // A coding agent plans in its own plan mode: the provider switches it.
       planModeTools: codingAgent ? new Set() : planModeTools,
       preprocessUserContent: async (content) => {
@@ -8542,9 +8558,11 @@ export class AgentService {
           )
         );
 
-        const todoContext = hasTodoTools
-          ? await this.agentTodoState.formatForPrompt(sessionId)
-          : "";
+        // Plan mode cannot work on the todos, so it does not push them.
+        const todoContext =
+          hasTodoTools && !context?.planMode
+            ? await this.agentTodoState.formatForPrompt(sessionId)
+            : "";
 
         if (todoContext.trim()) {
           parts.push(todoContext.trim());
