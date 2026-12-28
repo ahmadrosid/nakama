@@ -230,11 +230,14 @@ async function openChat(sticky: boolean) {
 
       return () => {};
     }),
-    spyOn(promptModule, "promptLine").mockImplementation(() => {
-      const next = Promise.withResolvers<PromptLineResult>();
-      prompts.push(next);
+    spyOn(promptModule, "createLineReader").mockReturnValue({
+      close: () => {},
+      next: () => {
+        const next = Promise.withResolvers<PromptLineResult>();
+        prompts.push(next);
 
-      return next.promise;
+        return next.promise;
+      },
     }),
     spyOn(process.stdout, "write").mockReturnValue(true),
   ];

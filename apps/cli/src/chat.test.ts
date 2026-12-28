@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { once } from "node:events";
 import { PassThrough } from "node:stream";
 import { NakamaClient } from "@nakama/client";
 import type { HealthResponse, ListUserOrgsResponse } from "@nakama/core";
@@ -217,14 +218,17 @@ describe("non-TTY slash commands and EOF", () => {
       spyOn(client, "createSession").mockResolvedValue(session),
       spyOn(client, "listProfiles").mockResolvedValue({ profiles: [selected] }),
       spyOn(TerminalRenderer.prototype, "apply").mockReturnValue(false),
-      spyOn(promptModule, "promptLine").mockImplementation(async () => {
-        if (input === null || promptCount > 0) {
-          throw new promptModule.PromptCancelledError();
-        }
+      spyOn(promptModule, "createLineReader").mockReturnValue({
+        close: () => {},
+        next: async () => {
+          if (input === null || promptCount > 0) {
+            throw new promptModule.PromptCancelledError();
+          }
 
-        promptCount += 1;
+          promptCount += 1;
 
-        return { text: input };
+          return { text: input };
+        },
       }),
       spyOn(console, "log").mockImplementation((...args) => {
         output.push(args.map(String).join(" "));
@@ -297,6 +301,51 @@ describe("non-TTY slash commands and EOF", () => {
     expect(result.output.some((line) => line.includes("Server: ok"))).toBe(
       true
     );
+  });
+
+  test("sends every piped line in order, then ends", async () => {
+    const client = new NakamaClient();
+    const session = client.createChatSession("test", "cli");
+    const input = new PassThrough();
+    const ended = once(input, "end");
+    const sent: string[] = [];
+    const { createLineReader } = promptModule;
+
+    const spies = [
+      spyOn(profile, "resolveStartupProfile").mockResolvedValue({
+        profile: selected,
+        profileId: selected.id,
+      }),
+      spyOn(client, "createSession").mockResolvedValue(session),
+      spyOn(client, "listProfiles").mockResolvedValue({ profiles: [selected] }),
+      spyOn(client, "getSessionJobs").mockResolvedValue({
+        jobs: [],
+        pending: false,
+        wakeups: 0,
+      }),
+      spyOn(TerminalRenderer.prototype, "apply").mockReturnValue(false),
+      spyOn(promptModule, "createLineReader").mockImplementation(() =>
+        createLineReader(input, new PassThrough())
+      ),
+      spyOn(process.stdout, "write").mockReturnValue(true),
+      spyOn(session, "sendStream").mockImplementation(async (message) => {
+        sent.push(message instanceof Object ? message.message : message);
+        // The input ends while this reply still prints.
+        await ended;
+
+        return "";
+      }),
+    ];
+
+    try {
+      input.end("first\nsecond\nno newline at the end");
+      await runChat({ channel: "cli", client, offline: true });
+      expect(sent).toEqual(["first", "second", "no newline at the end"]);
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
   });
 
   test("treats EOF as clean cancellation", async () => {

@@ -40,6 +40,41 @@ export async function promptLine(
   }
 }
 
+/**
+ * Reads the lines of a chat without the sticky composer. Piped input can hold
+ * many lines in one chunk and end while a reply prints, so one reader keeps the
+ * lines that wait. At the end `next` rejects with PromptCancelledError.
+ */
+export function createLineReader(
+  input: NodeJS.ReadableStream & { isTTY?: boolean } = process.stdin,
+  output: NodeJS.WritableStream = process.stdout
+) {
+  // Keys typed on a terminal during a reply belong to the Esc listener.
+  if (input.isTTY) {
+    return {
+      close: () => {},
+      next: (prefix: string) => promptLine(prefix, input, output),
+    };
+  }
+
+  const rl = readline.createInterface({ input });
+  const lines = rl[Symbol.asyncIterator]();
+
+  return {
+    close: () => rl.close(),
+    async next(prefix: string): Promise<PromptLineResult> {
+      output.write(prefix);
+      const line = await lines.next();
+
+      if (line.done) {
+        throw new PromptCancelledError();
+      }
+
+      return { text: line.value.trimEnd() };
+    },
+  };
+}
+
 const KEY_UP = new Set(["\x1b[A", "\x1bOA", "k"]);
 
 const KEY_DOWN = new Set(["\x1b[B", "\x1bOB", "j", "\t"]);
