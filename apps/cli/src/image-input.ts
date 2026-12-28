@@ -6,6 +6,9 @@ import { getUserConfigDir, MAX_IMAGE_BYTES } from "@nakama/core";
 
 const IMAGE_PATH_PATTERN = /^@(\S+)(?:\s+([\s\S]*))?$/;
 
+/** Starts like a path: `/`, `~/`, `./`, `../` or a Windows drive. */
+const PATH_START_PATTERN = /^(?:(?:~|\.{1,2})?[\\/]|[a-z]:[\\/])/i;
+
 const EXTENSION_MEDIA_TYPES = {
   ".gif": "image/gif",
   ".jpeg": "image/jpeg",
@@ -88,12 +91,20 @@ export function isWithinRoots(target: string, roots: string[]): boolean {
   return false;
 }
 
+/** False for text such as `@dina`, `@nakama/core` or `@src/index.ts`. */
+function isImageReference(reference: string): boolean {
+  return (
+    PATH_START_PATTERN.test(reference) ||
+    path.extname(reference).toLowerCase() in EXTENSION_MEDIA_TYPES
+  );
+}
+
 export async function parseImageLine(
   line: string
 ): Promise<SendMessageInput | null> {
   const match = IMAGE_PATH_PATTERN.exec(line.trim());
 
-  if (!match) {
+  if (!(match && isImageReference(match[1]!))) {
     return null;
   }
 

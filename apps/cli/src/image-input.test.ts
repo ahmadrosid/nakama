@@ -86,6 +86,21 @@ describe("parseImageLine", () => {
   });
 });
 
+test.each([
+  "@dina can you check the build?",
+  "@nakama/core fails to build",
+  "@src/index.ts explain this file",
+])("sends %j as text", async (line) => {
+  expect(await parseImageLine(line)).toBeNull();
+});
+
+test.each(["@missing.png look", "@./missing look", "@~/missing look"])(
+  "still refuses the file in %j",
+  async (line) => {
+    await expect(parseImageLine(line)).rejects.toThrow();
+  }
+);
+
 describe("mergeSendInput", () => {
   test("prefers path-based input over clipboard images", () => {
     const fromPath = {
