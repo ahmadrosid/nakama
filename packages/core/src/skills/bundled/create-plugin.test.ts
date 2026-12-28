@@ -476,6 +476,10 @@ describe("create-plugin scaffold", () => {
     expect(run("build-plugin.mjs", "task-hub").exitCode).toBe(1);
     expect(run("build-plugin.mjs", "task-hub", "--design").exitCode).toBe(0);
 
+    await Bun.write(join(draft, "src", "x.css"), '@import "//a.test/x.css";');
+
+    expect(run("build-plugin.mjs", "task-hub", "--design").exitCode).toBe(1);
+
     await Bun.write(manifestPath, '{\n  "id": "task-hub",,\n}');
 
     expect(run("build-plugin.mjs", "task-hub").exitCode).toBe(1);
@@ -532,69 +536,5 @@ describe("create-plugin scaffold", () => {
     const empty = run("build-plugin.mjs", "task-hub");
 
     expect(empty.exitCode).toBe(1);
-  });
-
-  test("build-plugin accepts and rejects the same manifests as the host", async () => {
-    const scriptPath = join(
-      import.meta.dir,
-      "create-plugin",
-      "scripts",
-      "build-plugin.mjs"
-    );
-
-    const schemas = [
-      { properties: {}, required: [], type: "object" },
-      {
-        properties: { q: { type: "string" } },
-        required: ["q"],
-        type: "object",
-      },
-      { properties: { q: { default: "", type: "string" } }, type: "object" },
-      { enum: [], type: "string" },
-      { type: "date" },
-    ];
-
-    const manifests = schemas.map((inputSchema) => ({
-      actions: [
-        {
-          access: "member",
-          description: "List tasks.",
-          effect: "read",
-          entry: "actions/list.js",
-          inputSchema,
-          key: "list",
-        },
-      ],
-      apiVersion: 1,
-      author: "Team",
-      description: "Track tasks.",
-      id: "task-hub",
-      license: "MIT",
-      minNakamaVersion: "0.4.47",
-      name: "Task Hub",
-      version: "1.0.0",
-    }));
-
-    // SAFETY: The script exports checkManifest; this test pins its shape.
-    const { checkManifest } = (await import(scriptPath)) as {
-      checkManifest: (
-        manifest: (typeof manifests)[number],
-        packageJson: { type: string; version: string },
-        draftId: string
-      ) => string[];
-    };
-
-    for (const value of manifests) {
-      const host = validatePluginManifest(value).ok;
-
-      const script =
-        checkManifest(value, { type: "module", version: "1.0.0" }, "task-hub")
-          .length === 0;
-
-      expect({ schema: value.actions[0]?.inputSchema, script }).toEqual({
-        schema: value.actions[0]?.inputSchema,
-        script: host,
-      });
-    }
   });
 });

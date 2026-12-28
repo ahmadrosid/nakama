@@ -16,7 +16,7 @@ Do these steps in order. After the user answers the questions, do steps 2 to 5 i
    - **Page:** what it shows and which buttons it has, or no page.
    - **Outside services:** which API it calls. Plugins have no secret store, so a key needs an admin-only `save_settings` action with `exposeAsTool: false` that stores it under `dataDir`.
 
-   When the user gives a design (a picture, HTML, or a link), the page follows it. Do not offer the Nakama style instead.
+   When the user gives a design (a picture, HTML, or a link), read `references/user-design.md` now: the page follows the design. Do not offer the Nakama style instead.
 
    If the request answers all of them, ask one question: show the plan (plugin ID, actions with access and effect, page, data) with the choices "Build it" and "Change something". Do not ask a second round. When an answer leaves a detail open, choose the simple option and say so in the final report. If `ask_user_question` is not available, ask in one plain message.
 2. **Scaffold.** Run from the profile workspace (bash cwd):
@@ -60,7 +60,7 @@ To change an installed plugin, read `references/change-installed.md` first. For 
 
 - Write only under `plugin-drafts/<plugin-id>/`. Use a stable lowercase slug. Do not use an official plugin ID (workflows, supermemory, data-view, google-meet).
 - If `bun --version` fails, report it. Do not install dependencies or tools. `package.json` must have no `dependencies`, `optionalDependencies`, or `peerDependencies`; bundle libraries into the output.
-- Do not run package scripts, import actions, load the page, run workers or migrations, or call install APIs. A build proves only that the code compiles.
+- Do not run package scripts, import actions, load the page, run workers or migrations, or call install APIs. Do not write a test page or script, and do not open a browser: when the build passes, submit. A build proves only that the code compiles.
 - Do not read the skill's scripts or templates; their output says what to do.
 - If you delegate to a coding agent, ask for local-only drafting: no repository edits, push, PR, publish, or install.
 
@@ -78,7 +78,11 @@ Host calls, one at a time: `await context.host({op:"profiles"})`, `{op:"tools",a
 
 ## Page
 
-A design from the user wins over the page parts and the style rules below: read "A design from the user" first.
+When the user gave a design, `references/user-design.md` wins over the page parts and the style rules below. To put its Google Fonts inside the plugin:
+
+```sh
+bun <skill directory>/scripts/add-fonts.mjs <plugin-id> "<fonts.googleapis.com link>"
+```
 
 Keep the template's structure: the JSX pragma lines, module-level `let React;`, `React = ctx.React;` in `apply`, `ctx.styles(css)`, one `ctx.slots.register("page", Page)`, and optional `tool:<actionKey>` renderers (they get `action`, `input`, `result`, `status`). Call actions with `await ctx.host.call(actionKey, input)`. Clean up effects.
 
@@ -129,15 +133,3 @@ Style rules (`build-plugin.mjs` checks most of them):
 - Records: the name cell is a `Button variant="link"` with `plugin-row-link` that opens one `Dialog` for create, edit, and delete. No button columns. Delete is a `destructive` button with `plugin-footer-start`, confirmed with `ConfirmDialog`. The create button (`New <thing>`) goes in the header. One filter in `plugin-toolbar`, no Search button. Every `DialogContent` gets `data-plugin-id={ctx.pluginId}`.
 - Tool renderers show a result as text, a short list, or a small table, not raw JSON.
 - Without a design from the user, these rules win: if a wish breaks them, follow the rules and say in one line what you did not apply. "Nicer" means these rules with more care, not more decoration.
-
-### A design from the user
-
-Match its layout, colors, shapes, type sizes, and spacing as closely as you can. Read its whole source when you have it. If you cannot open the picture or link, say so and ask for the HTML or a description; do not guess.
-
-- Scaffold the layout with the closest data. Keep its actions, dialog, and `useAction`; replace the page and its CSS.
-- Put the design's colors in custom properties at the top of `src/ui.css`, in the plugin scope. If it shows one look, use that in light and dark mode.
-- Draw its pictures with inline SVG in JSX. Plain HTML controls and headings are allowed; keep labels, focus outlines, and keyboard use.
-- The host still shows the page title. To fill the page, use `&:has(> .your-page) { padding: 0 }` in the plugin scope. The page must still work at 360px wide.
-- Load nothing from the network. Name the design's fonts first in `font-family`, then close system fonts.
-- Every number comes from saved records, never from the design's sample data. Every control works, or is left out.
-- In the report, name what differs from the design.

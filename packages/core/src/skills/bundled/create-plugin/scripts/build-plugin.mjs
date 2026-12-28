@@ -461,10 +461,12 @@ function lintCss(file, source, pluginId, design) {
     [/letter-spacing\s*:/g, "no letter-spaced labels"],
   ];
 
-  const problems = design ? [] : matchRules(file, css, rules);
+  const problems = matchRules(file, css, [
+    [/@import|url\(\s*["']?(https?:)?\/\//g, "loads from the network"],
+    ...(design ? [] : rules),
+  ]);
 
   // Every style rule needs the plugin scope, also inside @media and @container.
-  // Each open block records whether its contents are checked.
   const scope = `[data-plugin-id="${pluginId}"]`;
   const open = [];
   let start = 0;
@@ -539,7 +541,7 @@ export async function buildDraft(draft, design = false) {
 
   problems.push(...checkManifest(manifest, packageJson, draftId));
 
-  // checkManifest already reported bad lists; here only valid items count.
+  // checkManifest already reported bad lists; skip those.
   const items = (value) => entriesOf(value, "").map(([, item]) => item);
   const actions = items(manifest.actions);
   const workers = items(manifest.workers);
