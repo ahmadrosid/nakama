@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { realpathSync } from "node:fs";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -100,6 +100,48 @@ test.each(["@missing.png look", "@./missing look", "@~/missing look"])(
     await expect(parseImageLine(line)).rejects.toThrow();
   }
 );
+
+test.each([
+  "@shot.png look",
+  "@shot.png, look",
+  "@./shot.png: look",
+  "@latest look",
+])("attaches the image in %j", async (line) => {
+  const dir = await mkdtemp(join(tmpdir(), "nakama-cli-"));
+  process.chdir(dir);
+  await writeFile(join(dir, "shot.png"), tinyPng);
+  await symlink("shot.png", join(dir, "latest"));
+
+  expect(await parseImageLine(line)).toEqual({
+    images: [{ data: tinyPng.toString("base64"), mediaType: "image/png" }],
+    message: "look",
+  });
+});
+
+test.each(["@photo.heic look", "@diagram.svg, look"])(
+  "refuses the unsupported image in %j",
+  async (line) => {
+    const dir = await mkdtemp(join(tmpdir(), "nakama-cli-"));
+    process.chdir(dir);
+    await writeFile(join(dir, "photo.heic"), "x");
+    await writeFile(join(dir, "diagram.svg"), "x");
+
+    await expect(parseImageLine(line)).rejects.toThrow();
+  }
+);
+
+test("refuses a link to an image outside the allowlist", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nakama-cli-"));
+  const outside = await mkdtemp(join(tmpdir(), "nakama-out-"));
+  process.chdir(dir);
+  process.env.NAKAMA_CONFIG_DIR = await mkdtemp(join(tmpdir(), "nakama-cfg-"));
+  await writeFile(join(outside, "shot.png"), tinyPng);
+  await symlink(join(outside, "shot.png"), join(dir, "latest"));
+
+  await expect(parseImageLine("@latest look")).rejects.toThrow(
+    /outside allowed directories/i
+  );
+});
 
 describe("mergeSendInput", () => {
   test("prefers path-based input over clipboard images", () => {

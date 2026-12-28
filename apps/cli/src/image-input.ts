@@ -9,6 +9,13 @@ const IMAGE_PATH_PATTERN = /^@(\S+)(?:\s+([\s\S]*))?$/;
 /** Starts like a path: `/`, `~/`, `./`, `../` or a Windows drive. */
 const PATH_START_PATTERN = /^(?:(?:~|\.{1,2})?[\\/]|[a-z]:[\\/])/i;
 
+/**
+ * An image name, then any punctuation typed after it. Includes types we cannot
+ * send, so the user sees an error instead of a message without its image.
+ */
+const IMAGE_NAME_PATTERN =
+  /(\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp))[,;:.!?)]*$/i;
+
 const EXTENSION_MEDIA_TYPES = {
   ".gif": "image/gif",
   ".jpeg": "image/jpeg",
@@ -93,10 +100,20 @@ export function isWithinRoots(target: string, roots: string[]): boolean {
 
 /** False for text such as `@dina`, `@nakama/core` or `@src/index.ts`. */
 function isImageReference(reference: string): boolean {
-  return (
+  if (
     PATH_START_PATTERN.test(reference) ||
-    path.extname(reference).toLowerCase() in EXTENSION_MEDIA_TYPES
-  );
+    IMAGE_NAME_PATTERN.test(reference)
+  ) {
+    return true;
+  }
+
+  try {
+    // A link such as `latest` can point to `shot.png`.
+    return IMAGE_NAME_PATTERN.test(realpathSync(reference));
+  } catch {
+    // No such file, so it is text.
+    return false;
+  }
 }
 
 export async function parseImageLine(
@@ -108,7 +125,7 @@ export async function parseImageLine(
     return null;
   }
 
-  const filePath = match[1]!;
+  const filePath = match[1]!.replace(IMAGE_NAME_PATTERN, "$1");
   const message = (match[2] ?? "").trim();
   const resolvedPath = resolveAllowedImagePath(filePath);
 
