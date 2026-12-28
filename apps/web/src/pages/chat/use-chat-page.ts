@@ -104,7 +104,10 @@ import {
   pendingTaskMessages,
 } from "@/lib/chat-stream";
 import {
+  closeBackgroundStream,
+  forgetBackgroundStream,
   isActiveTurnConflictError,
+  keepBackgroundStream,
   reconnectActiveSessionStream,
   seedStreamingStateForActiveTurn,
 } from "@/lib/chat-stream-resume";
@@ -1305,6 +1308,7 @@ export function useChatPage() {
     async (nextProfileId: string, sessionId: string) => {
       const loadId = ++sessionLoadRef.current;
       const isCurrentLoad = () => sessionLoadRef.current === loadId;
+      const abortController = new AbortController();
       releaseActiveStream();
       resetTurn();
       activeSessionIdRef.current = sessionId;
@@ -1407,13 +1411,15 @@ export function useChatPage() {
             listItems = seedStreamingStateForActiveTurn(listItems);
             setMessages(listItems);
 
-            const abortController = new AbortController();
+            // The stream left open when the user last opened another chat.
+            closeBackgroundStream(sessionId);
             streamAbortRef.current = abortController;
             // Opening another chat detaches this stream instead of aborting
             // it, so the turn can still announce its reply when it ends.
             let detached = false;
             detachStreamRef.current = () => {
               detached = true;
+              keepBackgroundStream(sessionId, abortController);
             };
 
             const whileAttached =
@@ -1602,6 +1608,8 @@ export function useChatPage() {
 
         setError(formatError(err));
       } finally {
+        forgetBackgroundStream(sessionId, abortController);
+
         if (isCurrentLoad()) {
           streamAbortRef.current = null;
           detachStreamRef.current = null;
@@ -2080,6 +2088,11 @@ export function useChatPage() {
       // request stays open so the turn survives; it just stops writing here.
       detachStreamRef.current = () => {
         detached = true;
+
+        // An open preview closes with this stream, and the agent uses it.
+        if (turnSessionId && !openedBrowserId) {
+          keepBackgroundStream(turnSessionId, abortController);
+        }
       };
 
       try {
@@ -2142,6 +2155,11 @@ export function useChatPage() {
         turnSessionId = activeSession.id;
         useRunningTurnsStore.getState().startTurn(turnSessionId);
         forgetChat(queryClient, turnSessionId);
+
+        // The user left while the session was being created.
+        if (detached) {
+          keepBackgroundStream(turnSessionId, abortController);
+        }
 
         if (
           options.codeBrowserPreview &&
@@ -2513,6 +2531,7 @@ export function useChatPage() {
 
         // Detached or not, the turn is over once the stream settles.
         if (turnSessionId) {
+          forgetBackgroundStream(turnSessionId, abortController);
           useRunningTurnsStore.getState().endTurn(turnSessionId);
         }
 

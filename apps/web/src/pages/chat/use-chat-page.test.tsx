@@ -1833,6 +1833,7 @@ function createHeldSessions() {
     planMode?: boolean;
     reply: PromiseWithResolvers<string>;
     sessionId: string;
+    signal?: AbortSignal;
   }[] = [];
 
   const spies: ReturnType<typeof spyOn>[] = [];
@@ -1842,24 +1843,31 @@ function createHeldSessions() {
     spyOn(client, "createChatSession").mockImplementation((id, channel) => {
       const chat = realCreateChatSession(id, channel);
       spies.push(
-        spyOn(chat, "sendStream").mockImplementation((input, handlers) => {
-          const reply = Promise.withResolvers<string>();
-          sends.push({
-            documents: input instanceof Object ? (input.documents ?? []) : [],
-            handlers: handlers instanceof Function ? undefined : handlers,
-            message: input instanceof Object ? input.message : input,
-            imageCount:
-              input instanceof Object ? (input.images?.length ?? 0) : 0,
-            planMode: input instanceof Object ? input.planMode : undefined,
-            promptId: input instanceof Object ? input.promptId : undefined,
-            reply,
-            retryPromptId:
-              input instanceof Object ? input.retryPromptId : undefined,
-            sessionId: id,
-          });
+        spyOn(chat, "sendStream").mockImplementation(
+          (input, handlers, options) => {
+            const reply = Promise.withResolvers<string>();
+            sends.push({
+              documents: input instanceof Object ? (input.documents ?? []) : [],
+              handlers: handlers instanceof Function ? undefined : handlers,
+              message: input instanceof Object ? input.message : input,
+              imageCount:
+                input instanceof Object ? (input.images?.length ?? 0) : 0,
+              planMode: input instanceof Object ? input.planMode : undefined,
+              promptId: input instanceof Object ? input.promptId : undefined,
+              reply,
+              retryPromptId:
+                input instanceof Object ? input.retryPromptId : undefined,
+              sessionId: id,
+              signal: options?.signal,
+            });
 
-          return reply.promise;
-        })
+            options?.signal?.addEventListener("abort", () =>
+              reply.reject(new DOMException("Aborted", "AbortError"))
+            );
+
+            return reply.promise;
+          }
+        )
       );
 
       return chat;
@@ -3843,6 +3851,119 @@ test("a reply cut off after the user opens another chat keeps its failure", asyn
     });
   } finally {
     await source.restore();
+  }
+});
+
+/** Every reply stream the page opens, held open until its signal aborts. */
+function holdReplyStreams() {
+  const open: string[] = [];
+
+  const subscribe = spyOn(client, "subscribeSessionStream").mockImplementation(
+    (id, _handler, options) => {
+      open.push(id);
+
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () => {
+          open.splice(open.indexOf(id), 1);
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    }
+  );
+
+  return { open, restore: () => subscribe.mockRestore() };
+}
+
+test("switching between running chats keeps one open stream for each", async () => {
+  const streams = holdReplyStreams();
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/one",
+    messagesFor: (id) => ({
+      channel: "code",
+      messages: [{ content: `task ${id}`, role: "user" }],
+    }),
+  });
+
+  try {
+    await flush();
+
+    for (const id of ["two", "three", "one", "two", "three", "one"]) {
+      await chat.navigate(`/chat/default/${id}`);
+      await flush();
+
+      expect(chat.page.messages[0]?.content).toBe(`task ${id}`);
+    }
+
+    expect(streams.open.toSorted()).toEqual(["one", "three", "two"]);
+  } finally {
+    await chat.restore();
+    streams.restore();
+  }
+});
+
+test("reopening a chat replaces the stream its message was sent on", async () => {
+  const streams = holdReplyStreams();
+  const { chat, sessions, source } = await renderSourceChat();
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("hello");
+    });
+    await flush();
+
+    await chat.navigate("/chat/default/other");
+    await flush();
+
+    // Another chat being opened does not end the turn.
+    expect(sessions.sends[0]?.signal?.aborted).toBe(false);
+
+    const status = spyOn(client, "getSessionStatus").mockResolvedValue({
+      active: true,
+    });
+
+    try {
+      await chat.navigate("/chat/default/source");
+      await act(async () => send);
+      await flush();
+    } finally {
+      status.mockRestore();
+    }
+
+    expect(sessions.sends[0]?.signal?.aborted).toBe(true);
+    expect(streams.open).toEqual(["source"]);
+    expect(chat.page.busy).toBe(true);
+    expect(readFailedChatTurn("source")).toBeNull();
+  } finally {
+    await source.restore();
+    streams.restore();
+  }
+});
+
+test("many running chats leave connections free to load the next one", async () => {
+  const streams = holdReplyStreams();
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/c0",
+    messagesFor: () => ({ channel: "code", messages: [] }),
+  });
+
+  try {
+    await flush();
+
+    for (let index = 1; index < 10; index += 1) {
+      await chat.navigate(`/chat/default/c${index}`);
+      await flush();
+    }
+
+    // The open chat, and the three left most recently.
+    expect(streams.open).toEqual(["c6", "c7", "c8", "c9"]);
+  } finally {
+    await chat.restore();
+    streams.restore();
   }
 });
 

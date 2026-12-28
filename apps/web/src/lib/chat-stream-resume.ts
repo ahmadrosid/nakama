@@ -79,6 +79,62 @@ export function createReplayAwareHandlers(
   };
 }
 
+/**
+ * Streams of chats the page left, oldest first. A browser opens at most six
+ * HTTP/1.1 connections to a host, and each stream holds one: without a limit
+ * they use all six, and the next chat waits forever for its messages.
+ */
+const backgroundStreams = new Map<string, AbortController>();
+
+const MAX_BACKGROUND_STREAMS = 3;
+
+/** Keep the stream of a chat the page leaves, so its reply can be announced. */
+export function keepBackgroundStream(
+  sessionId: string,
+  stream: AbortController
+): void {
+  closeBackgroundStream(sessionId);
+  backgroundStreams.set(sessionId, stream);
+
+  const [oldest] = backgroundStreams;
+
+  if (!oldest || backgroundStreams.size <= MAX_BACKGROUND_STREAMS) {
+    return;
+  }
+
+  const [oldestId, oldestStream] = oldest;
+  backgroundStreams.delete(oldestId);
+
+  // The server runs the turn on without its stream, but only once it has the
+  // message. Until then the stream is the message, so it stays open.
+  void client
+    .getSessionStatus(oldestId)
+    .then(({ active }) => {
+      if (active) {
+        oldestStream.abort();
+      }
+    })
+    .catch((err) => {
+      console.error("Could not close a background chat stream", err);
+    });
+}
+
+/** Close a chat's background stream, as the page opens a new one for it. */
+export function closeBackgroundStream(sessionId: string): void {
+  backgroundStreams.get(sessionId)?.abort();
+  backgroundStreams.delete(sessionId);
+}
+
+/** Forget a stream that ended by itself. */
+export function forgetBackgroundStream(
+  sessionId: string,
+  stream: AbortController
+): void {
+  if (backgroundStreams.get(sessionId) === stream) {
+    backgroundStreams.delete(sessionId);
+  }
+}
+
 export async function reconnectActiveSessionStream(input: {
   sessionId: string;
   messages: ChatListItem[];
