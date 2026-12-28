@@ -141,7 +141,7 @@ export function AttachmentDetailPanel({
   return (
     <aside
       className={cn(
-        "relative flex min-h-0 shrink-0 flex-col border-border border-l bg-background",
+        "relative flex min-h-0 shrink-0 flex-col border-border/50 border-l bg-background",
         fullscreen
           ? "left-0 w-full min-w-0 flex-1"
           : "max-w-[50vw] lg:max-w-[75vw]",
