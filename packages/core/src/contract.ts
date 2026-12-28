@@ -2303,8 +2303,16 @@ export interface SessionContextUsageResponse {
   contextUsage: ChatContextUsage | null;
 }
 
+export interface SessionTurnFailure {
+  code?: string;
+  error: string;
+  status?: number;
+}
+
 export interface SessionStatusResponse {
   active: boolean;
+  /** Why the last turn failed. Absent when it ended well or was stopped. */
+  failure?: SessionTurnFailure;
   startedAt?: string;
 }
 

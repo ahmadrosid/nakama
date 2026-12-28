@@ -256,6 +256,28 @@ describe("TurnRunner", () => {
     expect(hooks).toEqual(["title"]);
   });
 
+  test("status tells a failed turn from a stopped one", async () => {
+    const failing = chat(async () => {
+      throw new Error("Chat timed out");
+    });
+
+    const failed = setup(failing.fake);
+    await failed.run();
+
+    expect(failed.registry.getStatus(SESSION_ID)).toMatchObject({
+      active: false,
+      failure: { status: 500 },
+    });
+
+    const stop = new AbortController();
+    const stopped = setup(chat(untilAborted).fake);
+    const run = stopped.run({ signal: stop.signal });
+    stop.abort();
+    await run;
+
+    expect(stopped.registry.getStatus(SESSION_ID)).toEqual({ active: false });
+  });
+
   test("a 4xx refusal is not reported", async () => {
     const { fake } = chat(async () => {
       throw new NakamaApiError("Forbidden", 403);

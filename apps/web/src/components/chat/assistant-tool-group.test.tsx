@@ -305,7 +305,7 @@ test("a running sub_agent with a chat can be stopped from the Agents panel", asy
   }
 });
 
-test("shell steps read without their cd prefix, and the running step names its command", async () => {
+test("shell steps read without their cd prefix, and the running line leaves the command to the open list", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
 
@@ -358,9 +358,57 @@ test("shell steps read without their cd prefix, and the running step names its c
     expect(buttons.filter((label) => label?.includes("cd "))).toEqual([]);
     expect(buttons).toContain("Wrote EPLTableApp.swift");
     expect(buttons).toContain("Ran xcodebuild");
-    expect(
-      container.querySelector('[aria-label="Toggle activity"]')?.textContent
-    ).toStartWith("Running xcodebuild· 3 steps");
+
+    const header = container.querySelector(
+      '[aria-label="Toggle activity"]'
+    )?.textContent;
+
+    expect(header).toContain("3 steps");
+    expect(header).not.toContain("xcodebuild");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test("a running shell step that writes a file names the file, not the rest of the command", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>
+            <AssistantTurnSegmentView
+              segment={{
+                active: true,
+                kind: "work",
+                tools: [
+                  {
+                    content: "",
+                    id: "b1",
+                    role: "tool",
+                    tool: "bash",
+                    toolInput: {
+                      command:
+                        "cat > App.swift <<'EOF'\nimport SwiftUI\nEOF\nxcodebuild",
+                    },
+                    toolStatus: "running",
+                  },
+                ],
+              }}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+    );
+
+    const header = container.querySelector(
+      '[aria-label="Toggle activity"]'
+    )?.textContent;
+
+    expect(header).toContain("App.swift");
+    expect(header).not.toContain("xcodebuild");
   } finally {
     act(() => root.unmount());
   }

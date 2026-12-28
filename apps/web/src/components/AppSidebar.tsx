@@ -1,6 +1,6 @@
 import { Button } from "@nakama/ui/button";
 import { cn } from "@nakama/ui/utils";
-import { LayoutAlignLeftIcon } from "hugeicons-react";
+import { PanelLeftIcon } from "hugeicons-react";
 import type { ElementType } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { GroupRecents } from "@/components/agent-groups/group-recents";
@@ -28,6 +28,7 @@ import {
   type NavItem,
   navHrefForPage,
   PAGE_PATHS,
+  type PageId,
   pageIdFromPath,
   pluginIcon,
   pluginIdFromPath,
@@ -47,8 +48,8 @@ export function AppSidebar({
   const page = sidebarPageId(pageIdFromPath(location.pathname) ?? "chat");
   const groupRoute = groupRouteFromPath(location.pathname);
   const { user, activeOrg } = useAuth();
-  const prefetchAppData = usePrefetchAppData();
   const { data: automationUnreadTotal = 0 } = useAutomationUnreadTotal();
+  const prefetchAppData = usePrefetchAppData();
 
   const { collapsed, toggle } = useSidebarCollapsed({
     shortcut: variant === "shell",
@@ -76,6 +77,27 @@ export function AppSidebar({
     (entry) => entry.pluginId === activePluginId
   );
 
+  const hrefFor = (id: PageId) =>
+    navHrefForPage(id, chatProfileIdFromPath(location.pathname));
+
+  const isActive = (id: PageId) => {
+    switch (id) {
+      case "customize":
+        return (
+          !onPinnedPlugin &&
+          (page === "customize" || !SIDEBAR_PAGE_IDS.includes(page))
+        );
+      case "chat":
+        return groupRoute
+          ? !groupRoute.sessionId
+          : page === "chat" && !chatProfileIdFromPath(location.pathname);
+      case "groups":
+        return location.pathname === PAGE_PATHS.groups;
+      default:
+        return id === page;
+    }
+  };
+
   // Hidden in full; the rail, or the desktop title bar, brings it back.
   if (variant === "shell" && collapsed) {
     return null;
@@ -100,35 +122,18 @@ export function AppSidebar({
         <div className="sidebar-nav-group-items shrink-0">
           {items.map((item) => (
             <SidebarNavLink
-              active={
-                item.id === "customize"
-                  ? !onPinnedPlugin &&
-                    (page === "customize" || !SIDEBAR_PAGE_IDS.includes(page))
-                  : item.id === "chat"
-                    ? groupRoute
-                      ? !groupRoute.sessionId
-                      : page === "chat" &&
-                        !chatProfileIdFromPath(location.pathname)
-                    : item.id === "groups"
-                      ? location.pathname === PAGE_PATHS.groups
-                      : item.id === page
-              }
-              badge={
-                item.id === "automations" ? automationUnreadTotal : undefined
-              }
+              active={isActive(item.id)}
               icon={item.icon}
               item={item}
               key={item.id}
-              onPrefetch={
-                item.id === "automations" ? prefetchAppData : undefined
-              }
+              onFocus={item.id === "automations" ? prefetchAppData : undefined}
               to={
                 item.id === "chat" && groupRoute
                   ? groupPath(groupRoute.groupId)
-                  : navHrefForPage(
-                      item.id,
-                      chatProfileIdFromPath(location.pathname)
-                    )
+                  : hrefFor(item.id)
+              }
+              unreadCount={
+                item.id === "automations" ? automationUnreadTotal : 0
               }
             />
           ))}
@@ -183,14 +188,14 @@ function SidebarCollapseButton({ onToggle }: { onToggle: () => void }) {
   return (
     <Button
       aria-label="Collapse sidebar"
-      className="shrink-0 self-center bg-muted text-muted-foreground hover:text-foreground"
+      className="shrink-0 self-center text-muted-foreground hover:text-foreground"
       onClick={onToggle}
       size="icon-sm"
       title="Collapse sidebar"
       type="button"
       variant="ghost"
     >
-      <LayoutAlignLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
+      <PanelLeftIcon aria-hidden className="size-4" strokeWidth={1.5} />
     </Button>
   );
 }
@@ -199,32 +204,29 @@ function SidebarNavLink({
   item,
   icon: Icon,
   active,
+  onFocus,
   to,
-  onPrefetch,
-  badge,
+  unreadCount = 0,
 }: {
   item: NavItem;
   icon: ElementType;
   active: boolean;
+  onFocus?: () => void;
   to: string;
-  onPrefetch?: () => void;
-  badge?: number;
+  unreadCount?: number;
 }) {
-  const showBadge = Boolean(badge && badge > 0);
-  const badgeLabel = badge && badge > 99 ? "99+" : String(badge ?? "");
+  const unreadLabel =
+    unreadCount > 0
+      ? `, ${unreadCount} unread automation run${unreadCount === 1 ? "" : "s"}`
+      : "";
 
   return (
     <Link
       aria-current={active ? "page" : undefined}
-      aria-label={
-        showBadge
-          ? `${item.label}, ${badge} unread automation run${badge === 1 ? "" : "s"}`
-          : item.label
-      }
+      aria-label={`${item.label}${unreadLabel}`}
       className="sidebar-nav-link"
       data-active={active || undefined}
-      onFocus={onPrefetch}
-      onMouseEnter={onPrefetch}
+      onFocus={onFocus}
       title={item.description}
       to={to}
     >
@@ -234,14 +236,18 @@ function SidebarNavLink({
         strokeWidth={1.75}
       />
       <span className="sidebar-nav-label truncate">{item.label}</span>
-      {showBadge ? (
-        <span
-          aria-hidden
-          className="sidebar-nav-label ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 font-medium text-[10px] text-primary-foreground tabular-nums leading-none"
-        >
-          {badgeLabel}
-        </span>
-      ) : null}
+      <UnreadBadge count={unreadCount} />
     </Link>
   );
+}
+
+function UnreadBadge({ count }: { count: number }) {
+  return count > 0 ? (
+    <span
+      aria-hidden
+      className="ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 font-medium text-[10px] text-primary-foreground tabular-nums leading-none"
+    >
+      {count > 99 ? "99+" : count}
+    </span>
+  ) : null;
 }

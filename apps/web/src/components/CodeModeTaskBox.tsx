@@ -19,6 +19,7 @@ import {
 import { ChatSkillPicker } from "@/components/chat/chat-skill-picker";
 import {
   type ComposerSuggestion,
+  filterAgentCommandsInText,
   filterReservedSlashCommands,
   findActiveSkillSlashRange,
   PLAN_SLASH_COMMAND,
@@ -27,25 +28,26 @@ import {
 import { client, formatError } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 
-/** The slash at the start of the task, where the agent reads a command. */
-function findLeadingSlashRange(value: string, cursor: number) {
-  const range = findActiveSkillSlashRange(value, cursor);
-
-  return range && !value.slice(0, range.start).trim() ? range : null;
-}
-
-/** The commands that match the typed name. */
+/** The commands that match the typed name. `/plan` works only at the start. */
 function commandSuggestions(
   query: string,
+  atStart: boolean,
   commands: NonNullable<Parameters<typeof filterReservedSlashCommands>[1]>
 ): ComposerSuggestion[] {
-  return filterReservedSlashCommands(query, [
-    PLAN_SLASH_COMMAND,
-    ...commands,
-  ]).map((command) => ({ command, kind: "command" }));
+  // Codex lists a `plan` too. Nakama handles that one itself.
+  const agentCommands = commands.filter(
+    ({ name }) => name !== PLAN_SLASH_COMMAND.name
+  );
+
+  return filterReservedSlashCommands(
+    query,
+    atStart
+      ? [PLAN_SLASH_COMMAND, ...agentCommands]
+      : filterAgentCommandsInText(query, agentCommands)
+  ).map((command) => ({ command, kind: "command" }));
 }
 
-/** `/plan` or the coding agent's slash commands, for a task that starts with `/`. */
+/** `/plan` and the coding agent's slash commands, for a `/` in the task. */
 function useCommandPicker(
   source: CommandSource | null,
   value: string,
@@ -56,7 +58,7 @@ function useCommandPicker(
   const [closed, setClosed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const slash = closed ? null : findLeadingSlashRange(value, cursor);
+  const slash = closed ? null : findActiveSkillSlashRange(value, cursor);
 
   // The read starts the agent, so it waits for the first slash.
   const { data, error } = useQuery({
@@ -76,7 +78,11 @@ function useCommandPicker(
   const loading = Boolean(source) && !data;
 
   const suggestions = slash
-    ? commandSuggestions(slash.query, data?.commands ?? [])
+    ? commandSuggestions(
+        slash.query,
+        !value.slice(0, slash.start).trim(),
+        data?.commands ?? []
+      )
     : [];
 
   const select = (suggestion: ComposerSuggestion | undefined) => {

@@ -69,6 +69,7 @@ import {
 } from "./http/sse-idle-timeout";
 import type { ServerSocketData } from "./http/types";
 import { createProviderForInstance } from "./providers/create";
+import { resolveCompactAtPercent } from "./providers/models";
 import { runFirstBootSeed } from "./seed";
 import { AgentService } from "./services/agent-service";
 import { AuthService } from "./services/auth-service";
@@ -140,6 +141,9 @@ let workerRecovery: Promise<void> = Promise.resolve();
 const host = process.env.NAKAMA_HOST ?? DEFAULT_SERVER_HOST;
 
 const requestedPort = parsePort(process.env.NAKAMA_PORT);
+
+// A wrong value stops the start, not each chat later.
+resolveCompactAtPercent();
 
 const canFallbackToNextPort = process.env.NAKAMA_PORT == null;
 

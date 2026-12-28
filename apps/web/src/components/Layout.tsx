@@ -5,7 +5,7 @@ import {
   ArrowLeft01Icon,
   ArrowLeft02Icon,
   ArrowRight01Icon,
-  LayoutAlignLeftIcon,
+  PanelLeftIcon,
   Search01Icon,
 } from "hugeicons-react";
 import { lazy, type ReactNode, Suspense, useMemo } from "react";
@@ -258,7 +258,7 @@ export function DesktopTitleBar({
         title={`${collapsed ? "Expand" : "Collapse"} sidebar (${mac ? "⌘B" : "Ctrl+B"})`}
         variant="ghost"
       >
-        <LayoutAlignLeftIcon
+        <PanelLeftIcon
           aria-hidden="true"
           className="size-4"
           strokeWidth={1.75}
