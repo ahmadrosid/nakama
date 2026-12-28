@@ -222,28 +222,34 @@ try {
   // the server's profile workspace.
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
-  const workFolder = remote
-    ? undefined
-    : await resolveCliWorkFolder(
-        process.cwd(),
-        interactive ? askFolderAccess : null
-      );
+  const resolveWorkFolder = async () => {
+    if (remote) {
+      return;
+    }
 
-  if (!(remote || workFolder || interactive)) {
-    process.stderr.write(
-      "This folder is not allowed, so Nakama works in the agent's own folder. To allow it, run nakama here in a terminal.\n"
+    const workFolder = await resolveCliWorkFolder(
+      process.cwd(),
+      interactive ? askFolderAccess : null
     );
-  }
+
+    if (!(workFolder || interactive)) {
+      process.stderr.write(
+        "This folder is not allowed, so Nakama works in the agent's own folder. To allow it, run nakama here in a terminal.\n"
+      );
+    }
+
+    return workFolder;
+  };
 
   await runChat({
     channel: "cli",
     client,
-    codingWorkspaceRoot: workFolder,
     continueLast: process.argv
       .slice(2)
       .some((arg) => arg === "--continue" || arg === "-c"),
     offline: !health.providerConfigured,
     profileId: cliProfile.profileId,
+    resolveWorkFolder,
     signal: abortController.signal,
     verbose: isCliVerbose(),
   });

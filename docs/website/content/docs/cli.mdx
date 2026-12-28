@@ -72,7 +72,7 @@ bun run cli -- --theme light
 bun run cli -- --continue
 ```
 
-`--continue` opens the same chat that `/resume` lists first. If there is no earlier chat, it starts a new one. It also works from a pipe, for example `echo "And the tests?" | bun run cli -- --continue`.
+`--continue` opens the same chat that `/resume` lists first. If there is no earlier chat, it starts a new one. The chat keeps the folder it started in. If a reply still runs in it, the CLI waits for that reply first. It also works from a pipe, for example `echo "And the tests?" | bun run cli -- --continue`.
 
 ## Slash commands
 

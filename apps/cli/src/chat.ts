@@ -170,11 +170,14 @@ export function formatToolCall(
 interface RunChatOptions {
   channel: AgentChannel;
   client: NakamaClient;
+  /** Folder of the chats this CLI opens. `runChat` sets it. */
   codingWorkspaceRoot?: string;
   /** Open the newest chat of the profile instead of a new one. */
   continueLast?: boolean;
   offline?: boolean;
   profileId?: CliProfileOptions["profileId"];
+  /** Picks the folder of a new chat. An earlier chat keeps its own. */
+  resolveWorkFolder?: () => Promise<string | undefined>;
   signal?: AbortSignal;
   /** When true, /soul prints absolute filesystem paths. */
   verbose?: boolean;
@@ -225,6 +228,8 @@ export function createChatExitController(signal?: AbortSignal) {
 
 const JOB_POLL_MS = 3000;
 
+const REPLY_POLL_MS = 1000;
+
 /** Longest the CLI waits on exit for the server to stop its jobs. */
 const JOB_STOP_TIMEOUT_MS = 2000;
 
@@ -239,6 +244,7 @@ export function createJobFollower(options: {
   onWake: () => void;
 }) {
   let tracked = options.current();
+  let resumed = false;
   let running = 0;
   let pending = false;
   let wakeups = 0;
@@ -251,7 +257,9 @@ export function createJobFollower(options: {
   };
 
   const stopTracked = async () => {
-    if (running === 0) {
+    // Another terminal may have a resumed chat open, with its jobs. The server
+    // stops them once no CLI asks.
+    if (running === 0 || resumed) {
       return;
     }
 
@@ -265,9 +273,14 @@ export function createJobFollower(options: {
   };
 
   // The old chat is gone from the screen, and its jobs with it.
-  const follow = (next: typeof tracked, seenWakeups: number) => {
+  const follow = (
+    next: typeof tracked,
+    seenWakeups: number,
+    isResumed = false
+  ) => {
     void stopTracked();
     tracked = next;
+    resumed = isResumed;
     pending = false;
     wakeups = seenWakeups;
     setJobs([]);
@@ -326,7 +339,7 @@ export function createJobFollower(options: {
     },
     /** Follows a resumed chat, whose earlier wake-up replies are in its history. */
     resume(seenWakeups: number): void {
-      follow(options.current(), seenWakeups);
+      follow(options.current(), seenWakeups, true);
       void check();
     },
     async stop(): Promise<void> {
@@ -417,6 +430,19 @@ async function loadEarlierChat(
   return { chat, history, wakeups };
 }
 
+/** Waits for a reply that runs in the chat, such as from another terminal. */
+async function waitForRunningReply(
+  client: NakamaClient,
+  chatId: string,
+  signal?: AbortSignal
+): Promise<void> {
+  console.log(" Waiting for the reply that runs in this chat.");
+
+  while (!signal?.aborted && (await client.getSessionStatus(chatId)).active) {
+    await Bun.sleep(REPLY_POLL_MS);
+  }
+}
+
 async function listEarlierChats(
   client: NakamaClient,
   profileId: string,
@@ -450,11 +476,20 @@ export async function runChat(options: RunChatOptions): Promise<void> {
     ? await listEarlierChats(options.client, currentProfileId, options.channel)
     : [];
 
+  if (lastChat?.active) {
+    await waitForRunningReply(options.client, lastChat.id, options.signal);
+  }
+
   const earlier = lastChat && (await loadEarlierChat(options.client, lastChat));
 
   if (earlier?.history.model) {
     currentProfile = { ...currentProfile, model: earlier.history.model };
   }
+
+  // Commands that reset the chat, such as /model, stay in this folder.
+  options.codingWorkspaceRoot = earlier
+    ? (earlier.history.codingWorkspaceRoot ?? undefined)
+    : await options.resolveWorkFolder?.();
 
   let session = earlier
     ? options.client.createChatSession(earlier.chat.id, options.channel)
