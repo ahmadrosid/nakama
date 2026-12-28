@@ -485,6 +485,7 @@ export function registerModelRoutes(
           "fireworks",
           "netra",
           "cloudflare",
+          "opencode_go",
         ])
         .optional(),
       providerId: z.string().optional(),
@@ -2658,7 +2659,7 @@ export function registerModelRoutes(
     return json(
       await workerManager.legacyChannels(
         requireActiveOrgIdFromContext(c),
-        getRequestAuth(c).isPlatformAdmin === true
+        getRequestAuth(c).isPlatformAdmin
       )
     );
   });

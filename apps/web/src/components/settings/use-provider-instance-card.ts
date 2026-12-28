@@ -25,7 +25,6 @@ import {
   validateBaseUrlInput,
   validateCustomModelsInput,
   validateDisplayNameInput,
-  validateOpenCodeGoModelsInput,
   validateOpenRouterModelsInput,
   validateShortlistCapabilityModelsInput,
 } from "@/lib/models";
@@ -327,9 +326,7 @@ export function useProviderInstanceCard({
       ? validateOpenRouterModelsInput(manageModels)
       : isShortlistBrowse
         ? validateShortlistCapabilityModelsInput(manageModels)
-        : providerType === "opencode_go"
-          ? validateOpenCodeGoModelsInput(manageModels)
-          : validateCustomModelsInput(manageModels);
+        : validateCustomModelsInput(manageModels);
 
     if (modelsError) {
       setDialogError(modelsError);

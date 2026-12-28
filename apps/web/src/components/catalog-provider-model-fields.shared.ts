@@ -16,7 +16,6 @@ export const CATALOG_SHORTLIST_PROVIDERS = [
   "qwen",
   "qwen_cn",
   "perplexity",
-  "opencode_go",
 ] as const;
 
 export type CatalogShortlistProvider =

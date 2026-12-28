@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { asTestFetch } from "../test-helpers";
-import { createOpenCodeGoProvider, formatOpenCodeSessionId } from "./index";
+import { readProviderString, readRecord } from "../shared";
+import { asTestFetch, stubDnsLookup } from "../test-helpers";
+import {
+  createOpenCodeGoProvider,
+  fetchOpenCodeGoModels,
+  formatOpenCodeSessionId,
+} from "./index";
 
 const ORIGINAL_FETCH = globalThis.fetch;
 
@@ -106,16 +111,19 @@ describe("createOpenCodeGoProvider", () => {
   test("routes messages models to the Anthropic-style endpoint with x-opencode-session", async () => {
     let capturedUrl = "";
     let capturedSessionHeader: string | null = null;
+    let capturedBodyModel: string | null = null;
 
-    mockFetch((request) => {
+    mockFetch(async (request) => {
       capturedUrl = request.url;
       capturedSessionHeader = request.headers.get("x-opencode-session");
+      const body = readRecord(await request.json());
+      capturedBodyModel = readProviderString(body.model) ?? null;
 
       return new Response(
         JSON.stringify({
           content: [{ text: "Hello from messages", type: "text" }],
           id: "msg_test",
-          model: "opencode-go/qwen3.7-max",
+          model: "qwen3.7-max",
           role: "assistant",
           stop_reason: "end_turn",
           type: "message",
@@ -135,9 +143,37 @@ describe("createOpenCodeGoProvider", () => {
       system: "You are a helpful assistant.",
     });
 
-    expect(capturedUrl).toBe("https://opencode.ai/zen/go/v1/messages");
+    expect(capturedUrl).toBe(
+      "https://opencode.ai/inference/go/anthropic/v1/messages"
+    );
+    expect(capturedBodyModel).toBe("qwen3.7-max");
     expect(capturedSessionHeader).toBe("ses_existing_123");
     expect(result.content).toBe("Hello from messages");
+  });
+
+  test("strips the opencode-go/ prefix on chat-completions requests", async () => {
+    let capturedBodyModel: string | null = null;
+
+    mockFetch(async (request) => {
+      const body = readRecord(await request.json());
+      capturedBodyModel = readProviderString(body.model) ?? null;
+
+      return Response.json({
+        choices: [{ message: { content: "OK" } }],
+      });
+    });
+
+    const provider = createOpenCodeGoProvider({
+      apiKey: "test",
+      model: "opencode-go/hy4",
+    });
+
+    await provider.generateChat({
+      messages: [{ content: "Hi", role: "user" }],
+      system: "You are a helpful assistant.",
+    });
+
+    expect(capturedBodyModel).toBe("hy4");
   });
 
   test.each([
@@ -196,5 +232,94 @@ describe("createOpenCodeGoProvider", () => {
 
     expect(capturedSessionHeader).toBe("ses_stream_test_sess");
     expect(streamed).toBe("Hi");
+  });
+});
+
+describe("fetchOpenCodeGoModels", () => {
+  test("prefixes chat models and keeps the endpoint's metadata", async () => {
+    using _dns = stubDnsLookup();
+    let seenUrl = "";
+    let seenAuth = "";
+
+    mockFetch((request) => {
+      seenUrl = request.url;
+      seenAuth = request.headers.get("authorization") ?? "";
+
+      return Response.json({
+        data: [
+          {
+            capabilities: { reasoning: { supported: true } },
+            cost: {
+              text: {
+                input: { cache: { read: 0.003 }, price: 0.15 },
+                output: { price: 0.6 },
+              },
+            },
+            id: "deepseek-v4.1-flash",
+            limit: { context: 1_000_000, output: 384_000 },
+            modalities: { input: ["text", "image/jpeg"] },
+            name: "DeepSeek V4.1 Flash",
+            type: "chat",
+          },
+          {
+            id: "text-embedding-3-small",
+            name: "Embedding",
+            type: "embedding",
+          },
+          {
+            id: "safety-judge",
+            name: "Judge",
+            type: "decision",
+          },
+          {
+            id: "grok-4.7",
+            name: "Grok 4.7",
+            type: "chat",
+          },
+        ],
+      });
+    });
+
+    const entries = await fetchOpenCodeGoModels("oc-test");
+
+    expect(seenUrl).toBe("https://opencode.ai/inference/go/v1/models");
+    expect(seenAuth).toBe("Bearer oc-test");
+    expect(entries).toEqual([
+      {
+        cachedInputPerMillionUsd: 0.003,
+        contextWindow: 1_000_000,
+        id: "opencode-go/deepseek-v4.1-flash",
+        inputPerMillionUsd: 0.15,
+        maxOutputTokens: 384_000,
+        name: "DeepSeek V4.1 Flash",
+        outputPerMillionUsd: 0.6,
+        supportsThinking: true,
+        supportsVision: true,
+      },
+      {
+        id: "opencode-go/grok-4.7",
+        name: "Grok 4.7",
+      },
+    ]);
+  });
+
+  test("reports a rejected API key and an empty chat list", async () => {
+    using _dns = stubDnsLookup();
+
+    mockFetch(() => new Response("denied", { status: 401 }));
+
+    await expect(fetchOpenCodeGoModels("bad-key")).rejects.toMatchObject({
+      status: 400,
+    });
+
+    mockFetch(() =>
+      Response.json({
+        data: [{ id: "embedding-only", type: "embedding" }],
+      })
+    );
+
+    await expect(fetchOpenCodeGoModels("oc-test")).rejects.toMatchObject({
+      status: 502,
+    });
   });
 });

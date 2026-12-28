@@ -210,6 +210,51 @@ test("discover hands provider and hostMode to the service", async () => {
   ]);
 });
 
+test("discover accepts the OpenCode Go provider", async () => {
+  const received: DiscoverModelsRequest[] = [];
+  const databaseAdapter = createInMemoryDatabaseAdapter();
+
+  const { app } = createMinimalHonoApp({
+    agent: {
+      discoverModels: async (request: DiscoverModelsRequest) => {
+        received.push(request);
+
+        // SAFETY: The route only serializes what the service returns.
+        return {} as never;
+      },
+    },
+    databaseAdapter,
+  });
+
+  const session = await setupFreshInstallSession(
+    app,
+    databaseAdapter,
+    "admin@example.com"
+  );
+
+  const response = await app.fetch(
+    new Request("http://localhost:4310/v1/models/discover", {
+      body: JSON.stringify({
+        apiKey: "oc-test",
+        baseUrl: "https://opencode.ai/inference/go/v1",
+        provider: "opencode_go",
+      }),
+      headers: session.headers({
+        "Content-Type": "application/json",
+        "X-CSRF-Token": session.csrfToken,
+      }),
+      method: "POST",
+    })
+  );
+
+  expect(response.status).toBe(200);
+  expect(received[0]).toMatchObject({
+    apiKey: "oc-test",
+    baseUrl: "https://opencode.ai/inference/go/v1",
+    provider: "opencode_go",
+  });
+});
+
 test("model catalogs answer 410 for the removed models.dev id and 400 for built-ins", async () => {
   const databaseAdapter = createInMemoryDatabaseAdapter();
   const { app, authService } = createMinimalHonoApp({ databaseAdapter });

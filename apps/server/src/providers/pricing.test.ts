@@ -171,6 +171,55 @@ describe("estimateUsageCostUsd", () => {
     ).toEqual({ inputPerMillionUsd: 0.293, outputPerMillionUsd: 2.253 });
   });
 
+  test("prices a saved OpenCode Go list from its entries and never guesses", () => {
+    const providerInstance = {
+      apiKey: "test",
+      createdAt: "2026-12-28T00:00:00.000Z",
+      customModels: [
+        { id: "opencode-go/kimi-k2.7-code" },
+        {
+          cachedInputPerMillionUsd: 0.3,
+          id: "opencode-go/kimi-k3",
+          inputPerMillionUsd: 3,
+          outputPerMillionUsd: 15,
+        },
+      ],
+      id: "oc-1",
+      label: "OpenCode Go",
+      type: "opencode_go" as const,
+    };
+
+    expect(
+      getModelPricing("opencode-go/kimi-k3", {
+        provider: "opencode_go",
+        providerInstance,
+      })
+    ).toEqual({
+      cachedInputPerMillionUsd: 0.3,
+      inputPerMillionUsd: 3,
+      outputPerMillionUsd: 15,
+    });
+    // Without saved rates, discovery pricing stays null instead of guessing.
+    expect(
+      getModelPricing("opencode-go/kimi-k2.7-code", {
+        provider: "opencode_go",
+        providerInstance,
+      })
+    ).toBeNull();
+    expect(
+      getModelPricing("opencode-go/unknown", {
+        provider: "opencode_go",
+        providerInstance,
+      })
+    ).toBeNull();
+    expect(
+      getModelPricing("opencode-go/kimi-k2.7-code", {
+        provider: "opencode_go",
+        providerInstance: { ...providerInstance, customModels: undefined },
+      })
+    ).toBeNull();
+  });
+
   test("uses fallback pricing for unknown models", () => {
     const pricing = getModelPricing("vendor/custom-model");
     expect(pricing?.inputPerMillionUsd).toBe(1);

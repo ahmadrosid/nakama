@@ -162,7 +162,7 @@ async function configureProvider(client: NakamaClient): Promise<void> {
 
   const config = await promptForProviderConfig({
     discoverModels: async (provider, apiKey) => {
-      if (provider === "netra") {
+      if (provider === "netra" || provider === "opencode_go") {
         const response = await client.discoverModels({ apiKey, provider });
 
         return response.models;

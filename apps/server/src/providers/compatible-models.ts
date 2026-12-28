@@ -426,8 +426,7 @@ export function getModelsForProviderInstance(
     instance.type === "mistral" ||
     instance.type === "qwen" ||
     instance.type === "qwen_cn" ||
-    instance.type === "perplexity" ||
-    instance.type === "opencode_go"
+    instance.type === "perplexity"
   ) {
     const entries = instance.customModels ?? [];
 

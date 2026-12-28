@@ -3302,7 +3302,8 @@ export interface DiscoverModelsRequest {
     | "openai_compatible"
     | "fireworks"
     | "netra"
-    | "cloudflare";
+    | "cloudflare"
+    | "opencode_go";
   providerId?: string;
 }
 

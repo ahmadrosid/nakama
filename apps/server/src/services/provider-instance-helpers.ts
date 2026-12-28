@@ -41,6 +41,8 @@ import {
 } from "@nakama/core/discovery-providers";
 import type { DatabaseAdapter } from "@nakama/db";
 import {
+  type CreateProviderForInstanceOptions,
+  createProviderForInstance,
   getDefaultModel,
   getModelById,
   getModelsForProviderInstance,
@@ -49,14 +51,9 @@ import {
   validateCloudflareCustomModels,
   validateFireworksCustomModels,
   validateOllamaCustomModels,
-  validateOpenCodeGoCustomModels,
   validateOpenRouterCustomModels,
 } from "../providers";
 import { readChatgptPlanType } from "../providers/chatgpt/oauth";
-import {
-  type CreateProviderForInstanceOptions,
-  createProviderForInstance,
-} from "../providers/create";
 
 import { modelExistsOnInstance } from "./provider-instance-models";
 
@@ -328,8 +325,6 @@ export function applyProviderInstanceUpdate(
       next.customModels = validateOllamaCustomModels(request.customModels);
     } else if (instance.type === "cloudflare") {
       next.customModels = validateCloudflareCustomModels(request.customModels);
-    } else if (instance.type === "opencode_go") {
-      next.customModels = validateOpenCodeGoCustomModels(request.customModels);
     } else if (keepsUserModelList(instance.type)) {
       next.customModels = validateCustomModels(request.customModels);
     }
@@ -384,20 +379,6 @@ function buildProviderFieldsFromRequest(
       hostMode: resolvedHostMode,
       label: defaultOllamaLabel(resolvedHostMode),
     };
-  }
-
-  if (type === "opencode_go") {
-    let customModels = request.customModels?.length
-      ? validateOpenCodeGoCustomModels(request.customModels)
-      : undefined;
-
-    if (!customModels?.length && request.model?.trim()) {
-      customModels = validateOpenCodeGoCustomModels([
-        { default: true, id: request.model.trim() },
-      ]);
-    }
-
-    return { customModels };
   }
 
   if (type === "netra") {

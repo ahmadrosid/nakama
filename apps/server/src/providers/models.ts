@@ -58,7 +58,6 @@ const CUSTOM_SHORTLIST_PROVIDERS: ReadonlySet<ProviderName> = new Set([
   "qwen",
   "qwen_cn",
   "perplexity",
-  "opencode_go",
 ]);
 
 // Providers that accept any model id, even one missing from the catalog.
@@ -66,7 +65,6 @@ const PASSTHROUGH_MODEL_PROVIDERS: ReadonlySet<ProviderName> = new Set([
   "openai",
   "anthropic",
   "gemini",
-  "opencode_go",
   "chatgpt",
   "xai_oauth",
 ]);
@@ -81,7 +79,6 @@ const FALLBACK_DEFAULT_MODELS: Partial<Record<ProviderName, string>> = {
   gemini: "gemini-2.5-flash",
   meta: "muse-spark-1.3",
   mistral: "mistral-small-2603",
-  opencode_go: "opencode-go/kimi-k2.7-code",
   openrouter: "anthropic/claude-sonnet-4-6",
   perplexity: "sonar",
   qwen: "qwen3.7-plus",
@@ -161,17 +158,6 @@ export function validateCloudflareCustomModels(
     entries,
     (id) => id.trim().startsWith("@cf/") || id.trim().startsWith("@hf/"),
     (id) => `Invalid Cloudflare model id "${id}". Use @cf/ or @hf/ format.`
-  );
-}
-
-export function validateOpenCodeGoCustomModels(
-  entries: CustomModelEntry[]
-): CustomModelEntry[] {
-  return requireModelIdFormat(
-    entries,
-    (id) => id.trim().startsWith("opencode-go/"),
-    (id) =>
-      `Invalid OpenCode Go model id "${id}". Use opencode-go/model format.`
   );
 }
 
@@ -345,11 +331,7 @@ export function modelSupportsVision(
     return commandCodeModelSupportsVision(modelId);
   }
 
-  if (
-    isDiscoveryModelProvider(provider) ||
-    provider === "opencode_go" ||
-    provider === "deepseek"
-  ) {
+  if (isDiscoveryModelProvider(provider) || provider === "deepseek") {
     return false;
   }
 

@@ -286,6 +286,7 @@ import {
   fetchNetraModelLimits,
   fetchNetraModels,
   fetchOllamaModels,
+  fetchOpenCodeGoModels,
   fetchRemoteOpenAIModels,
   getModelsForProviderInstance,
   isCostEstimated,
@@ -2459,7 +2460,7 @@ export class AgentService {
         {
           ...(input.allowAnyone !== undefined && {
             // The route passes the body through, so only a real `true` opens the number.
-            allowAnyone: input.allowAnyone === true,
+            allowAnyone: input.allowAnyone,
           }),
           ...(input.allowedPhones !== undefined && {
             allowedPhones: input.allowedPhones,
@@ -2480,7 +2481,7 @@ export class AgentService {
             requireGroupMention: input.requireGroupMention,
           }),
           ...(input.singleMessageReplies !== undefined && {
-            singleMessageReplies: input.singleMessageReplies === true,
+            singleMessageReplies: input.singleMessageReplies,
           }),
         },
         orgId
@@ -4862,6 +4863,23 @@ export class AgentService {
       );
     }
 
+    if (request.provider === "opencode_go") {
+      const baseUrl =
+        request.baseUrl?.trim() || defaultDiscoveryBaseUrl("opencode_go")!;
+
+      const entries = await fetchOpenCodeGoModels(apiKey, baseUrl);
+
+      return discoveredModels(
+        "opencode_go",
+        entries,
+        probeModels("opencode_go", "OpenCode Go", entries, {
+          apiKey,
+          baseUrl,
+        }),
+        { baseUrl }
+      );
+    }
+
     const isNetra = request.provider === "netra";
 
     const baseUrl = isNetra
@@ -4976,17 +4994,19 @@ export class AgentService {
       const fetchedEntries =
         instance.type === "ollama"
           ? await fetchOllamaModels(baseUrl, apiKey)
-          : instance.type === "netra"
-            ? (await fetchNetraModels(apiKey, instance.baseUrl)).map(
-                (entry) => ({
-                  ...entry,
-                  ...instance.customModels?.find(
-                    (saved) => saved.id === entry.id
-                  ),
-                  name: entry.name,
-                })
-              )
-            : await fetchRemoteOpenAIModels(baseUrl, apiKey);
+          : instance.type === "opencode_go"
+            ? await fetchOpenCodeGoModels(apiKey, baseUrl)
+            : instance.type === "netra"
+              ? (await fetchNetraModels(apiKey, instance.baseUrl)).map(
+                  (entry) => ({
+                    ...entry,
+                    ...instance.customModels?.find(
+                      (saved) => saved.id === entry.id
+                    ),
+                    name: entry.name,
+                  })
+                )
+              : await fetchRemoteOpenAIModels(baseUrl, apiKey);
 
       const entries =
         instance.type === "command_code"

@@ -100,13 +100,17 @@ function canManageProviderModels(card: {
 
 function compatibleRemoteProvider(
   card: ReturnType<typeof useProviderInstanceCard>
-): "ollama" | "netra" | "openai_compatible" {
+): "ollama" | "netra" | "openai_compatible" | "opencode_go" {
   if (card.isOllama) {
     return "ollama";
   }
 
   if (card.providerType === "netra") {
     return "netra";
+  }
+
+  if (card.providerType === "opencode_go") {
+    return "opencode_go";
   }
 
   return "openai_compatible";
@@ -505,7 +509,9 @@ function ProviderInstanceCardDialogs({
           onOpenChange={card.setEditOpen}
           onSave={() => void card.saveCompatible()}
           onWireApiChange={
-            card.isOllama || card.providerType === "netra"
+            card.isOllama ||
+            card.providerType === "netra" ||
+            card.providerType === "opencode_go"
               ? undefined
               : card.setEditWireApi
           }
