@@ -9,49 +9,59 @@ interface SetupWizardStepperProps {
 }
 
 export function SetupWizardStepper({ currentStep }: SetupWizardStepperProps) {
-  const current = SETUP_STEPS.find((step) => step.id === currentStep)!;
+  const next = SETUP_STEPS.find((step) => step.id === currentStep + 1);
 
   return (
-    <nav aria-label="Setup progress" className="space-y-2">
-      <div className="flex items-baseline justify-between gap-4 text-sm">
-        <p className="text-muted-foreground">
-          Step {currentStep} of {SETUP_STEPS.length}
-        </p>
-        <p className="font-medium text-foreground">{current.label}</p>
-      </div>
-
-      <ol className="flex items-center gap-1">
-        {SETUP_STEPS.map((step, index) => {
-          const isCompleted = currentStep > step.id;
-          const isCurrent = currentStep === step.id;
-
-          return (
-            <li
-              aria-current={isCurrent ? "step" : undefined}
-              className={cn(
-                "flex flex-1 items-center gap-1",
-                index === 3 && "ml-1.5"
-              )}
-              key={step.id}
-            >
-              <div
-                className={cn(
-                  "h-1 w-full rounded-full transition-colors",
-                  isCompleted || isCurrent ? "bg-primary" : "bg-border"
-                )}
-              />
-              <span className="sr-only">
-                {step.label}
-                {isCompleted
-                  ? ", completed"
-                  : isCurrent
-                    ? ", current"
-                    : ", upcoming"}
-              </span>
-            </li>
-          );
-        })}
+    <nav aria-label="Setup progress" className="shrink-0">
+      <ol className="sr-only">
+        {SETUP_STEPS.map((step) => (
+          <li
+            aria-current={currentStep === step.id ? "step" : undefined}
+            key={step.id}
+          >
+            {step.label}
+            {currentStep > step.id
+              ? ", completed"
+              : currentStep === step.id
+                ? ", current"
+                : ", upcoming"}
+          </li>
+        ))}
       </ol>
+
+      <div aria-hidden className="flex items-center gap-3">
+        {next ? (
+          <div className="hidden text-right sm:block">
+            <p className="text-13 text-muted-foreground">Next</p>
+            <p className="font-medium text-foreground text-sm">{next.label}</p>
+          </div>
+        ) : null}
+
+        <div className="relative flex size-16 items-center justify-center">
+          <svg
+            className="absolute inset-0 size-full"
+            fill="none"
+            viewBox="0 0 64 64"
+          >
+            {SETUP_STEPS.map((step, index) => (
+              <path
+                className={cn(
+                  "transition-colors",
+                  currentStep >= step.id ? "stroke-primary" : "stroke-border"
+                )}
+                d="M37.96 4.64A28 28 0 0 1 59.36 26.04"
+                key={step.id}
+                strokeLinecap="round"
+                strokeWidth="6"
+                transform={`rotate(${index * 90} 32 32)`}
+              />
+            ))}
+          </svg>
+          <span className="font-semibold text-base text-foreground tabular-nums">
+            {currentStep}/{SETUP_STEPS.length}
+          </span>
+        </div>
+      </div>
     </nav>
   );
 }

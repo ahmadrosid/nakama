@@ -62,6 +62,11 @@ test("a reload on a chat goes from sign-in to the chat with no second loading sc
   observer.observe(container, { childList: true, subtree: true });
 
   try {
+    // App loads these two at the same time, and they share most of their files.
+    // Bun then takes from 1 s to over 30 s, so load them one by one first.
+    await import("@/components/Layout");
+    await import("@/pages/ChatPage");
+
     const { App } = await import("./App");
     // The files App asked for on its own, before any route rendered.
     await Promise.all([

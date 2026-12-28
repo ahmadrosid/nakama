@@ -14,6 +14,24 @@ describe("SessionTurnRegistry", () => {
     });
   });
 
+  test("status keeps how the last turn failed until the next one starts", () => {
+    const registry = new SessionTurnRegistry();
+    const failure = { error: "Chat timed out" };
+    registry.beginTurn("session_1");
+    registry.endTurn(
+      "session_1",
+      { error: failure.error, type: "error" },
+      failure
+    );
+
+    expect(registry.getStatus("session_1")).toEqual({ active: false, failure });
+
+    registry.beginTurn("session_1");
+    registry.endTurn("session_1", { reply: "hi", type: "done" });
+
+    expect(registry.getStatus("session_1")).toEqual({ active: false });
+  });
+
   test("subscribe receives replay then live events", async () => {
     const registry = new SessionTurnRegistry();
     registry.beginTurn("session_1");

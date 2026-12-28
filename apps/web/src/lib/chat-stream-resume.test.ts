@@ -1,12 +1,36 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { ChatListItem } from "./chat-history";
 import {
   createReplayAwareHandlers,
   materializedToolCallIds,
   seedStreamingStateForActiveTurn,
+  watchTurn,
 } from "./chat-stream-resume";
+import { client } from "./client";
 
 describe("chat-stream-resume", () => {
+  test("watchTurn reports the end of a turn after a failed check", async () => {
+    const failure = { error: "Chat timed out" };
+    const logged = spyOn(console, "error").mockImplementation(() => undefined);
+
+    const status = spyOn(client, "getSessionStatus")
+      .mockRejectedValueOnce(new Error("Session not found"))
+      .mockResolvedValueOnce({ active: true })
+      .mockResolvedValue({ active: false, failure });
+
+    const ends: unknown[] = [];
+
+    try {
+      await watchTurn("watched", (end) => ends.push(end), 1);
+
+      expect(ends).toEqual([{ active: false, failure }]);
+      expect(status).toHaveBeenCalledTimes(3);
+    } finally {
+      status.mockRestore();
+      logged.mockRestore();
+    }
+  });
+
   test("materializedToolCallIds collects tool rows", () => {
     const messages: ChatListItem[] = [
       { content: "hi", id: "1", role: "user" },

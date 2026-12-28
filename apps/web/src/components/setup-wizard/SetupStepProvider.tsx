@@ -69,7 +69,7 @@ export function SetupStepProvider({ onNext, onSkip }: SetupStepProviderProps) {
   }
 
   return (
-    <div className="rounded-md border border-border bg-card p-6">
+    <div className="[&_[type=submit]]:w-full">
       {provider ? (
         <div className="space-y-3">
           {error ? (
@@ -94,7 +94,7 @@ export function SetupStepProvider({ onNext, onSkip }: SetupStepProviderProps) {
             showModelPicker={false}
             submitLabel="Continue"
           />
-          <div className="flex justify-end border-border border-t pt-4">
+          <div className="flex justify-center">
             <button
               className="text-muted-foreground text-sm underline underline-offset-4 transition-colors hover:text-foreground"
               onClick={onSkip}
