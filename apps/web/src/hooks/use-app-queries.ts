@@ -978,6 +978,15 @@ function useCodingAgentModelsQuery(
   });
 }
 
+/** A chat's agent lists the models turned on here, so its list is read again too. */
+function invalidateCodingAgentQueries(queryClient: QueryClient) {
+  return invalidateQueries(
+    queryClient,
+    queryKeys.codingAgentProviders,
+    queryKeys.acpSettings.all
+  );
+}
+
 export function useCreateCodingAgentProviderMutation() {
   const queryClient = useQueryClient();
 
@@ -987,7 +996,7 @@ export function useCreateCodingAgentProviderMutation() {
     mutationKey: queryKeys.createCodingAgentProvider,
     // Awaited, so the add stays pending until the list has the new provider.
     onSuccess: async () => {
-      await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
+      await invalidateCodingAgentQueries(queryClient);
     },
   });
 }
@@ -1040,7 +1049,7 @@ export function useUpdateCodingAgentProviderMutation() {
     }: UpdateCodingAgentProviderRequest & { agent: CodingAgentId }) =>
       client.updateCodingAgentProvider(agent, request),
     onSuccess: async () => {
-      await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
+      await invalidateCodingAgentQueries(queryClient);
     },
   });
 }
@@ -1052,7 +1061,7 @@ export function useRefreshCodingAgentProviderMutation() {
     mutationFn: (agent: CodingAgentId) =>
       client.refreshCodingAgentProvider(agent),
     onSuccess: async () => {
-      await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
+      await invalidateCodingAgentQueries(queryClient);
     },
   });
 }
@@ -1064,7 +1073,7 @@ export function useDeleteCodingAgentProviderMutation() {
     mutationFn: (agent: CodingAgentId) =>
       client.deleteCodingAgentProvider(agent),
     onSuccess: async () => {
-      await invalidateQueries(queryClient, queryKeys.codingAgentProviders);
+      await invalidateCodingAgentQueries(queryClient);
     },
   });
 }

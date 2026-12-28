@@ -149,7 +149,6 @@ export function ChatPageContent({
     providerConfigured,
     providerModelGroups,
     currentModelSelection,
-    activeModelSupportsVision,
     thinkingEffortVisible,
     thinkingEffort,
     thinkingEffortDisabled,
@@ -277,7 +276,6 @@ export function ChatPageContent({
         onStop={stopStreaming}
         onSubmit={submitComposer}
         onThinkingEffortChange={handleThinkingEffortChange}
-        optionsBelow={sessionChannel === "code"}
         {...planComposerProps({
           channel: sessionChannel,
           onLeavePlanMode: () => {
@@ -290,13 +288,12 @@ export function ChatPageContent({
           },
           onPlan: startPlan,
           readOnly: readOnlySession || !session || !canPlan,
+          permission,
           permissionRequest,
           placeholder: isEmptyState ? composerEntry.placeholder : undefined,
           plan: agentPlan,
           planMode,
         })}
-        permission={permission}
-        primarySupportsVision={activeModelSupportsVision}
         profileId={profileId}
         profileModelId={extractModelId(currentModelSelection)}
         promptHistoryRef={promptHistoryRef}
@@ -307,7 +304,6 @@ export function ChatPageContent({
         sessionUsage={sessionUsage}
         showOfflineHint={showOfflineHint}
         showTips={isEmptyState}
-        singleLine={!isEmptyState}
         thinkingEffort={thinkingEffort}
         thinkingEffortDisabled={thinkingEffortDisabled}
         thinkingEffortOptions={thinkingEffortOptions}
