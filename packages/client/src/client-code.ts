@@ -9,6 +9,9 @@ import type {
   CodeProjectResponse,
   CodeProjectsResponse,
   CodePullRequestAction,
+  CodePullRequestBranchesResponse,
+  CodePullRequestCompareResponse,
+  CodePullRequestConflictsResponse,
   CodePullRequestConversationResponse,
   CodePullRequestDetailResponse,
   CodePullRequestFilesResponse,
@@ -27,6 +30,8 @@ import type {
   CodingAgentUsageResponse,
   CreateCodeIssueParams,
   CreateCodeIssueResponse,
+  CreateCodePullRequestParams,
+  CreateCodePullRequestResponse,
   CreateCodeSessionResponse,
   GithubAccountResponse,
   GithubRepositoriesResponse,
@@ -70,6 +75,56 @@ export class CodeClient extends NakamaClientCore {
     return this.request<CodePullRequestsResponse>(
       `/v1/code/github/pull-requests?${query}`,
       { signal }
+    );
+  }
+
+  async listCodePullRequestBranches(
+    path: string,
+    search: string,
+    signal?: AbortSignal
+  ): Promise<CodePullRequestBranchesResponse> {
+    const query = new URLSearchParams({ path, search });
+
+    return this.request<CodePullRequestBranchesResponse>(
+      `/v1/code/github/pull-request-branches?${query}`,
+      { signal }
+    );
+  }
+
+  async compareCodePullRequest(
+    path: string,
+    base: string,
+    head: string,
+    signal?: AbortSignal
+  ): Promise<CodePullRequestCompareResponse> {
+    const query = new URLSearchParams({ base, head, path });
+
+    return this.request<CodePullRequestCompareResponse>(
+      `/v1/code/github/pull-request-compare?${query}`,
+      { signal }
+    );
+  }
+
+  async getCodePullRequestConflicts(
+    path: string,
+    base: string,
+    head: string,
+    signal?: AbortSignal
+  ): Promise<CodePullRequestConflictsResponse> {
+    const query = new URLSearchParams({ base, head, path });
+
+    return this.request<CodePullRequestConflictsResponse>(
+      `/v1/code/github/pull-request-conflicts?${query}`,
+      { signal }
+    );
+  }
+
+  async createCodePullRequest(
+    pullRequest: CreateCodePullRequestParams
+  ): Promise<CreateCodePullRequestResponse> {
+    return this.request<CreateCodePullRequestResponse>(
+      "/v1/code/github/pull-requests",
+      { body: JSON.stringify(pullRequest), method: "POST" }
     );
   }
 

@@ -263,6 +263,7 @@ export function registerGithubPullRequestDetailRoutes(app: HonoApp): void {
                 ? Array.from(file.patch).length >= PATCH_MAX_CHARS
                 : false,
               deletions: file.deletions,
+              empty: file.empty,
               patch: file.patch,
               path: file.filename,
               previousPath: file.previous_filename,

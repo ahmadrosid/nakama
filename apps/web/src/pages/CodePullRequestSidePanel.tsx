@@ -14,9 +14,14 @@ import {
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@nakama/ui/popover";
-import { toast } from "@nakama/ui/toast";
+import { toastError } from "@nakama/ui/toast";
 import { cn } from "@nakama/ui/utils";
-import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
+import {
+  onlineManager,
+  useMutation,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   ArrowDown01Icon,
   CancelCircleIcon,
@@ -78,14 +83,19 @@ function isToggle(value: unknown): value is Toggle {
   return value instanceof Object && "field" in value;
 }
 
-export function useToggles(target: string, onToggle: PeopleToggle) {
+export function useToggles(
+  target: string,
+  onToggle: PeopleToggle,
+  local = false
+) {
   const mutationKey = ["codeToggle", target];
 
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- onToggle() reloads the data after every write.
   const { mutate } = useMutation({
     mutationFn: ({ field, name, on }: Toggle) => onToggle({ field, name, on }),
     mutationKey,
-    onError: (error) => toast(formatError(error)),
+    networkMode: "always",
+    onError: (error) => toastError(formatError(error)),
     scope: { id: mutationKey.join(":") },
   });
 
@@ -94,7 +104,17 @@ export function useToggles(target: string, onToggle: PeopleToggle) {
     select: ({ state }) => state.variables,
   }).filter(isToggle);
 
-  return { toggle: mutate, toggles };
+  function toggle(change: Toggle) {
+    if (!(local || onlineManager.isOnline())) {
+      toastError("Connect to the internet to save this change.");
+
+      return;
+    }
+
+    mutate(change);
+  }
+
+  return { toggle, toggles };
 }
 
 export interface StatusOption {
@@ -104,36 +124,61 @@ export interface StatusOption {
   title?: string;
 }
 
-export function StatusButton({ options }: { options: StatusOption[] }) {
+export function StatusButton({
+  busy = false,
+  disabled = false,
+  options,
+  primary = false,
+  selected,
+}: {
+  busy?: boolean;
+  disabled?: boolean;
+  options: StatusOption[];
+  primary?: boolean;
+  selected?: string;
+}) {
   const [picked, setPicked] = useState<string | null>(null);
 
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- act() reloads the page after every write.
   const submit = useMutation({
     mutationFn: async (option: StatusOption) => option.onSubmit(),
+    networkMode: primary ? "always" : undefined,
   });
 
-  const current = options.find(({ label }) => label === picked) ?? options[0];
+  const current =
+    options.find(({ label }) => label === (selected ?? picked)) ?? options[0];
 
   if (!current) {
     return null;
   }
 
   const split = options.length > 1;
+  const pending = busy || submit.isPending;
+  const variant = primary ? "default" : "outline";
+
+  const focusRing = primary
+    ? "focus-visible:z-10 focus-visible:ring-primary-foreground focus-visible:ring-inset"
+    : "focus-visible:ring-inset";
 
   return (
     <div>
       <div className="flex">
         <Button
           className={cn(
-            "min-w-0 flex-1 bg-clip-border focus-visible:ring-inset",
+            "min-w-0 flex-1 bg-clip-border",
+            focusRing,
             split && "rounded-r-none active:not-aria-[haspopup]:scale-100"
           )}
-          disabled={submit.isPending}
+          disabled={pending || disabled}
           onClick={() => submit.mutate(current)}
           type="button"
-          variant="outline"
+          variant={variant}
         >
-          <span className="truncate">{current.title ?? current.label}</span>
+          <span className="truncate">
+            {primary && pending
+              ? "Creating…"
+              : (current.title ?? current.label)}
+          </span>
         </Button>
         {split ? (
           <DropdownMenu>
@@ -141,10 +186,16 @@ export function StatusButton({ options }: { options: StatusOption[] }) {
               render={
                 <Button
                   aria-label="Status action"
-                  className="rounded-l-none border-l-0 bg-clip-border px-2 focus-visible:ring-inset"
-                  disabled={submit.isPending}
+                  className={cn(
+                    "rounded-l-none bg-clip-border px-2",
+                    focusRing,
+                    primary
+                      ? "border-l border-l-primary-foreground/30"
+                      : "border-l-0"
+                  )}
+                  disabled={pending}
                   type="button"
-                  variant="outline"
+                  variant={variant}
                 >
                   <ArrowDown01Icon aria-hidden />
                 </Button>
@@ -186,7 +237,10 @@ export function StatusButton({ options }: { options: StatusOption[] }) {
 export function PullRequestPeople({
   assignees: savedAssignees,
   author,
+  disabled,
   labels: savedLabels,
+  limits,
+  local = false,
   number,
   onToggle,
   path,
@@ -195,14 +249,17 @@ export function PullRequestPeople({
 }: {
   assignees: string[];
   author: string;
+  disabled?: boolean;
   labels: { color: string; name: string }[];
+  limits?: Partial<Record<Field, number>>;
+  local?: boolean;
   number: number;
   onToggle: PeopleToggle;
   path: string;
   reviewers?: CodePullRequestReviewer[];
   triage: boolean;
 }) {
-  const { toggle, toggles } = useToggles(`${path}#${number}`, onToggle);
+  const { toggle, toggles } = useToggles(`${path}#${number}`, onToggle, local);
   const assignees = applyToggles(savedAssignees, toggles, "assignee");
 
   const labels = applyToggles(
@@ -237,7 +294,9 @@ export function PullRequestPeople({
     triage ? (
       <Picker
         author={author}
+        disabled={disabled}
         field={field}
+        limit={limits?.[field]}
         onToggle={toggle}
         path={path}
         selected={selected}
@@ -264,7 +323,7 @@ export function PullRequestPeople({
             >
               <Avatar name={name} team={kind === "team"} />
               <span className="truncate">{name}</span>
-              <ReviewerState state={state} />
+              {local ? null : <ReviewerState state={state} />}
             </span>
           ))}
         </Row>
@@ -436,7 +495,9 @@ const PICKER_LABELS: Record<Field, string> = {
 
 interface PickerProps {
   author?: string;
+  disabled?: boolean;
   field: Field;
+  limit?: number;
   onToggle: (toggle: Toggle) => void;
   path: string;
   selected: string[];
@@ -449,6 +510,7 @@ function Picker(props: PickerProps) {
         render={
           <Button
             aria-label={PICKER_LABELS[props.field]}
+            disabled={props.disabled}
             size="icon-xs"
             type="button"
             variant="ghost"
@@ -466,7 +528,9 @@ function Picker(props: PickerProps) {
 
 export function PickerList({
   author,
+  disabled,
   field,
+  limit,
   onToggle,
   path,
   selected,
@@ -507,15 +571,21 @@ export function PickerList({
           .map((name) => ({ color: null, name }));
 
   const chosen = new Set(selected);
+  const atLimit = limit !== undefined && chosen.size >= limit;
 
   return (
     <Command>
-      <CommandInput aria-label={PICKER_LABELS[field]} placeholder="Search" />
+      <CommandInput
+        aria-label={PICKER_LABELS[field]}
+        disabled={disabled}
+        placeholder="Search"
+      />
       <CommandList className="mt-2 px-1">
         <CommandEmpty>Nothing found</CommandEmpty>
         {rows.map(({ color, name }) => (
           <CommandItem
             data-checked={chosen.has(name)}
+            disabled={disabled || (atLimit && !chosen.has(name))}
             key={name}
             onSelect={() =>
               onToggle({

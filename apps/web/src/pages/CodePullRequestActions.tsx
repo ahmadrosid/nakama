@@ -33,12 +33,13 @@ import {
   MoreHorizontalIcon,
   RefreshIcon,
 } from "hugeicons-react";
-import { type ReactNode, useState } from "react";
+import { type MouseEventHandler, type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatError } from "@/lib/client";
 import { KeyTip } from "@/pages/CodeGithubParts";
 import { MarkdownEditor } from "@/pages/CodeMarkdownEditor";
 import {
+  BODY_MAX_LENGTH,
   onFormKeys,
   saveMergeMethod,
   sendKeys,
@@ -51,8 +52,6 @@ type ReviewEvent = Extract<
   CodePullRequestAction,
   { action: "review" }
 >["event"];
-
-const BODY_MAX_LENGTH = 65_536;
 
 const REVIEW_EVENTS: { event: ReviewEvent; label: string }[] = [
   { event: "comment", label: "Comment" },
@@ -87,11 +86,20 @@ export function StartSessionButton() {
   );
 }
 
-export function BackButton({ label, to }: { label: string; to: string }) {
+export function BackButton({
+  label,
+  onClick,
+  to,
+}: {
+  label: string;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
+  to: string;
+}) {
   return (
     <Link
       aria-label={label}
       className={buttonVariants({ size: "icon-sm", variant: "ghost" })}
+      onClick={onClick}
       to={to}
     >
       <ArrowLeft01Icon aria-hidden className="size-4" />

@@ -12,7 +12,12 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import {
+  type MouseEventHandler,
+  type ReactNode,
+  useRef,
+  useState,
+} from "react";
 import { Navigate, useParams } from "react-router-dom";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { client, formatError } from "@/lib/client";
@@ -531,15 +536,17 @@ function Loading({ pullRequest }: { pullRequest?: ListedPullRequest }) {
   );
 }
 
-function Frame({
+export function Frame({
   actions,
   children,
   fixed = false,
+  onBack,
   title = "Pull request",
 }: {
   actions?: ReactNode;
   children: ReactNode;
   fixed?: boolean;
+  onBack?: MouseEventHandler<HTMLAnchorElement>;
   title?: string;
 }) {
   return (
@@ -548,6 +555,7 @@ function Frame({
         <div className="flex min-w-0 items-center gap-2">
           <BackButton
             label="Back to pull requests"
+            onClick={onBack}
             to={PAGE_PATHS["pull-requests"]}
           />
           <span className="truncate text-muted-foreground text-sm">

@@ -9,7 +9,15 @@ import { buttonVariants } from "@nakama/ui/button-variants";
 import { cn } from "@nakama/ui/utils";
 import { useInfiniteQuery, useIsMutating } from "@tanstack/react-query";
 import { ArrowDown01Icon, LinkSquare02Icon } from "hugeicons-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { buildPatchHunks, FileDiff } from "@/components/file-diff";
 import { client, formatError } from "@/lib/client";
@@ -159,18 +167,13 @@ export function PullRequestFiles({
 }) {
   const { changedFiles, headSha, number, url } = pullRequest;
 
-  const [toggled, setToggled] = useState<Record<string, boolean>>({});
-  const list = useRef<VirtuosoHandle>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const wantMore = useRef(false);
+  const fileState = useState<Record<string, boolean>>({});
 
   const reloading =
     useIsMutating({
       mutationKey: queryKeys.codePullRequestReload(path, number),
     }) > 0;
-
-  useEffect(() => () => clearTimeout(timer.current), []);
 
   const { byPath, hiddenThreads, threadQuery } = useFileThreads(
     path,
@@ -237,6 +240,127 @@ export function PullRequestFiles({
     </Button>
   ) : null;
 
+  return (
+    <PullRequestFileViewer
+      after={
+        <>
+          {query.isFetchingNextPage ? (
+            <div className="space-y-3" role="status">
+              <span className="sr-only">Loading files…</span>
+              <div className="skeleton-shimmer h-40 rounded-xl" />
+            </div>
+          ) : null}
+          {query.isError ? (
+            <Message
+              alert
+              busy={query.isFetching}
+              onRetry={() =>
+                void (query.hasNextPage
+                  ? query.fetchNextPage()
+                  : query.refetch())
+              }
+              text={formatError(query.error)}
+            />
+          ) : null}
+          {files.length === 0 && !query.isError ? (
+            <Message text="No changed files" />
+          ) : null}
+        </>
+      }
+      before={
+        <>
+          {hiddenThreads > 0 ? (
+            <a
+              className={cn(
+                buttonVariants({ size: "sm", variant: "outline" }),
+                "mb-3"
+              )}
+              href={`${url}/files`}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <LinkSquare02Icon aria-hidden />
+              {plural(hiddenThreads, "more thread")} on GitHub
+            </a>
+          ) : null}
+          {threadQuery.isError ? (
+            <div className="mb-3">
+              <Message
+                alert
+                busy={threadQuery.isFetching}
+                onRetry={() =>
+                  void (threadQuery.hasNextPage
+                    ? threadQuery.fetchNextPage()
+                    : threadQuery.refetch())
+                }
+                text={formatError(threadQuery.error)}
+              />
+            </div>
+          ) : null}
+        </>
+      }
+      fileState={fileState}
+      files={files}
+      more={more}
+      onEndReached={() => {
+        if (!canLoad) {
+          return;
+        }
+
+        if (query.isFetching) {
+          wantMore.current = true;
+        } else {
+          void query.fetchNextPage();
+        }
+      }}
+      renderFile={(file) => (
+        <Patch
+          act={act}
+          file={file}
+          pullRequest={pullRequest}
+          threads={byPath.get(file.path) ?? NO_THREADS}
+        />
+      )}
+      scroller={scroller}
+      threads={byPath}
+    />
+  );
+}
+
+const NO_THREADS_BY_PATH = new Map<string, CodePullRequestThread[]>();
+
+export function PullRequestFileViewer({
+  after,
+  before,
+  files,
+  fileState,
+  more,
+  onEndReached,
+  renderFile,
+  scroller,
+  threads = NO_THREADS_BY_PATH,
+}: {
+  after?: ReactNode;
+  before?: ReactNode;
+  files: CodePullRequestFile[];
+  fileState?: [
+    Record<string, boolean>,
+    Dispatch<SetStateAction<Record<string, boolean>>>,
+  ];
+  more?: ReactNode;
+  onEndReached?: () => void;
+  renderFile: (file: CodePullRequestFile) => ReactNode;
+  scroller: HTMLElement;
+  threads?: Map<string, CodePullRequestThread[]>;
+}) {
+  const ownFileState = useState<Record<string, boolean>>({});
+  const [toggled, setToggled] = fileState ?? ownFileState;
+  const list = useRef<VirtuosoHandle>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
   const isOpen = (file: CodePullRequestFile) => toggled[file.path] ?? true;
 
   function jumpTo(file: string) {
@@ -280,56 +404,24 @@ export function PullRequestFiles({
   }
 
   return (
-    <div className="grid items-start gap-5 @4xl:grid-cols-[14.5rem_minmax(0,1fr)]">
+    <div
+      className={cn(
+        "grid items-start gap-5",
+        files.length > 0 && "@4xl:grid-cols-[14.5rem_minmax(0,1fr)]"
+      )}
+    >
       {files.length > 0 ? (
-        <FileList files={files} more={more} onPick={jumpTo} threads={byPath} />
+        <FileList files={files} more={more} onPick={jumpTo} threads={threads} />
       ) : null}
       <div className="min-w-0">
-        {hiddenThreads > 0 ? (
-          <a
-            className={cn(
-              buttonVariants({ size: "sm", variant: "outline" }),
-              "mb-3"
-            )}
-            href={`${url}/files`}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            <LinkSquare02Icon aria-hidden />
-            {plural(hiddenThreads, "more thread")} on GitHub
-          </a>
-        ) : null}
-        {threadQuery.isError ? (
-          <div className="mb-3">
-            <Message
-              alert
-              busy={threadQuery.isFetching}
-              onRetry={() =>
-                void (threadQuery.hasNextPage
-                  ? threadQuery.fetchNextPage()
-                  : threadQuery.refetch())
-              }
-              text={formatError(threadQuery.error)}
-            />
-          </div>
-        ) : null}
+        {before}
         <div ref={box}>
           <Virtuoso
             components={{ ScrollSeekPlaceholder: Placeholder }}
             computeItemKey={(_index, file) => file.path}
             customScrollParent={scroller}
             data={files}
-            endReached={() => {
-              if (!canLoad) {
-                return;
-              }
-
-              if (query.isFetching) {
-                wantMore.current = true;
-              } else {
-                void query.fetchNextPage();
-              }
-            }}
+            endReached={onEndReached}
             increaseViewportBy={800}
             itemContent={(_index, file) => {
               const open = isOpen(file);
@@ -343,12 +435,7 @@ export function PullRequestFiles({
                     }
                     open={open}
                   >
-                    <Patch
-                      act={act}
-                      file={file}
-                      pullRequest={pullRequest}
-                      threads={byPath.get(file.path) ?? NO_THREADS}
-                    />
+                    {open ? renderFile(file) : null}
                   </FileCard>
                 </div>
               );
@@ -360,25 +447,7 @@ export function PullRequestFiles({
             }}
           />
         </div>
-        {query.isFetchingNextPage ? (
-          <div className="space-y-3" role="status">
-            <span className="sr-only">Loading files…</span>
-            <div className="skeleton-shimmer h-40 rounded-xl" />
-          </div>
-        ) : null}
-        {query.isError ? (
-          <Message
-            alert
-            busy={query.isFetching}
-            onRetry={() =>
-              void (query.hasNextPage ? query.fetchNextPage() : query.refetch())
-            }
-            text={formatError(query.error)}
-          />
-        ) : null}
-        {files.length === 0 && !query.isError ? (
-          <Message text="No changed files" />
-        ) : null}
+        {after}
       </div>
     </div>
   );
@@ -579,10 +648,7 @@ function Patch({
   return (
     <>
       {hunks?.map(({ header, parts }) => (
-        <div key={header}>
-          <p className="truncate bg-muted px-4 py-1 font-mono text-muted-foreground text-xs sm:pl-20">
-            {header}
-          </p>
+        <PullRequestDiffHunk header={header} key={header}>
           {parts.flatMap(({ rows, target, threads: here }) => [
             <FileDiff
               key={`${rows[0]?.old}:${rows[0]?.cur}`}
@@ -614,15 +680,69 @@ function Patch({
               </div>
             ) : null,
           ])}
-        </div>
+        </PullRequestDiffHunk>
       ))}
       {threads.filter(({ id }) => !placed.has(id)).map(renderThread)}
-      {hunks && !file.cut ? null : (
-        <p className="flex gap-1 px-4 py-2 text-muted-foreground text-sm">
-          {hunks ? "Diff cut." : "No text diff."}
-          <GithubLink href={`${url}/files`}>View on GitHub</GithubLink>
-        </p>
-      )}
+      <PullRequestDiffNotice file={file} url={`${url}/files`} />
     </>
+  );
+}
+
+export function PullRequestDiffHunk({
+  children,
+  header,
+}: {
+  children: ReactNode;
+  header: string;
+}) {
+  return (
+    <div>
+      <p className="truncate bg-muted px-4 py-1 font-mono text-muted-foreground text-xs sm:pl-20">
+        {header}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+function missingDiffLabel({
+  additions,
+  deletions,
+  empty,
+  status,
+}: CodePullRequestFile) {
+  if (additions + deletions > 0) {
+    return "Diff too large.";
+  }
+
+  if (status === "renamed") {
+    return "File renamed without changes.";
+  }
+
+  if (empty) {
+    return "Empty file.";
+  }
+
+  return ["added", "modified", "removed"].includes(status)
+    ? "Binary file not shown."
+    : "No text diff.";
+}
+
+export function PullRequestDiffNotice({
+  file,
+  url,
+}: {
+  file: CodePullRequestFile;
+  url: string | null;
+}) {
+  if (file.patch && !file.cut) {
+    return null;
+  }
+
+  return (
+    <p className="flex flex-wrap gap-1 px-4 py-6 text-muted-foreground text-sm">
+      {file.patch ? "Diff cut." : missingDiffLabel(file)}
+      {url ? <GithubLink href={url}>View on GitHub</GithubLink> : null}
+    </p>
   );
 }

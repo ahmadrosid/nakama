@@ -93,13 +93,17 @@ export function KeyTip({
 
 export function Avatar({
   className,
+  login,
   name,
   team = false,
 }: {
   className?: string;
+  login?: string | null;
   name: string;
   team?: boolean;
 }) {
+  const account = login === undefined ? name : login;
+
   return (
     <span
       aria-hidden
@@ -109,7 +113,7 @@ export function Avatar({
       )}
     >
       {name.slice(0, 1)}
-      {team ? null : (
+      {team || !account ? null : (
         <img
           alt=""
           className="absolute inset-0 size-full bg-muted object-cover"
@@ -119,7 +123,7 @@ export function Avatar({
             event.currentTarget.hidden = true;
           }}
           referrerPolicy="no-referrer"
-          src={`https://avatars.githubusercontent.com/${encodeURIComponent(name)}?size=48`}
+          src={`https://avatars.githubusercontent.com/${encodeURIComponent(account)}?size=48`}
           width={24}
         />
       )}

@@ -101,7 +101,9 @@ if .data.repository.pullRequest then .data.repository.pullRequest |= (
   | .reviewThreads.edges[].node |= thread
 ) else . end`;
 
-export const FILES_FILTER = `[.[] | {filename, status, additions, deletions, previous_filename, patch: (if .patch then .patch[0:${PATCH_MAX_CHARS}] else null end)}]`;
+export const EMPTY_BLOB_SHA = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+
+export const FILES_FILTER = `[.[] | {empty: (.sha == "${EMPTY_BLOB_SHA}"), filename, status, additions, deletions, previous_filename, patch: (if .patch then .patch[0:${PATCH_MAX_CHARS}] else null end)}]`;
 
 export const TARGET_QUERY = `
 query($owner: String!, $name: String!, $number: Int!, $thread: ID!, $hasThread: Boolean!) {
