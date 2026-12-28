@@ -226,6 +226,11 @@ export interface AgentChatSessionOptions {
   enableToolLoop?: boolean;
   initialHistory?: ChatMessage[];
   /**
+   * True when the chat was cleared or deleted while this object still runs a
+   * turn. The object's own history does not show it once it left the cache.
+   */
+  isEnded?: () => Promise<boolean>;
+  /**
    * Tools that still run in a plan mode turn. The others stay listed but
    * refuse. Without it, the chat refuses a plan mode turn.
    */
@@ -518,7 +523,10 @@ export function createAgentChatSession(
       signal?.throwIfAborted();
 
       // The chat was cleared or changed meanwhile, so this turn is out of date.
-      if (historyChangedSince(original, revision)) {
+      if (
+        historyChangedSince(original, revision) ||
+        (await options.isEnded?.())
+      ) {
         throw error;
       }
 
@@ -1299,6 +1307,8 @@ async function runConversation(
     if (!enableToolLoop || result.toolCalls.length === 0) {
       if (
         enableToolLoop &&
+        // Plan mode cannot do or close the todos.
+        !toolContext?.planMode &&
         openTodoNudges < MAX_OPEN_TODO_NUDGES &&
         producedTokens < MAX_TURN_OUTPUT_TOKENS
       ) {

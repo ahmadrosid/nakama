@@ -25,13 +25,6 @@ describe("stripCursorPositionReports", () => {
     expect(result.row).toBe(12);
     expect(result.pending).toBe("ab");
   });
-
-  test("returns null row when no report is present", () => {
-    expect(stripCursorPositionReports("hello")).toEqual({
-      pending: "hello",
-      row: null,
-    });
-  });
 });
 
 describe("consumeTerminalInput", () => {

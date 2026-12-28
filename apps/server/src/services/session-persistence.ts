@@ -264,13 +264,17 @@ export function createReadSessionHistoryTool(
 // for the life of the process.
 const sessionEpochs = new Map<string, number>();
 
+export function getSessionEpoch(sessionId: string): number {
+  return sessionEpochs.get(sessionId) ?? 0;
+}
+
 /**
  * Makes every turn now running for this session skip its remaining history
  * writes. Without it a turn that outlives a clear writes its reply into the
  * session the user just emptied.
  */
 export function discardInFlightSessionWrites(sessionId: string): void {
-  sessionEpochs.set(sessionId, (sessionEpochs.get(sessionId) ?? 0) + 1);
+  sessionEpochs.set(sessionId, getSessionEpoch(sessionId) + 1);
 }
 
 export function wrapPersistedSession(
@@ -281,7 +285,7 @@ export function wrapPersistedSession(
 ): AgentChatSession {
   let lastPersistedRevision = session.getHistoryRevision();
   let lastPersistedLength = session.getHistory().length;
-  const currentEpoch = () => sessionEpochs.get(sessionId) ?? 0;
+  const currentEpoch = () => getSessionEpoch(sessionId);
 
   async function persistHistory(turnEpoch: number) {
     if (turnEpoch !== currentEpoch()) {
