@@ -29,6 +29,7 @@ import { useAppContext } from "@/context/use-app-context";
 import { useAuth } from "@/context/use-auth";
 import {
   useCodingAgentProvidersQuery,
+  useModelsQuery,
   useProfilesQuery,
   useThinkingSettings,
 } from "@/hooks/use-app-queries";
@@ -89,10 +90,10 @@ type ModelOptions = {
   /** The coding agents' list. While pending, `options` can miss some. */
   agents: ListStatus;
   defaultModel: string | null;
-  /** No model can run yet, and the coding agents are still loading. */
-  defaultPending: boolean;
   /** The provider models' list. While pending, `options` has none. */
   native: ListStatus;
+  /** Nothing can run a session: no provider, and no coding agent so far. */
+  noModel: boolean;
   options: ModelOption[];
   /** The model of the default profile. Null until the profile is known. */
   profileDefault: string | null;
@@ -106,7 +107,7 @@ type ModelOptions = {
  * admin also gets the coding agents added in AI providers.
  */
 export function useModelOptions(): ModelOptions {
-  const { error: appError, loading, models } = useAppContext();
+  const { error: appError, health, loading, models } = useAppContext();
   const { user } = useAuth();
   const { data: profiles = [] } = useProfilesQuery();
   const { data: thinkingSettings } = useThinkingSettings();
@@ -120,7 +121,11 @@ export function useModelOptions(): ModelOptions {
     fetchStatus: codingAgentsFetch,
   } = useCodingAgentProvidersQuery({ enabled: isPlatformAdmin });
 
-  const agentsPending = codingAgentsFetch !== "idle";
+  // The app loads no models while the default provider does not work, but the
+  // profile can run on another one. The result arrives in the app's `models`.
+  const defaultProviderDown = health?.providerConfigured === false;
+  useModelsQuery({ enabled: defaultProviderDown });
+
   const hasProfile = Boolean(profile);
 
   // With thinking off for the install and no profile effort, a chat runs
@@ -131,7 +136,9 @@ export function useModelOptions(): ModelOptions {
   const choices = useMemo(() => {
     // With no provider configured, the server sends its catalog, which no
     // session can run on.
-    const noProvider = models?.providers.length === 0;
+    const noProvider = models
+      ? models.providers.length === 0
+      : defaultProviderDown;
 
     const nativeGroups = groupModelsByProvider(
       noProvider ? [] : (models?.models ?? [])
@@ -205,7 +212,7 @@ export function useModelOptions(): ModelOptions {
 
     return {
       defaultModel: noProvider ? (options[0]?.value ?? null) : profileSelection,
-      defaultPending: noProvider && options.length === 0 && agentsPending,
+      noModel: noProvider && options.length === 0,
       options,
       profileDefault: hasProfile ? profileSelection : null,
       // The agent's effort, else the install effort, as an agent chat starts.
@@ -215,8 +222,8 @@ export function useModelOptions(): ModelOptions {
         DEFAULT_THINKING_EFFORT,
     };
   }, [
-    agentsPending,
     codingAgents,
+    defaultProviderDown,
     hasProfile,
     isPlatformAdmin,
     models,
@@ -233,7 +240,7 @@ export function useModelOptions(): ModelOptions {
         isPlatformAdmin && codingAgentsError
           ? formatError(codingAgentsError)
           : null,
-      pending: agentsPending,
+      pending: codingAgentsFetch !== "idle",
     },
     native: {
       error: models ? null : appError,
@@ -299,7 +306,7 @@ export function ModelPicker({
           <button
             aria-label={`Model: ${current?.label ?? "Model"}`}
             className={cn(PICKER_CLASS, "ml-auto")}
-            disabled={options.length === 0}
+            disabled={options.length === 0 && !canManageProviders}
             title={current?.label}
             type="button"
           />
@@ -410,7 +417,7 @@ export function ModelPicker({
         ) : null}
         {canManageProviders ? (
           <>
-            <DropdownMenuSeparator />
+            {options.length > 0 ? <DropdownMenuSeparator /> : null}
             <DropdownMenuItem
               className="h-8 gap-2.5 px-2 py-0 font-medium text-[13px]"
               onClick={() => navigate(PAGE_PATHS.providers)}
@@ -425,7 +432,7 @@ export function ModelPicker({
   );
 }
 
-/** Why the saved model could not load. Picking another model also clears it. */
+/** Why the session's model could not load. Picking another model also clears it. */
 export function ModelError({
   error,
   onRetry,
@@ -438,7 +445,7 @@ export function ModelError({
       className="mt-2 flex items-center gap-2 text-destructive text-sm"
       role="alert"
     >
-      <span>Could not load your saved model: {error}</span>
+      <span>Could not load your model: {error}</span>
       <Button onClick={onRetry} size="sm" type="button" variant="outline">
         Retry
       </Button>

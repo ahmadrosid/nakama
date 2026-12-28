@@ -45,17 +45,28 @@ export function commandSource(
   return choice ? { agent: choice.agent, projectPath } : null;
 }
 
+/** Why nothing can run, when a list that could have a model did not load. */
+function noModelError({
+  agents,
+  native,
+  noModel,
+}: ReturnType<typeof useModelOptions>) {
+  return noModel ? (agents.error ?? native.error) : null;
+}
+
 /** The model and effort the session starts with, and the shortcuts that cycle them. */
 export function useModelChoice(shortcuts = true) {
+  const modelLists = useModelOptions();
+
   const {
     agents,
     defaultModel,
-    defaultPending,
     native,
+    noModel,
     options: modelOptions,
     profileDefault,
     profileEffort,
-  } = useModelOptions();
+  } = modelLists;
 
   const pickedModel = useSelectedCodeModel();
   const [pickedEffort, setPickedEffort] = useState<string | null>(null);
@@ -132,10 +143,10 @@ export function useModelChoice(shortcuts = true) {
   return {
     effort,
     model,
-    modelError: pickError,
+    modelError: pickError ?? noModelError(modelLists),
     modelOptions,
-    /** False while the model is unknown: its list loads, or could not load. */
-    modelReady: !(defaultPending || pickPending || pickError),
+    /** False with no model to run on, or while the picked one is unknown. */
+    modelReady: !(noModel || pickPending || pickError),
     pickedEffort,
     retryModels: () =>
       void invalidateQueries(
