@@ -2,6 +2,7 @@ import { cn } from "@nakama/ui/utils";
 import { ArrowLeft01Icon, ArrowRight01Icon } from "hugeicons-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { canStepHistory } from "@/lib/navigation";
 
 declare global {
   interface Navigation {
@@ -116,7 +117,11 @@ export function SwipeNavigation() {
   const navigate = useNavigate();
   const [swipe, setSwipe] = useState({ progress: 0, step: -1 });
 
-  const onSwipe = useEffectEvent((step: -1 | 1) => navigate(step));
+  const onSwipe = useEffectEvent((step: -1 | 1) => {
+    if (canStepHistory(step)) {
+      void navigate(step);
+    }
+  });
 
   useEffect(() => {
     const content = ref.current?.parentElement;

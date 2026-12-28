@@ -2,7 +2,12 @@ import { useSyncExternalStore } from "react";
 
 type ToastAction = { label: string; onClick: () => void };
 
-type Toast = { action?: ToastAction; id: number; message: string };
+type Toast = {
+  action?: ToastAction;
+  id: number;
+  kind: "success" | "error";
+  message: string;
+};
 
 let toasts: Toast[] = [];
 
@@ -25,7 +30,8 @@ function dismiss(id: number) {
 export function toast(
   message: string,
   durationMs = 4000,
-  action?: ToastAction
+  action?: ToastAction,
+  kind: Toast["kind"] = "success"
 ) {
   const item: Toast = {
     action: action && {
@@ -36,12 +42,17 @@ export function toast(
       },
     },
     id: ++nextId,
+    kind,
     message,
   };
 
   toasts = [...toasts, item];
   notify();
   setTimeout(() => dismiss(item.id), durationMs);
+}
+
+export function toastError(message: string) {
+  toast(message, undefined, undefined, "error");
 }
 
 export function useToasts() {

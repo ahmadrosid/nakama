@@ -9,7 +9,9 @@ import type {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
+import { VirtuosoMockContext } from "react-virtuoso";
+import { DesktopTitleBar } from "@/components/Layout";
 import { AppContext } from "@/context/app-context-shared";
 import {
   AuthContext,
@@ -19,6 +21,7 @@ import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
 import { CodeIssueDetailPage } from "./CodeIssueDetailPage";
 import { CodeIssuesPage } from "./CodeIssuesPage";
+import { CodeNewPullRequestPage } from "./CodeNewPullRequestPage";
 import { CodePullRequestDetailPage } from "./CodePullRequestDetailPage";
 import { CodePullRequestsPage } from "./CodePullRequestsPage";
 
@@ -104,7 +107,7 @@ export function pullRequest(
   };
 }
 
-const ISSUE: CodeIssue = {
+export const ISSUE: CodeIssue = {
   assignees: [],
   author: "ana",
   comments: 0,
@@ -225,11 +228,23 @@ export const ISSUE_DETAIL: CodeIssueDetail = {
 };
 
 /** GitHub never answers here, so the page shows only what the list gave it. */
-function noReply() {
+export function noReply() {
   return new Promise<never>(() => undefined);
 }
 
-export async function renderPage() {
+function HistoryBack() {
+  const navigate = useNavigate();
+
+  return (
+    <button onClick={() => navigate(-1)} type="button">
+      History back
+    </button>
+  );
+}
+
+const MOCK_VIEWPORT = { itemHeight: 80, viewportHeight: 400 };
+
+export async function renderPage(projectPath = "/repo", mockViewport = false) {
   const requests: ListCodePullRequestsParams[] = [];
 
   const spies = [
@@ -242,11 +257,11 @@ export async function renderPage() {
     spyOn(client, "listCodeProjects").mockResolvedValue({
       projects: [
         {
-          absolutePath: "/repo",
+          absolutePath: projectPath,
           branch: "main",
           isGit: true,
           name: "app",
-          path: "/repo",
+          path: projectPath,
         },
         {
           absolutePath: "/home/ana/personal/app",
@@ -305,7 +320,7 @@ export async function renderPage() {
   const root = createRoot(container);
 
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } },
   });
 
   cleanups.push(() => {
@@ -325,25 +340,39 @@ export async function renderPage() {
           <AppContext.Provider value={app}>
             <AuthContext.Provider value={auth}>
               <MemoryRouter initialEntries={["/pull-requests"]}>
-                <Routes>
-                  <Route
-                    element={<CodePullRequestsPage />}
-                    path="/pull-requests"
-                  />
-                  <Route
-                    element={<CodePullRequestDetailPage />}
-                    path="/pull-requests/:number"
-                  />
-                  <Route element={<CodeIssuesPage />} path="/issues" />
-                  <Route
-                    element={<CodeIssueDetailPage />}
-                    path="/issues/:number"
-                  />
-                  <Route
-                    element={<p data-testid="chat">opened</p>}
-                    path="/chat/:profileId/:sessionId"
-                  />
-                </Routes>
+                {projectPath === "/repo" ? null : (
+                  <>
+                    <DesktopTitleBar placement="window" />
+                    <HistoryBack />
+                  </>
+                )}
+                <VirtuosoMockContext.Provider
+                  value={mockViewport ? MOCK_VIEWPORT : undefined}
+                >
+                  <Routes>
+                    <Route
+                      element={<CodePullRequestsPage />}
+                      path="/pull-requests"
+                    />
+                    <Route
+                      element={<CodeNewPullRequestPage />}
+                      path="/pull-requests/new"
+                    />
+                    <Route
+                      element={<CodePullRequestDetailPage />}
+                      path="/pull-requests/:number"
+                    />
+                    <Route element={<CodeIssuesPage />} path="/issues" />
+                    <Route
+                      element={<CodeIssueDetailPage />}
+                      path="/issues/:number"
+                    />
+                    <Route
+                      element={<p data-testid="chat">opened</p>}
+                      path="/chat/:profileId/:sessionId"
+                    />
+                  </Routes>
+                </VirtuosoMockContext.Provider>
               </MemoryRouter>
             </AuthContext.Provider>
           </AppContext.Provider>

@@ -28,7 +28,7 @@ import {
 const GH_TIMEOUT_MS = 15_000;
 
 // 100 repositories fit well under this; a larger reply is not ours to parse.
-const GH_MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
+export const GH_MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 
 // `gh` exits with 4 when it has no login.
 const GH_AUTH_EXIT_CODE = 4;

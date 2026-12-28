@@ -43,7 +43,7 @@ interface GhCall {
 export function apiCall(
   method: string,
   endpoint: string,
-  body?: Record<string, number | string | string[] | undefined>
+  body?: Record<string, boolean | number | string | string[] | undefined>
 ): GhCall {
   return {
     args: [

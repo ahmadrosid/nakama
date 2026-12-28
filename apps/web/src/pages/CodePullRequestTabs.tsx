@@ -53,39 +53,62 @@ export function TabBar({
       <>
         Checks{" "}
         {isLight ? null : (
-          <Count value={pullRequest.checks.length + pullRequest.hiddenChecks} />
+          <TabCount
+            value={pullRequest.checks.length + pullRequest.hiddenChecks}
+          />
         )}
       </>
     ),
     conversation: "Conversation",
     files: (
       <>
-        Files <Count value={pullRequest.changedFiles} />
+        Files <TabCount value={pullRequest.changedFiles} />
       </>
     ),
   };
 
+  return (
+    <PullRequestTabBar
+      active={tab}
+      onChange={setTab}
+      tabs={TABS.map((id) => ({ id, label: labels[id] }))}
+    />
+  );
+}
+
+export function PullRequestTabBar<T extends string>({
+  active,
+  disabled,
+  onChange,
+  tabs,
+}: {
+  active: T;
+  disabled?: boolean;
+  onChange: (tab: T) => void;
+  tabs: { id: T; label: ReactNode }[];
+}) {
   return (
     <div
       aria-label="Pull request"
       className="mt-4 flex gap-5 overflow-x-auto border-b"
       role="tablist"
     >
-      {TABS.map((name) => (
+      {tabs.map(({ id, label }) => (
         <button
-          aria-selected={tab === name}
+          aria-selected={active === id}
           className={cn(
             "flex shrink-0 items-center gap-1.5 border-b-2 border-b-transparent py-2 text-sm tabular-nums outline-none focus-visible:border-b-foreground focus-visible:text-foreground",
-            tab === name
+            active === id
               ? "border-b-primary font-medium text-foreground"
               : "text-muted-foreground hover:text-foreground"
           )}
-          key={name}
-          onClick={() => setTab(name)}
+          disabled={disabled}
+          key={id}
+          onClick={() => onChange(id)}
           role="tab"
           type="button"
         >
-          {labels[name]}
+          {label}
         </button>
       ))}
     </div>
@@ -257,7 +280,7 @@ function PullRequestStatus({
   return <StatusButton options={options} />;
 }
 
-function Count({ value }: { value: number }) {
+export function TabCount({ value }: { value: number | string }) {
   return (
     <span className="rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground text-xs tabular-nums">
       {value}
