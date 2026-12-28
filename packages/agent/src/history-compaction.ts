@@ -73,6 +73,8 @@ const CURRENT_TURN_NOTE =
   "The work above includes finished steps for the user message that follows. Continue from there and do not repeat finished steps.";
 
 export interface CompactionConfig {
+  /** Compact when the prompt fills this percent of the window. */
+  compactAtPercent?: number;
   contextWindow: number;
   maxOutputTokens: number;
 }
@@ -196,8 +198,19 @@ function reservedTokens(maxOutputTokens: number): number {
   return Math.min(COMPACTION_BUFFER, maxOutputTokens);
 }
 
-export function usableContextTokens(compaction: CompactionConfig): number {
+/** The window without the room for the reply, whatever the operator set. */
+function windowTokens(compaction: CompactionConfig): number {
   return compaction.contextWindow - reservedTokens(compaction.maxOutputTokens);
+}
+
+export function usableContextTokens(compaction: CompactionConfig): number {
+  const { compactAtPercent = 100, contextWindow } = compaction;
+
+  // The setting can only start compaction earlier. The reply keeps its room.
+  return Math.min(
+    windowTokens(compaction),
+    Math.floor((contextWindow * compactAtPercent) / 100)
+  );
 }
 
 export function isOverflow(
@@ -312,6 +325,8 @@ function selectCurrentTurnRange(messages: readonly ChatMessage[]) {
 /**
  * A large user message stays in every request, so a summary of a few small
  * steps frees almost nothing. Without this check each round would pay for one.
+ * It measures against the window: the system prompt and tools can pass a low
+ * compactAtPercent on their own, and a share of that limit is soon reached.
  */
 export function canShrinkHistory(
   messages: readonly ChatMessage[],
@@ -327,7 +342,7 @@ export function canShrinkHistory(
 
   return (
     estimateMessageTokens(removable, replaysThinking) >
-    usableContextTokens(compaction) * PRUNE_MINIMUM_FRACTION
+    windowTokens(compaction) * PRUNE_MINIMUM_FRACTION
   );
 }
 
@@ -360,7 +375,8 @@ export function pruneToolOutputs(
   messages: ChatMessage[],
   compaction: CompactionConfig
 ): PruneToolOutputsResult {
-  const usable = usableContextTokens(compaction);
+  // Not the operator's limit, or tool outputs would go long before it.
+  const usable = windowTokens(compaction);
   const protect = Math.floor(usable * PRUNE_PROTECT_FRACTION);
   const minimum = Math.floor(usable * PRUNE_MINIMUM_FRACTION);
 
@@ -448,18 +464,26 @@ export async function compactHistory(
   const messagesBefore = input.history.length;
   const { prunedTokens } = pruneToolOutputs(input.history, input.compaction);
 
-  const overflows = (messages: readonly ChatMessage[]) =>
-    isOverflow(
-      estimateHistoryTokens(
-        messages,
-        input.systemPrompt,
-        input.tools,
-        providerReplaysThinking(input.provider.name)
-      ),
-      input.compaction
+  const replaysThinking = providerReplaysThinking(input.provider.name);
+
+  const estimate = (messages: readonly ChatMessage[]) =>
+    estimateHistoryTokens(
+      messages,
+      input.systemPrompt,
+      input.tools,
+      replaysThinking
     );
 
-  const shouldSummarize = input.force === true || overflows(input.history);
+  const overflows = (messages: readonly ChatMessage[]) =>
+    isOverflow(estimate(messages), input.compaction);
+
+  // While the prompt still fits the window, a summary must free enough to pay
+  // for itself.
+  const shouldSummarize =
+    input.force === true ||
+    (overflows(input.history) &&
+      (estimate(input.history) >= windowTokens(input.compaction) ||
+        canShrinkHistory(input.history, input.compaction, replaysThinking)));
 
   if (!shouldSummarize) {
     return {

@@ -24,16 +24,14 @@ import {
   useCodeModeTestEnv,
 } from "./code-session-test-helpers";
 
-setupTestConfigDir("nakama-code-agent-test-");
-
 const FAKE_AGENT = fileURLToPath(
   new URL("../../testing/acp-fake-agent.ts", import.meta.url)
 );
 
 const sessionKeys: string[] = [];
 
-// Registered before useCodeModeTestEnv, so agents stop before their project
-// folders are removed. Windows refuses to delete a folder still in use.
+// Registered before the two setups below, so agents stop before their folders
+// are removed. Windows refuses to delete a folder still in use.
 afterEach(() => {
   for (const key of sessionKeys.splice(0)) {
     stopAcpSession(key);
@@ -41,6 +39,8 @@ afterEach(() => {
 
   mock.restore();
 });
+
+setupTestConfigDir("nakama-code-agent-test-");
 
 useCodeModeTestEnv();
 
@@ -536,5 +536,63 @@ describe("Code chats on a coding agent", () => {
     const { start } = await agentScenario(false);
 
     expect((await start("fake-smart")).status).toBe(403);
+  });
+});
+
+describe("an agent that runs on a coding agent", () => {
+  async function profileScenario(args: string[]) {
+    const scenario = await createScenario({ platformAdmin: true });
+    const profile = await scenario.databaseAdapter.getProfile("profile_owner");
+
+    await scenario.databaseAdapter.upsertProfile({
+      ...profile!,
+      acpAgent: { args, command: process.execPath },
+    });
+    sessionKeys.push(`${ORG_ID}:draft:profile_owner`);
+
+    const route = "/v1/profiles/profile_owner/acp-settings";
+
+    const modelIds = async () => {
+      // SAFETY: the route returns AcpSessionSettingsResponse.
+      const { settings } = (await (await scenario.call(route)).json()) as {
+        settings: Array<{
+          category: string | null;
+          options: { value: string }[];
+        }>;
+      };
+
+      return settings
+        .find(({ category }) => category === "model")
+        ?.options.map(({ value }) => value);
+    };
+
+    const pick = async (value: string) =>
+      (await scenario.call(`${route}/model`, "PUT", { value })).status;
+
+    return { modelIds, pick };
+  }
+
+  test("offers only its current model when it is not in AI providers", async () => {
+    await saveCodingAgentProvider("codex", null);
+    const { modelIds, pick } = await profileScenario([FAKE_AGENT]);
+
+    expect(await modelIds()).toEqual(["fake-fast"]);
+    expect(await pick("fake-smart")).toBe(400);
+    expect(await pick("fake-fast")).toBe(200);
+  });
+
+  test("offers the models turned on in AI providers", async () => {
+    const { modelIds, pick } = await profileScenario([FAKE_AGENT]);
+
+    expect(await modelIds()).toEqual(["fake-smart", "fake-fast"]);
+    expect(await pick("fake-smart")).toBe(200);
+    expect(await modelIds()).toEqual(["fake-smart"]);
+  });
+
+  test("keeps every model of an agent that AI providers cannot add", async () => {
+    const { modelIds, pick } = await profileScenario([FAKE_AGENT, "--custom"]);
+
+    expect(await modelIds()).toEqual(["fake-fast", "fake-smart"]);
+    expect(await pick("fake-smart")).toBe(200);
   });
 });

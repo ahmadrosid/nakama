@@ -247,6 +247,14 @@ function modelButton(container: HTMLElement, name: string) {
   });
 }
 
+async function openModelMenu(container: HTMLElement) {
+  const trigger = await waitFor(() =>
+    container.querySelector<HTMLButtonElement>('button[aria-label^="Model"]')
+  );
+
+  await act(async () => trigger.click());
+}
+
 /** Starts the session and checks the coding agent it runs on, if any. */
 async function expectStartsWith(
   start: HTMLButtonElement,
@@ -393,13 +401,8 @@ test("while the models are unknown, a session with no pick still follows the pro
   });
 
   // The coding agents have loaded, so the default is settled.
-  await waitFor(() => {
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-label^="Model"]'
-    );
-
-    return trigger?.disabled === false ? trigger : null;
-  });
+  await openModelMenu(container);
+  await waitFor(() => menuItem("GPT-5"));
 
   await typeTask(container, "Fix it");
 
@@ -422,14 +425,6 @@ test("while the models are unknown, a session with no pick still follows the pro
 test("a session started in Ask mode asks", async () => {
   const { container, createCodeSession } = await renderWithCodex({
     models: null,
-  });
-
-  await waitFor(() => {
-    const trigger = container.querySelector<HTMLButtonElement>(
-      'button[aria-label^="Model"]'
-    );
-
-    return trigger?.disabled === false ? trigger : null;
   });
 
   await act(async () =>
@@ -467,7 +462,7 @@ test("a session started in Ask mode asks", async () => {
   );
 });
 
-test("a slash at the start of a task lists the coding agent's commands", async () => {
+test("a slash in a task lists the coding agent's commands", async () => {
   const read = spyOn(client, "readCodeAgentCommands").mockResolvedValue({
     commands: [
       { description: "Review the changes", name: "review" },
@@ -486,9 +481,8 @@ test("a slash at the start of a task lists the coding agent's commands", async (
       : null
   );
 
-  // The read starts the agent, so plain text and a later slash do not ask.
+  // The read starts the agent, so plain text does not ask.
   await typeTask(container, "Fix it");
-  await typeTask(container, "Fix /rev");
   expect(read).not.toHaveBeenCalled();
 
   await typeTask(container, "/rev");

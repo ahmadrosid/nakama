@@ -47,9 +47,9 @@ export function GroupRecents({ groupId }: { groupId: string }) {
   // A group holds few sessions, so titles are searched on the page.
   const query = search.trim().toLowerCase();
 
-  const recent = sessions.filter(
-    (session) =>
-      !session.pinned && (!query || session.title.toLowerCase().includes(query))
+  // A search looks in pinned sessions too, and shows one list.
+  const shown = sessions.filter((session) =>
+    query ? session.title.toLowerCase().includes(query) : !session.pinned
   );
 
   const renderSession = (session: AgentGroupSession) => (
@@ -75,23 +75,27 @@ export function GroupRecents({ groupId }: { groupId: string }) {
 
   return (
     <div className="mt-5 flex min-h-0 flex-1 flex-col" id="group-recents">
-      <PinnedChats
-        renderRow={renderSession}
-        rows={sessions.filter((session) => session.pinned)}
-      />
-      <RecentsHeader
-        collapsed={collapsed}
-        newChatHref={groupPath(groupId)}
-        onToggle={toggle}
-      />
-      {!collapsed && sessions.length > 0 ? (
+      {sessions.length > 0 || search ? (
         <RecentChatSearch
           onChange={setSearch}
           search={search}
           searchQuery={query}
         />
       ) : null}
-      {collapsed ? null : (
+      {query ? null : (
+        <>
+          <PinnedChats
+            renderRow={renderSession}
+            rows={sessions.filter((session) => session.pinned)}
+          />
+          <RecentsHeader
+            collapsed={collapsed}
+            newChatHref={groupPath(groupId)}
+            onToggle={toggle}
+          />
+        </>
+      )}
+      {collapsed && !query ? null : (
         <div className="no-scrollbar min-h-0 overflow-y-auto">
           {isLoading && <SessionRowSkeletons />}
           {error && (
@@ -102,12 +106,12 @@ export function GroupRecents({ groupId }: { groupId: string }) {
               Couldn’t load recent chats.
             </p>
           )}
-          {!(isLoading || error) && recent.length === 0 && (
+          {!(isLoading || error) && shown.length === 0 && (
             <p className="px-3 py-2 text-muted-foreground text-xs">
               {query ? "No chats match" : "No recent chats"}
             </p>
           )}
-          {recent.map(renderSession)}
+          {shown.map(renderSession)}
         </div>
       )}
       <RecentChatsDialogs

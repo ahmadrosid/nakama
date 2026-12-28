@@ -822,6 +822,12 @@ describe("file builtin tools", () => {
       name: "permits unchanged entries when the batch changes content",
     },
     {
+      content: "one two",
+      edits: [{ newText: "-", oldText: " " }],
+      expected: "one-two",
+      name: "matches a unique space inside a line",
+    },
+    {
       content: "\t",
       edits: [{ newText: " ", oldText: "\t" }],
       expected: " ",
@@ -848,9 +854,27 @@ describe("file builtin tools", () => {
       name: "rejects ambiguous whitespace-only searches",
     },
     {
+      content: "a b  \nＡ",
+      edits: [
+        { newText: "-", oldText: " " },
+        { newText: "B", oldText: "A" },
+      ],
+      name: "counts trailing spaces when a sibling edit is fuzzy",
+    },
+    {
       content: "Ａ A",
       edits: [{ newText: "B", oldText: "A" }],
       name: "rejects normalized duplicates even with one exact match",
+    },
+    {
+      content: "ababa",
+      edits: [{ newText: "X", oldText: "aba" }],
+      name: "rejects overlapping occurrences of one search",
+    },
+    {
+      content: "ａｂａｂａ",
+      edits: [{ newText: "X", oldText: "aba" }],
+      name: "rejects overlapping occurrences after normalization",
     },
     {
       content: "ＡＢＣ",

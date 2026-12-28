@@ -746,7 +746,7 @@ async function planFileEdit(
       : normalizedContent;
 
   const plans = edits
-    .map((edit, index) => planEdit(base, edit, index))
+    .map((edit, index) => planEdit(base, normalizedContent, edit, index))
     .sort((a, b) => a.start - b.start);
 
   assertNoOverlappingEdits(plans);
@@ -867,6 +867,7 @@ interface PlannedEdit {
 
 function planEdit(
   content: string,
+  original: string,
   edit: EditFileInput["edits"][number],
   index: number
 ): PlannedEdit {
@@ -879,7 +880,15 @@ function planEdit(
     throw new Error(`Edit ${index + 1} oldText not found in file.`);
   }
 
-  if (normalizedContent.split(normalizedSearch).length - 1 > 1) {
+  // Start inside the first match to catch overlaps. Whitespace can normalize
+  // away, and content may have lost trailing spaces, so check the original too.
+  const hasDuplicate = normalizedSearch
+    ? normalizedContent.indexOf(normalizedSearch, fuzzyStart + 1) !== -1
+    : [content, original].some(
+        (text) => text.indexOf(edit.oldText) !== text.lastIndexOf(edit.oldText)
+      );
+
+  if (hasDuplicate) {
     throw new Error(
       `Edit ${index + 1} is ambiguous after normalized matching.`
     );
