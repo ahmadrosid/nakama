@@ -37,7 +37,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Add01Icon,
   Alert02Icon,
-  ArrowDown01Icon,
   ArrowExpand01Icon,
   ArrowRight01Icon,
   ArrowShrink02Icon,
@@ -145,7 +144,6 @@ import {
   composerInputGroupClass,
   composerShellClass,
   composerShellCompactClass,
-  composerToolbarClass,
 } from "@/lib/chat-stream";
 import { formatError } from "@/lib/client";
 import { prepareChatUploadFiles } from "@/lib/compress-image";
@@ -217,14 +215,9 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
    */
   onPlan?: (task: string, files: FileUIPart[]) => boolean;
   onThinkingEffortChange?: (effort: string) => void;
-  /**
-   * Puts the permission mode and the model picker in a bar under the box, as
-   * Code mode's new session does. The box keeps the + and send buttons.
-   */
-  optionsBelow?: boolean;
-  /** The mode the bar shows, with `optionsBelow`. */
+  /** The mode the box shows. Set only in a code chat. */
   permission?: PermissionControl;
-  /** Shows the Plan chip in the bar, with `optionsBelow`. */
+  /** Shows the Plan chip. */
   planMode?: boolean;
   primarySupportsVision?: boolean;
   profileId?: string | null;
@@ -317,8 +310,9 @@ function ChatComposerOfflineHint({
   );
 }
 
+/** Starts level with the + under it. */
 const FULL_TEXTAREA_CLASS =
-  "max-h-36 min-h-9 px-1 py-1 text-base leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground sm:min-h-8 sm:text-sm";
+  "max-h-36 min-h-6 px-2.5 py-0 text-base leading-6 [scrollbar-gutter:stable] placeholder:text-muted-foreground md:text-base";
 
 const MINIMAL_TEXTAREA_CLASS =
   "max-h-32 min-h-10 px-1 py-1.5 text-sm leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground";
@@ -415,7 +409,7 @@ function ChatComposerBarePrompt({
             "w-full border-0 px-0 py-0",
             isMinimal
               ? "justify-end pt-1.5"
-              : "flex-nowrap items-center gap-1.5 pt-1",
+              : "flex-nowrap items-center gap-1 font-normal",
             footerClassName
           )}
         >
@@ -451,11 +445,6 @@ function ChatComposerBarePrompt({
           )}
         </PromptInputFooter>
       </PromptInput>
-      <ChatComposerOptionsBar
-        busy={busy}
-        disabled={disabled}
-        props={fullProps}
-      />
     </>
   );
 }
@@ -1401,19 +1390,6 @@ function ChatComposerTextarea({
   );
 }
 
-function shortEffortLabel(effort: string, fullLabel: string): string {
-  switch (effort) {
-    case "high":
-      return "High";
-    case "low":
-      return "Low";
-    case "medium":
-      return "Med";
-    default:
-      return fullLabel;
-  }
-}
-
 /** The cmdk item value, which search matches against. */
 function modelItemValue(
   providerLabel: string,
@@ -1588,15 +1564,9 @@ function resolveModelPickerState(props: ChatComposerFullProps) {
       ? props.thinkingEffort
       : null;
 
-  const fullEffortLabel = effort
+  const effortLabel = effort
     ? (effortOptions.find((option) => option.value === effort)?.label ?? effort)
     : null;
-
-  // Under the box there is room for the full name, as on the new session screen.
-  const effortLabel =
-    effort && fullEffortLabel && !props.optionsBelow
-      ? shortEffortLabel(effort, fullEffortLabel)
-      : fullEffortLabel;
 
   const baseModelLabel = props.currentModelSelection
     ? (props.renderModelLabel(props.currentModelSelection) ?? "Model")
@@ -1634,37 +1604,8 @@ function resolveModelPickerState(props: ChatComposerFullProps) {
       ),
     effortLabel,
     modelLabel,
-    // Under the box the picker sits at the right edge.
-    popoverAlign: props.optionsBelow ? ("end" as const) : ("start" as const),
     triggerLabel: effortLabel ? `${modelLabel} · ${effortLabel}` : modelLabel,
   };
-}
-
-function ModelPickerTriggerLabel({
-  below,
-  effortLabel,
-  modelLabel,
-}: {
-  below: boolean;
-  effortLabel: string | null;
-  modelLabel: string;
-}) {
-  return (
-    <>
-      <span className="min-w-0 truncate font-medium text-foreground">
-        {modelLabel}
-      </span>
-      {effortLabel ? (
-        <span className="shrink-0 text-muted-foreground">{effortLabel}</span>
-      ) : null}
-      {below ? (
-        <ArrowDown01Icon
-          aria-hidden
-          className="size-3.5 shrink-0 text-muted-foreground"
-        />
-      ) : null}
-    </>
-  );
 }
 
 function ChatModelEffortMenu({
@@ -1915,7 +1856,6 @@ function ChatModelPicker({
     hasModels,
     modelLabel,
     showProfileModel,
-    popoverAlign,
     triggerLabel,
   } = resolveModelPickerState(props);
 
@@ -1991,7 +1931,7 @@ function ChatModelPicker({
   }, [modelPickerOpen, modelList]);
 
   return (
-    <div className="min-w-[4.5rem] shrink overflow-hidden">
+    <div className="min-w-12 shrink overflow-hidden">
       <Popover
         onOpenChange={(open) => {
           if (open) {
@@ -2004,20 +1944,20 @@ function ChatModelPicker({
       >
         <PopoverTrigger
           aria-label="Select model and effort"
-          className="flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-full px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted data-below:rounded-md"
-          data-below={props.optionsBelow || undefined}
+          className="flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-md px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted"
           disabled={disabled || !(hasModels || effort)}
           title={triggerLabel}
           type="button"
         >
-          <ModelPickerTriggerLabel
-            below={props.optionsBelow === true}
-            effortLabel={effortLabel}
-            modelLabel={modelLabel}
-          />
+          <span className="min-w-0 truncate text-foreground">{modelLabel}</span>
+          {effortLabel ? (
+            <span className="hidden shrink-0 text-muted-foreground @[24rem]/composer:inline">
+              {effortLabel}
+            </span>
+          ) : null}
         </PopoverTrigger>
         <PopoverContent
-          align={popoverAlign}
+          align="end"
           className="w-75 min-w-0 max-w-[92vw] overflow-hidden p-0"
         >
           <Command
@@ -2148,25 +2088,36 @@ function ChatComposerFullFooter({
   return (
     <>
       <div
-        aria-label={props.optionsBelow ? "Attachments" : "Composer options"}
-        className={composerToolbarClass}
+        aria-label="Composer options"
+        className="flex shrink-0 items-center"
         role="toolbar"
       >
         <ChatAttachmentButton
-          codeChat={props.optionsBelow === true}
+          codeChat={props.permission !== undefined}
           disabled={disabled}
         />
 
-        {props.optionsBelow ? null : (
-          <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
-        )}
+        {props.permission && !dictationActive ? (
+          <PermissionPicker textOnly {...props.permission} />
+        ) : null}
+
+        {props.planMode && !dictationActive ? (
+          <PlanChip
+            disabled={busy || disabled}
+            onLeave={props.onLeavePlanMode}
+          />
+        ) : null}
       </div>
 
       <div
         aria-label="Composer actions"
-        className="ml-auto flex shrink-0 items-center gap-1.5"
+        className="ml-auto flex min-w-0 items-center gap-1"
         role="toolbar"
       >
+        {dictationActive ? null : (
+          <ChatComposerModel busy={busy} disabled={disabled} props={props} />
+        )}
+
         {props.contextUsage ? (
           <ChatContextUsageRing
             sessionUsage={props.sessionUsage}
@@ -2194,31 +2145,6 @@ function ChatComposerFullFooter({
   );
 }
 
-/** The bar under the box, for `optionsBelow`. */
-function ChatComposerOptionsBar({
-  busy,
-  disabled,
-  props,
-}: {
-  busy: boolean;
-  disabled: boolean;
-  props?: ChatComposerFullProps;
-}) {
-  if (!props?.optionsBelow) {
-    return null;
-  }
-
-  return (
-    <div
-      aria-label="Composer options"
-      className="flex min-w-0 items-center gap-1 px-1 pt-1.5"
-      role="toolbar"
-    >
-      <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
-    </div>
-  );
-}
-
 /** Shows that plan mode is on. The X turns it off, but not during a reply. */
 function PlanChip({
   disabled,
@@ -2228,7 +2154,7 @@ function PlanChip({
   onLeave?: () => void;
 }) {
   return (
-    <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-muted pr-1 pl-2 font-medium text-[13px] text-foreground">
+    <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-foreground/5 pr-1 pl-2 font-medium text-[13px] text-foreground">
       <CheckListIcon aria-hidden className="size-3.5" strokeWidth={1.75} />
       Plan
       <button
@@ -2245,8 +2171,7 @@ function PlanChip({
   );
 }
 
-/** The model picker: in the box, or with `optionsBelow` in the bar under it, after the permission mode. */
-function ChatComposerOptions({
+function ChatComposerModel({
   busy,
   disabled,
   props,
@@ -2255,7 +2180,7 @@ function ChatComposerOptions({
   disabled: boolean;
   props: ChatComposerFullProps;
 }) {
-  const model = props.providerConfigured ? (
+  return props.providerConfigured ? (
     <ChatModelPicker busy={busy} disabled={disabled} props={props} />
   ) : (
     <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 px-3 font-medium text-amber-800 text-sm dark:text-amber-200">
@@ -2263,25 +2188,12 @@ function ChatComposerOptions({
       Offline
     </span>
   );
-
-  // Under the box the model sits at the right, as on the new session screen.
-  return props.optionsBelow ? (
-    <>
-      {props.permission ? <PermissionPicker {...props.permission} /> : null}
-      {props.planMode ? (
-        <PlanChip disabled={busy || disabled} onLeave={props.onLeavePlanMode} />
-      ) : null}
-      <div className="ml-auto flex min-w-0 justify-end">{model}</div>
-    </>
-  ) : (
-    model
-  );
 }
 
 /** Visible 32px face; ≥40px hit via pseudo. Keep transform in transition for press scale. */
 const composerSubmitButtonClassName = cn(
   composerHitTargetClass,
-  "size-8 shrink-0 rounded-full bg-primary text-primary-foreground shadow-none transition-[color,background-color,transform,opacity] hover:bg-primary/90 active:scale-[0.96] disabled:bg-foreground/10 disabled:text-muted-foreground disabled:opacity-100"
+  "size-8 shrink-0 rounded-full bg-primary text-primary-foreground shadow-none transition-[color,background-color,transform,opacity] hover:bg-primary/90 active:scale-[0.96] disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 dark:disabled:bg-foreground/10"
 );
 
 const composerAttachmentRemoveClassName = cn(
@@ -2532,7 +2444,7 @@ function ChatAttachmentButton({
                   type="button"
                   variant="ghost"
                 >
-                  <Add01Icon className="size-4" />
+                  <Add01Icon className="size-4.5" />
                 </Button>
               }
             />

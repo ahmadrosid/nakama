@@ -289,7 +289,7 @@ import {
   fetchRemoteOpenAIModels,
   getModelsForProviderInstance,
   isCostEstimated,
-  NETRA_MAX_OUTPUT_TOKENS,
+  netraMaxOutputTokens,
   readApiKeyForInstance,
   resolveCompactAtPercent,
   resolveModelLimits,
@@ -9004,8 +9004,7 @@ export class AgentService {
         saved?.contextWindow ?? reported.contextWindow ?? limits.contextWindow,
       maxOutputTokens:
         saved?.maxOutputTokens ??
-        reported.maxOutputTokens ??
-        NETRA_MAX_OUTPUT_TOKENS,
+        netraMaxOutputTokens(reported.maxOutputTokens),
     };
   }
 

@@ -277,7 +277,6 @@ export function ChatPageContent({
         onStop={stopStreaming}
         onSubmit={submitComposer}
         onThinkingEffortChange={handleThinkingEffortChange}
-        optionsBelow={sessionChannel === "code"}
         {...planComposerProps({
           channel: sessionChannel,
           onLeavePlanMode: () => {
@@ -290,12 +289,12 @@ export function ChatPageContent({
           },
           onPlan: startPlan,
           readOnly: readOnlySession || !session || !canPlan,
+          permission,
           permissionRequest,
           placeholder: isEmptyState ? composerEntry.placeholder : undefined,
           plan: agentPlan,
           planMode,
         })}
-        permission={permission}
         primarySupportsVision={activeModelSupportsVision}
         profileId={profileId}
         profileModelId={extractModelId(currentModelSelection)}
