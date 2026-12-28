@@ -137,8 +137,11 @@ function PermissionOptions({ canAsk, mode, onChange }: PermissionControl) {
   });
 }
 
-/** How much a code chat may do without asking, in the bar under its box. */
-export function PermissionPicker(permission: PermissionControl) {
+/** How much a code chat may do without asking. `textOnly` leaves out the icon, for the chat box. */
+export function PermissionPicker({
+  textOnly = false,
+  ...permission
+}: PermissionControl & { textOnly?: boolean }) {
   const { mode } = permission;
   const current = currentPermission(mode);
 
@@ -150,17 +153,20 @@ export function PermissionPicker(permission: PermissionControl) {
             aria-label={`Permissions: ${current.title}`}
             className={cn(
               PICKER_CLASS,
-              "shrink-0 font-medium text-muted-foreground"
+              "shrink-0 text-muted-foreground",
+              !textOnly && "font-medium"
             )}
             type="button"
           />
         }
       >
-        <current.icon
-          aria-hidden
-          className="size-3.5 shrink-0"
-          strokeWidth={1.75}
-        />
+        {textOnly ? null : (
+          <current.icon
+            aria-hidden
+            className="size-3.5 shrink-0"
+            strokeWidth={1.75}
+          />
+        )}
         {current.label}
       </DropdownMenuTrigger>
       <DropdownMenuContent

@@ -6,6 +6,7 @@ import {
   getDefaultModel,
   getModelsForProvider,
   modelSupportsVision,
+  resolveCompactAtPercent,
   resolveModel,
   resolveModelLimits,
 } from "./models";
@@ -299,6 +300,22 @@ describe("modelSupportsVision", () => {
     expect(
       modelSupportsVision("deepseek/deepseek-v4.1-flash", "command_code")
     ).toBe(false);
+  });
+});
+
+describe("resolveCompactAtPercent", () => {
+  test("is not set by default, and accepts whole numbers from 20 to 100", () => {
+    const read = (value?: string) =>
+      resolveCompactAtPercent({ NAKAMA_COMPACT_AT_PERCENT: value });
+
+    expect(read()).toBeUndefined();
+    expect(read(" ")).toBeUndefined();
+    expect(read("20")).toBe(20);
+    expect(read(" 100 ")).toBe(100);
+
+    for (const wrong of ["0", "19", "101", "-50", "50.5", "50%", "half"]) {
+      expect(() => read(wrong)).toThrow("NAKAMA_COMPACT_AT_PERCENT");
+    }
   });
 });
 
