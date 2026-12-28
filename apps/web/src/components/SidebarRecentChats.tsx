@@ -1,13 +1,12 @@
-import { Button } from "@nakama/ui/button";
-import { cn } from "@nakama/ui/utils";
-import { ArrowDown01Icon, PencilEdit02Icon } from "hugeicons-react";
 import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { SessionTarget } from "@/components/SidebarRecentChatRow";
 import { useRecentChatTree } from "@/components/SidebarRecentChatTree";
 import {
+  PinnedChats,
   RecentChatSearch,
   RecentChatsDialogs,
+  RecentsHeader,
   SessionRowSkeletons,
 } from "@/components/sidebar-recents";
 import { useActiveChatProfile } from "@/context/use-active-chat-profile";
@@ -27,62 +26,9 @@ import {
 import { navHrefForPage } from "@/lib/navigation";
 import { useSessionSearch } from "@/lib/session-list";
 import {
-  getInitialPinnedCollapsed,
   getInitialRecentsCollapsed,
-  SIDEBAR_PINNED_COLLAPSED_KEY,
   SIDEBAR_RECENTS_COLLAPSED_KEY,
 } from "@/lib/sidebar";
-
-function PinnedChats({
-  sessions,
-  renderSession,
-}: {
-  sessions: ReturnType<typeof useHistorySessionsQuery>["data"];
-  renderSession: (
-    session: ReturnType<typeof useHistorySessionsQuery>["data"][number]
-  ) => React.ReactNode;
-}) {
-  const { collapsed: pinnedCollapsed, toggle: togglePinned } =
-    useLocalStorageFlag(
-      SIDEBAR_PINNED_COLLAPSED_KEY,
-      getInitialPinnedCollapsed
-    );
-
-  return sessions.length > 0 ? (
-    <div className="mb-3">
-      <div className="group mb-1.5 flex shrink-0 items-center gap-1 px-2">
-        <button
-          aria-expanded={!pinnedCollapsed}
-          className="sidebar-nav-group-label mb-0 w-auto gap-1.5 px-0 text-sm"
-          onClick={togglePinned}
-          type="button"
-        >
-          <span>Pinned</span>
-          <ArrowDown01Icon
-            aria-hidden="true"
-            className={cn(
-              "sidebar-nav-group-chevron size-3.5 opacity-0 transition-[opacity,transform] group-focus-within:opacity-100 group-hover:opacity-100",
-              pinnedCollapsed && "-rotate-90"
-            )}
-            strokeWidth={1.75}
-          />
-        </button>
-      </div>
-      <div
-        aria-hidden={pinnedCollapsed}
-        className={cn(
-          "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
-          pinnedCollapsed ? "grid-rows-[0fr]" : "grid-rows-[1fr]"
-        )}
-        inert={pinnedCollapsed}
-      >
-        <div className="min-h-0 overflow-hidden">
-          {sessions.map((session) => renderSession(session))}
-        </div>
-      </div>
-    </div>
-  ) : null;
-}
 
 export function RecentChats() {
   const location = useLocation();
@@ -147,7 +93,7 @@ export function RecentChats() {
   const { orderedRecent, renderSession, renderTree, orderError } =
     useRecentChatTree(profileId, sessions, setRenameTarget, setDeleteTarget);
 
-  const renderList = (rows: typeof sessions, emptyText: string | null) => (
+  const renderList = (rows: typeof sessions, emptyText: string) => (
     <div className="no-scrollbar min-h-0 overflow-y-auto">
       {list.isLoading && <SessionRowSkeletons />}
       {list.error && (
@@ -157,7 +103,7 @@ export function RecentChats() {
             : "Couldn’t load recent chats."}
         </p>
       )}
-      {!(list.isLoading || list.error) && rows.length === 0 && emptyText && (
+      {!(list.isLoading || list.error) && rows.length === 0 && (
         <p className="px-3 py-2 text-muted-foreground text-xs">{emptyText}</p>
       )}
       {rows === orderedRecent
@@ -175,58 +121,26 @@ export function RecentChats() {
 
   return (
     <div className="mt-5 flex min-h-0 flex-1 flex-col">
-      <PinnedChats renderSession={renderSession} sessions={pinnedSessions} />
-      <div className="group mb-1.5 flex shrink-0 items-center gap-1 px-2">
-        <button
-          aria-expanded={!collapsed}
-          className="sidebar-nav-group-label mb-0 w-auto gap-1.5 px-0 text-sm"
-          onClick={toggle}
-          type="button"
-        >
-          <span>Recents</span>
-          <ArrowDown01Icon
-            aria-hidden="true"
-            className={cn(
-              "sidebar-nav-group-chevron size-3.5 opacity-0 transition-[opacity,transform] group-focus-within:opacity-100 group-hover:opacity-100",
-              collapsed && "-rotate-90"
-            )}
-            strokeWidth={1.75}
-          />
-        </button>
-        <div className="ml-auto flex items-center gap-1">
-          <Button
-            aria-label="New chat"
-            className="text-muted-foreground/55 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
-            nativeButton={false}
-            render={<Link to={navHrefForPage("chat", profileId)} />}
-            size="icon-sm"
-            title="New chat"
-            variant="ghost"
-          >
-            <PencilEdit02Icon
-              aria-hidden="true"
-              className="size-4"
-              strokeWidth={1.75}
-            />
-          </Button>
-        </div>
-      </div>
-      {!collapsed && sessions.length > 0 ? (
+      {sessions.length > 0 ? (
         <RecentChatSearch
           onChange={setSearch}
           search={search}
           searchQuery={searchQuery}
         />
       ) : null}
-      {!collapsed && searchQuery
-        ? renderList(
-            results.data.filter((session) => !session.pinned),
-            results.data.length === 0 ? "No chats match" : null
-          )
-        : null}
-      {searchQuery || collapsed
-        ? null
-        : renderList(orderedRecent, "No recent chats")}
+      {searchQuery ? (
+        renderList(results.data, "No chats match")
+      ) : (
+        <>
+          <PinnedChats renderRow={renderSession} rows={pinnedSessions} />
+          <RecentsHeader
+            collapsed={collapsed}
+            newChatHref={navHrefForPage("chat", profileId)}
+            onToggle={toggle}
+          />
+          {collapsed ? null : renderList(orderedRecent, "No recent chats")}
+        </>
+      )}
       <RecentChatsDialogs
         deleteTarget={deleteTarget}
         onDelete={async () => {

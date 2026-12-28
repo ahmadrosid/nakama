@@ -230,6 +230,7 @@ export function RecentChatRow({
   );
 }
 
+/** Above Pinned and Recents, because it finds chats in both. */
 export function RecentChatSearch({
   search,
   searchQuery,
@@ -240,27 +241,15 @@ export function RecentChatSearch({
   onChange: (value: string) => void;
 }) {
   return (
-    <div
-      className={cn("relative shrink-0 px-2", searchQuery ? "mb-0" : "mb-3")}
-    >
-      {search ? (
-        <button
-          aria-label="Clear search"
-          className="absolute top-1/2 right-4 -translate-y-1/2 text-muted-foreground"
-          onClick={() => onChange("")}
-          type="button"
-        >
-          <Cancel01Icon aria-hidden className="size-4" />
-        </button>
-      ) : (
-        <Search01Icon
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 right-4.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-        />
-      )}
+    <div className={cn("relative shrink-0", searchQuery ? "mb-2" : "mb-5")}>
+      <Search01Icon
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+        strokeWidth={1.75}
+      />
       <Input
         aria-label="Search chats"
-        className="border-border/60 bg-white pr-8 pl-2 shadow-none focus-visible:border-border/60 focus-visible:ring-0"
+        className="h-8.5 border-transparent bg-muted pr-8 pl-8 focus-visible:border-border focus-visible:ring-0 md:text-[13px] dark:bg-muted"
         maxLength={MAX_SESSION_SEARCH_LENGTH}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
@@ -272,6 +261,16 @@ export function RecentChatSearch({
         type="text"
         value={search}
       />
+      {search ? (
+        <button
+          aria-label="Clear search"
+          className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground"
+          onClick={() => onChange("")}
+          type="button"
+        >
+          <Cancel01Icon aria-hidden className="size-4" />
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -290,11 +289,11 @@ export function PinnedChats<T>({
     );
 
   return rows.length > 0 ? (
-    <div className="mb-3">
+    <div className="mb-5">
       <div className="group mb-1.5 flex shrink-0 items-center gap-1 px-2">
         <button
           aria-expanded={!pinnedCollapsed}
-          className="sidebar-nav-group-label mb-0 w-auto gap-1.5 px-0 font-medium text-sm"
+          className="sidebar-nav-group-label mb-0 w-auto gap-1.5 px-0 text-[13px]"
           onClick={togglePinned}
           type="button"
         >
@@ -337,7 +336,7 @@ export function RecentsHeader({
     <div className="group mb-1.5 flex shrink-0 items-center gap-1 px-2">
       <button
         aria-expanded={!collapsed}
-        className="sidebar-nav-group-label mb-0 w-auto gap-1.5 px-0 font-medium text-sm"
+        className="sidebar-nav-group-label mb-0 w-auto gap-1.5 px-0 text-[13px]"
         onClick={onToggle}
         type="button"
       >

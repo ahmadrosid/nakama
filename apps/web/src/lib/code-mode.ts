@@ -28,6 +28,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import type { PermissionControl } from "@/components/CodeModeComposerMenus";
 import type { FileUIPart } from "@/lib/ai-ui-types";
 import {
   CODING_AGENT_PROVIDER_PREFIX,
@@ -483,11 +484,16 @@ export function takeCodeBrowserPreview(sessionId: string): string | undefined {
   return url;
 }
 
-/** `/plan`, the Plan chip and the placeholder of a Code chat's composer. */
+/**
+ * What a Code chat's composer adds: `/plan`, the Plan chip, the permission mode
+ * and the placeholder. An open chat of any channel has the options bar too.
+ */
 export function planComposerProps({
   channel,
+  isEmptyState,
   onLeavePlanMode,
   onPlan,
+  permission,
   permissionRequest,
   plan,
   planMode,
@@ -495,19 +501,24 @@ export function planComposerProps({
   readOnly,
 }: {
   channel: AgentChannel;
+  isEmptyState: boolean;
   onLeavePlanMode: () => void;
   onPlan: (task: string, files: FileUIPart[]) => boolean;
+  permission: PermissionControl;
   permissionRequest: PermissionRequest | null;
   plan: string | null;
   planMode: boolean;
   placeholder?: string;
   readOnly: boolean;
 }) {
-  const canPlan = channel === "code" && !readOnly;
+  const codeChat = channel === "code";
+  const canPlan = codeChat && !readOnly;
 
   return {
     onLeavePlanMode,
     onPlan: canPlan ? onPlan : undefined,
+    optionsBelow: codeChat || !isEmptyState,
+    permission: codeChat ? permission : undefined,
     placeholder: permissionRequest
       ? "Or tell Nakama what to do instead..."
       : canPlan && planMode && plan

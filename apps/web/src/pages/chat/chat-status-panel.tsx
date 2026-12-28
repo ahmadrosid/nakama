@@ -8,11 +8,11 @@ import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
   AiBrain01Icon,
+  AppleReminderIcon,
   ArrowDown01Icon,
   File01Icon,
   Message01Icon,
   Plug01Icon,
-  TaskDaily01Icon,
 } from "hugeicons-react";
 import {
   createContext,
@@ -395,7 +395,7 @@ export function ChatStatusButton() {
       title={`Status (${isMacPlatform() ? "⇧⌘S" : "Ctrl+Shift+S"})`}
       variant="ghost"
     >
-      <TaskDaily01Icon aria-hidden className="size-4" />
+      <AppleReminderIcon aria-hidden className="size-4" />
     </Button>
   );
 }

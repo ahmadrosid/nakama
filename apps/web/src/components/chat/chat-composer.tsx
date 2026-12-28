@@ -219,11 +219,11 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
   onPlan?: (task: string, files: FileUIPart[]) => boolean;
   onThinkingEffortChange?: (effort: string) => void;
   /**
-   * Puts the permission mode and the model picker in a bar under the box, as
-   * Code mode's new session does. The box keeps the + and send buttons.
+   * Puts the model picker, and a code chat's permission mode, in a bar under
+   * the box. The box keeps the + and send buttons.
    */
   optionsBelow?: boolean;
-  /** The mode the bar shows, with `optionsBelow`. */
+  /** The mode the bar shows, with `optionsBelow`. Set only in a code chat. */
   permission?: PermissionControl;
   /** Shows the Plan chip in the bar, with `optionsBelow`. */
   planMode?: boolean;
@@ -323,6 +323,10 @@ function ChatComposerOfflineHint({
 const FULL_TEXTAREA_CLASS =
   "max-h-36 min-h-9 px-1 py-1 text-base leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground sm:min-h-8 sm:text-sm";
 
+/** As tall as the buttons beside it, so one line of text sits level with them. */
+const SINGLE_LINE_TEXTAREA_CLASS =
+  "max-h-36 min-h-9 px-1 py-1.5 text-base leading-6 [scrollbar-gutter:stable] placeholder:text-muted-foreground md:text-base";
+
 const MINIMAL_TEXTAREA_CLASS =
   "max-h-32 min-h-10 px-1 py-1.5 text-sm leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground";
 
@@ -341,7 +345,7 @@ function composerLayoutClasses(isMinimal: boolean, singleLine: boolean) {
       body: "block min-w-40 flex-1",
       footer: "contents",
       shell: composerShellSingleLineClass,
-      textarea: FULL_TEXTAREA_CLASS,
+      textarea: SINGLE_LINE_TEXTAREA_CLASS,
     };
   }
 
@@ -2178,18 +2182,10 @@ function ChatComposerFullFooter({
   dictationActive: boolean;
   onDictationActiveChange: (active: boolean) => void;
 }) {
-  const options = props.optionsBelow ? null : (
-    <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
-  );
-
   return (
     <>
       <div
-        aria-label={
-          props.optionsBelow || props.singleLine
-            ? "Attachments"
-            : "Composer options"
-        }
+        aria-label={props.optionsBelow ? "Attachments" : "Composer options"}
         className={cn(
           composerToolbarClass,
           props.singleLine && "-order-1 flex-none"
@@ -2197,20 +2193,21 @@ function ChatComposerFullFooter({
         role="toolbar"
       >
         <ChatAttachmentButton
-          codeChat={props.optionsBelow === true}
+          codeChat={props.permission !== undefined}
           disabled={disabled}
+          large={props.singleLine}
         />
 
-        {props.singleLine ? null : options}
+        {props.optionsBelow ? null : (
+          <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
+        )}
       </div>
 
       <div
         aria-label="Composer actions"
-        className="ml-auto flex max-w-full shrink-0 items-center gap-1.5"
+        className="ml-auto flex shrink-0 items-center gap-1.5"
         role="toolbar"
       >
-        {props.singleLine ? options : null}
-
         {props.contextUsage ? (
           <ChatContextUsageRing
             sessionUsage={props.sessionUsage}
@@ -2230,6 +2227,7 @@ function ChatComposerFullFooter({
             chatStatus={chatStatus}
             dictationActive={dictationActive}
             disabled={disabled}
+            large={props.singleLine}
             onStop={onStop}
           />
         )}
@@ -2255,7 +2253,7 @@ function ChatComposerOptionsBar({
   return (
     <div
       aria-label="Composer options"
-      className="flex min-w-0 items-center gap-1 px-1 pt-1.5"
+      className="-mx-1 flex min-w-0 items-center gap-1 px-1 pt-2"
       role="toolbar"
     >
       <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
@@ -2325,7 +2323,7 @@ function ChatComposerOptions({
 /** Visible 32px face; ≥40px hit via pseudo. Keep transform in transition for press scale. */
 const composerSubmitButtonClassName = cn(
   composerHitTargetClass,
-  "size-8 shrink-0 rounded-full bg-primary text-primary-foreground shadow-none transition-[color,background-color,transform,opacity] hover:bg-primary/90 active:scale-[0.96] disabled:bg-foreground/10 disabled:text-muted-foreground disabled:opacity-100"
+  "size-8 shrink-0 rounded-full bg-primary text-primary-foreground shadow-none transition-[color,background-color,transform,opacity] hover:bg-primary/90 active:scale-[0.96] disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 dark:disabled:bg-foreground/10"
 );
 
 const composerAttachmentRemoveClassName = cn(
@@ -2339,6 +2337,7 @@ function ChatComposerSubmitButton({
   canStop,
   dictationActive,
   disabled,
+  large = false,
   onStop,
 }: {
   chatStatus: ChatStatus;
@@ -2346,8 +2345,11 @@ function ChatComposerSubmitButton({
   canStop: boolean;
   dictationActive: boolean;
   disabled: boolean;
+  /** 36px instead of 32px, for the one-row box. */
+  large?: boolean;
   onStop?: () => void;
 }) {
+  const className = cn(composerSubmitButtonClassName, large && "size-9");
   const controller = usePromptInputController();
   const attachments = usePromptInputAttachments();
   const { prefix: commandPrefix } = useContext(CommandPrefixContext);
@@ -2363,7 +2365,7 @@ function ChatComposerSubmitButton({
     return (
       <Button
         aria-label="Stop response"
-        className={composerSubmitButtonClassName}
+        className={className}
         disabled={disabled}
         onClick={onStop}
         size="icon-sm"
@@ -2377,11 +2379,11 @@ function ChatComposerSubmitButton({
   return (
     <PromptInputSubmit
       aria-label={busy && hasContent ? "Queue message" : "Send message"}
-      className={composerSubmitButtonClassName}
+      className={className}
       disabled={disabled || !hasContent}
       status={chatStatus}
     >
-      <ArrowUp02Icon className="size-4" />
+      <ArrowUp02Icon className={large ? "size-4.5" : "size-4"} />
     </PromptInputSubmit>
   );
 }
@@ -2516,9 +2518,12 @@ function addFilesShortcutLabel(): string {
 function ChatAttachmentButton({
   codeChat,
   disabled,
+  large = false,
 }: {
   codeChat: boolean;
   disabled: boolean;
+  /** 36px instead of 32px, for the one-row box. */
+  large?: boolean;
 }) {
   const attachments = usePromptInputAttachments();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -2568,7 +2573,8 @@ function ChatAttachmentButton({
                   aria-label="Add attachment"
                   className={cn(
                     composerIconButtonClass,
-                    "size-8 bg-transparent text-foreground hover:bg-muted"
+                    "bg-transparent text-foreground hover:bg-muted",
+                    large ? "size-9" : "size-8"
                   )}
                   disabled={disabled}
                   ref={triggerRef}
@@ -2576,7 +2582,7 @@ function ChatAttachmentButton({
                   type="button"
                   variant="ghost"
                 >
-                  <Add01Icon className="size-4" />
+                  <Add01Icon className={large ? "size-5" : "size-4"} />
                 </Button>
               }
             />

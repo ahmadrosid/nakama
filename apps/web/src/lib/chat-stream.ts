@@ -1146,7 +1146,7 @@ export const composerShellClass = cn(
 /** One row: +, text, actions. The actions wrap under the text when the box is too narrow. */
 export const composerShellSingleLineClass = cn(
   composerShellClass,
-  "[&_[data-slot=input-group]]:flex-row [&_[data-slot=input-group]]:flex-wrap [&_[data-slot=input-group]]:items-end [&_[data-slot=input-group]]:gap-1.5 [&_[data-slot=input-group]]:p-1.5 sm:[&_[data-slot=input-group]]:p-1.5"
+  "[&_[data-slot=input-group]]:flex-row [&_[data-slot=input-group]]:flex-wrap [&_[data-slot=input-group]]:items-end [&_[data-slot=input-group]]:gap-1 [&_[data-slot=input-group]]:p-2.5"
 );
 
 export const composerShellCompactClass =
