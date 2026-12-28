@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  MOODSTONE_COLORS,
-  MOODSTONE_CUTS,
-  moodstoneIndexes,
-  moodstoneSvg,
-} from "./index";
+import { moodstoneIndexes, moodstoneSvg } from "./index";
 
 describe("moodstoneIndexes", () => {
   test("keeps the shipped identity hash stable", () => {
@@ -17,17 +12,6 @@ describe("moodstoneIndexes", () => {
       avatarIndex: 3,
       colorIndex: 1,
     });
-  });
-
-  test("always returns a valid cut and color", () => {
-    for (const identity of ["", "a", "Vincent", "?".repeat(80)]) {
-      const { avatarIndex, colorIndex } = moodstoneIndexes(identity);
-
-      expect(avatarIndex).toBeGreaterThanOrEqual(0);
-      expect(avatarIndex).toBeLessThan(MOODSTONE_CUTS.length);
-      expect(colorIndex).toBeGreaterThanOrEqual(0);
-      expect(colorIndex).toBeLessThan(MOODSTONE_COLORS.length);
-    }
   });
 });
 

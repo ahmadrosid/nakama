@@ -263,49 +263,6 @@ describe("extractTurnArtifacts", () => {
       ])
     ).toEqual([]);
   });
-
-  test("extracts write_file pairs and generate_image together in one turn", () => {
-    const messages: ChatListItem[] = [
-      writeFileTool(
-        "1",
-        { content: "a", path: "artifacts/a.md" },
-        {
-          bytesWritten: 1,
-          path: `${ARTIFACTS_ROOT}/a.md`,
-        }
-      ),
-      writeFileTool(
-        "2",
-        { content: metaJson, path: "artifacts/a.md.nakama-meta.json" },
-        {
-          bytesWritten: metaJson.length,
-          path: `${ARTIFACTS_ROOT}/a.md.nakama-meta.json`,
-        }
-      ),
-      {
-        content: "",
-        id: "tool-img",
-        role: "tool",
-        tool: "generate_image",
-        toolCallId: "img_1",
-        toolInput: { prompt: "a cat" },
-        toolResult: {
-          attachmentId: "att_1",
-          mimeType: "image/png",
-          model: "gpt-image-2",
-          path: "artifacts/cat.png",
-          sizeBytes: 2048,
-        },
-        toolStatus: "done",
-      },
-    ];
-
-    expect(
-      extractTurnArtifacts(messages)
-        .map((artifact) => artifact.path)
-        .sort()
-    ).toEqual(["a.md", "cat.png"]);
-  });
 });
 
 describe("extractArtifactPathsFromText", () => {

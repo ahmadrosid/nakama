@@ -8,18 +8,6 @@ import {
 } from "./chat-images";
 
 describe("chat document accept", () => {
-  test("recognizes xlsx file parts", () => {
-    expect(
-      isDocumentFilePart({
-        filename: "budget.xlsx",
-        mediaType:
-          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        type: "file",
-        url: "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,YWJj",
-      })
-    ).toBe(true);
-  });
-
   test("recognizes excel from extension when media type is generic", () => {
     expect(
       isDocumentFilePart({

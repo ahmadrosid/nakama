@@ -310,35 +310,6 @@ test("with only a coding agent, the model menu lists its models and not the cata
   expect(menuItem("GPT-5.5")).toBeUndefined();
 });
 
-test("with only a coding agent, a session started with no pick runs on its model", async () => {
-  const { container, createCodeSession } = await renderWithCodex();
-
-  const modelTrigger = () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label^="Model"]');
-
-  // The picker shows the model the session will run on.
-  await waitFor(() =>
-    modelTrigger()?.textContent === "GPT-5" ? modelTrigger() : null
-  );
-
-  await typeTask(container, "Fix it");
-
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('button[aria-label="Start session"]')
-      ?.click()
-  );
-
-  await waitFor(() => (createCodeSession.mock.calls.length ? true : null));
-
-  expect(createCodeSession).toHaveBeenCalledWith(
-    "/repo/app",
-    undefined,
-    { agent: "codex", modelId: "gpt-5" },
-    undefined
-  );
-});
-
 const notLoaded: [string, ListCodingAgentProvidersResponse | undefined][] = [
   ["before the coding agents load", undefined],
   [

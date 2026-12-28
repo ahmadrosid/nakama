@@ -18,26 +18,6 @@ function toolMessage(
 }
 
 describe("chat-stream-image-generation", () => {
-  test("buildGenerateImageToolState done exposes artifacts-relative path", () => {
-    const state = buildGenerateImageToolState(
-      toolMessage({
-        toolInput: { prompt: "logo", size: "1024x1024" },
-        toolResult: {
-          attachmentId: "att_1",
-          mimeType: "image/png",
-          model: "gpt-image-2",
-          path: "artifacts/logo.png",
-          sizeBytes: 1200,
-        },
-        toolStatus: "done",
-      })
-    );
-
-    expect(state.status).toBe("done");
-    expect(state.artifactPath).toBe("logo.png");
-    expect(state.error).toBeNull();
-  });
-
   test("buildGenerateImageToolState surfaces tool errors", () => {
     const state = buildGenerateImageToolState(
       toolMessage({

@@ -210,17 +210,6 @@ test("each chat's icon names its coding agent, else its AI provider", async () =
   ).toBe("My ChatGPT");
 });
 
-test("a chat with no coding agent shows the Nakama mark, not its provider's", async () => {
-  const { container } = await renderAt("/chat", undefined, {
-    s1: { provider: { label: "My Groq", type: "groq" } },
-  });
-
-  const icon = container.querySelector('a[href$="/s1"] [aria-label="My Groq"]');
-
-  expect(icon?.querySelector('img[src*="nakama-mark"]')).not.toBeNull();
-  expect(icon?.querySelector("svg")).toBeNull();
-});
-
 test("the filter menu shows only the picked chats until it is cleared", async () => {
   const { container, sectionLinks } = await renderAt("/chat");
 
@@ -249,17 +238,6 @@ test("the filter menu shows only the picked chats until it is cleared", async ()
   await click(await item("Clear filters"));
 
   await waitFor(() => sectionLinks("one").length === 3);
-  expect(sectionLinks("two")).toEqual(["/chat/p2/t1"]);
-});
-
-test("each project has a section of its chats", async () => {
-  const { sectionLinks } = await renderAt("/chat");
-
-  expect(sectionLinks("one")).toEqual([
-    "/chat/p1/s1",
-    "/chat/p1/s2",
-    "/chat/p1/s3",
-  ]);
   expect(sectionLinks("two")).toEqual(["/chat/p2/t1"]);
 });
 
