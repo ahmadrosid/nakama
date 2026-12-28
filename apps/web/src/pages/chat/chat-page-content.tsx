@@ -149,7 +149,6 @@ export function ChatPageContent({
     providerConfigured,
     providerModelGroups,
     currentModelSelection,
-    activeModelSupportsVision,
     thinkingEffortVisible,
     thinkingEffort,
     thinkingEffortDisabled,
@@ -295,7 +294,6 @@ export function ChatPageContent({
           plan: agentPlan,
           planMode,
         })}
-        primarySupportsVision={activeModelSupportsVision}
         profileId={profileId}
         profileModelId={extractModelId(currentModelSelection)}
         promptHistoryRef={promptHistoryRef}
