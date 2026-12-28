@@ -70,17 +70,24 @@ function useAcpSettings({
   });
 
   const settings: AcpSessionSetting[] = query.data?.settings ?? [];
-  const { mutate } = mutation;
+  const { mutate, mutateAsync } = mutation;
 
   const setSetting = useCallback(
     (configId: string, value: string) => mutate({ configId, value }),
     [mutate]
   );
 
+  /** Like `setSetting`, for a caller that must wait for the agent. */
+  const saveSetting = useCallback(
+    (configId: string, value: string) => mutateAsync({ configId, value }),
+    [mutateAsync]
+  );
+
   return {
     effort: settings.find((setting) => setting.category === "thought_level"),
     isSaving: mutation.isPending,
     model: settings.find((setting) => setting.category === "model"),
+    saveSetting,
     setSetting,
   };
 }
@@ -102,7 +109,7 @@ export function useAcpChatControls({
   profileId,
   sessionId,
 }: UseAcpChatControlsOptions) {
-  const { effort, isSaving, model, setSetting } = useAcpSettings({
+  const { effort, isSaving, model, saveSetting, setSetting } = useAcpSettings({
     agentKey,
     enabled,
     profileId,
@@ -135,6 +142,18 @@ export function useAcpChatControls({
     [model, setSetting]
   );
 
+  /** Like `setModel`, for a caller that must wait for the agent. */
+  const saveModel = useCallback(
+    async (selection: string) => {
+      const decoded = decodeModelSelection(selection);
+
+      if (model && decoded) {
+        await saveSetting(model.id, decoded.modelId);
+      }
+    },
+    [model, saveSetting]
+  );
+
   const setEffort = useCallback(
     (value: string) => {
       if (effort) {
@@ -154,6 +173,7 @@ export function useAcpChatControls({
       hasEffort: Boolean(effort),
       isSaving,
       providerModelGroups,
+      saveModel,
       setEffort,
       setModel,
     }),
@@ -163,6 +183,7 @@ export function useAcpChatControls({
       isSaving,
       model,
       providerModelGroups,
+      saveModel,
       setEffort,
       setModel,
     ]

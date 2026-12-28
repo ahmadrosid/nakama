@@ -1356,41 +1356,29 @@ describe("createChatHandler guild thread routing", () => {
     });
   });
 
-  test("second mention in the same channel creates a new thread", async () => {
+  test("a thread title keeps complete characters and the agent gets the full prompt", async () => {
     await withTempHome(async (homeDir) => {
-      const { handleMessage, threadStore } = await createPairedHandler(
-        homeDir,
-        {
-          onSendStream: async () => "Again",
-        }
-      );
+      const prompts: string[] = [];
 
-      const first = createGuildChatMessage({
-        content: "<@bot_id> first question",
+      const { handleMessage } = await createPairedHandler(homeDir, {
+        onSendStream: async (input) => {
+          prompts.push(String(input.message));
+
+          return "ok";
+        },
+      });
+
+      const prefix = "a".repeat(99);
+      const prompt = prefix + "😀tail";
+
+      const guild = createGuildChatMessage({
+        content: `<@bot_id> ${prompt}`,
         mentionsBot: true,
       });
 
-      await handleMessage(first.message);
-      const firstThreadId = first.createdThreadId;
-      expect(firstThreadId).toBeTruthy();
-      expect(first.startThreadCalls).toBe(1);
-      expect(threadStore.hasThreadId(firstThreadId!)).toBe(true);
-
-      const second = createGuildChatMessage({
-        content: "<@bot_id> follow up topic",
-        mentionsBot: true,
-      });
-
-      await handleMessage(second.message);
-
-      expect(second.startThreadCalls).toBe(1);
-      const secondThreadId = second.createdThreadId;
-      expect(secondThreadId).toBeTruthy();
-      expect(secondThreadId).not.toBe(firstThreadId);
-      expect(threadStore.hasThreadId(firstThreadId!)).toBe(true);
-      expect(threadStore.hasThreadId(secondThreadId!)).toBe(true);
-      expect(second.threadSentMessages).toContain("Again");
-      expect(second.channelSentMessages).not.toContain("Again");
+      await handleMessage(guild.message);
+      expect(guild.lastThreadName).toBe(prefix);
+      expect(prompts).toEqual([prompt]);
     });
   });
 

@@ -19,10 +19,12 @@ const REQUIRED_BUILTIN_TOOLS = [
 
 function createApp() {
   const agent = {
-    listProfiles: async () => ({ profiles: [{ id: "default" }] }),
-    listTools: async () => ({
-      tools: [{ id: "tool_custom_scraper", name: "custom_scraper" }],
-    }),
+    profiles: {
+      listProfiles: async () => ({ profiles: [{ id: "default" }] }),
+      listTools: async () => ({
+        tools: [{ id: "tool_custom_scraper", name: "custom_scraper" }],
+      }),
+    },
     providerConfigured: true,
   };
 

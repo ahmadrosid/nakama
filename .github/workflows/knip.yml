@@ -4,9 +4,9 @@ on:
   # Lets a merge queue test the merged result. Does nothing until one is on.
   merge_group:
   pull_request:
+    # No path filter: main requires this check, and a filtered workflow never
+    # reports, so the PR could not merge.
     types: [opened, synchronize, reopened, ready_for_review]
-    # Markdown-only PRs change no code.
-    paths-ignore: ["**.md", ".agents/**", "docs/**", "scripts/**", "assets/**"]
   push:
     branches: ["main"]
     # On main only React Doctor runs, and it reads only React code.

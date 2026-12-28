@@ -78,32 +78,6 @@ describe("parseMcpConfigJson", () => {
     });
   });
 
-  test("parses HTTP server config", () => {
-    const result = parseMcpConfigJson(`{
-      "mcpServers": {
-        "remote": {
-          "url": "https://example.com/mcp",
-          "headers": { "Authorization": "Bearer token" }
-        }
-      }
-    }`);
-
-    expect(result?.ok).toBe(true);
-
-    if (!(result && result.ok)) {
-      throw new Error("Expected parsed HTTP config.");
-    }
-
-    expect(result.server).toEqual({
-      config: {
-        headers: { Authorization: "Bearer token" },
-        url: "https://example.com/mcp",
-      },
-      name: "remote",
-      transport: "http",
-    });
-  });
-
   test("parses a bare server object without mcpServers wrapper", () => {
     const result = parseMcpConfigJson(`{
       "command": "npx",

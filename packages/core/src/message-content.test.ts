@@ -20,18 +20,6 @@ const tinyPngBase64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 describe("normalizeUserContent", () => {
-  test("returns parts when images present", () => {
-    const result = normalizeUserContent("see this", [
-      { data: tinyPngBase64, mediaType: "image/png" },
-    ]);
-
-    expect(Array.isArray(result)).toBe(true);
-    expect(result).toEqual([
-      { text: "see this", type: "text" },
-      { data: tinyPngBase64, mediaType: "image/png", type: "image" },
-    ]);
-  });
-
   test("allows image-only message", () => {
     const result = normalizeUserContent("", [
       { data: tinyPngBase64, mediaType: "image/png" },

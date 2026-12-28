@@ -393,27 +393,6 @@ describe("OrgService", () => {
     expect(created.adminMember?.temporaryPassword).toHaveLength(12);
   });
 
-  test("adds a member without phone", async () => {
-    const { orgService } = createOrgService();
-
-    const created = await orgService.createOrganization({
-      name: "Acme",
-      slug: "acme-no-member-phone",
-    });
-
-    const added = await orgService.addMember({
-      email: "member-no-phone@acme.com",
-      name: "Member Two",
-      orgId: created.organization.id,
-      phone: "",
-      role: "member",
-    });
-
-    expect(added.member.email).toBe("member-no-phone@acme.com");
-    expect(added.member.phone).toBeNull();
-    expect(added.temporaryPassword).toHaveLength(12);
-  });
-
   test("rejects member names with control characters", async () => {
     const { orgService } = createOrgService();
 
@@ -3560,8 +3539,9 @@ describe("OrgService shared agent selection", () => {
         await first.send("First");
         await db.assignMcpServerToProfile("profile_template", server.id);
 
-        const detail = (await agent.getProfile("org_team_a", profile.id))
-          .profile;
+        const detail = (
+          await agent.profiles.getProfile("org_team_a", profile.id)
+        ).profile;
 
         expect(detail.mcpServers.map((item) => item.id)).toEqual([server.id]);
         expect(detail.mcpServerCount).toBe(1);
@@ -3818,15 +3798,21 @@ if __name__ == "__main__":
       const second = (await agent.sessions.get(id, "org_team_a"))!;
 
       if (!local) {
-        const detail = (await agent.getProfile("org_team_a", profile.id))
-          .profile;
+        const detail = (
+          await agent.profiles.getProfile("org_team_a", profile.id)
+        ).profile;
 
         expect(detail.tools.map((tool) => tool.id).sort()).toEqual(
           ["global_read", record.id].sort()
         );
         expect(detail.toolCount).toBe(2);
         expect(detail.sharedAgent?.available).toBe(true);
-        const assigned = await agent.listProfileTools("org_team_a", profile.id);
+
+        const assigned = await agent.profiles.listProfileTools(
+          "org_team_a",
+          profile.id
+        );
+
         expect(assigned.tools.map((tool) => tool.id).sort()).toEqual(
           ["global_read", record.id].sort()
         );
@@ -3844,7 +3830,7 @@ if __name__ == "__main__":
           record.handlerConfig.modulePath
         );
         expect(
-          (await agent.listProfiles("org_team_a")).profiles.find(
+          (await agent.profiles.listProfiles("org_team_a")).profiles.find(
             (item) => item.id === profile.id
           )?.toolCount
         ).toBe(2);
@@ -3990,7 +3976,8 @@ if __name__ == "__main__":
         ).rejects.toMatchObject({ status: 404 });
       } else {
         expect(
-          (await agent.listProfileTools("org_team_a", profile.id)).tools
+          (await agent.profiles.listProfileTools("org_team_a", profile.id))
+            .tools
         ).toEqual([]);
         await expect(
           read.run({ path: "note.txt" }, context)

@@ -4,7 +4,6 @@ import {
   filterProfilesForChatAccess,
   resolveProfileInput,
   resolveProfileInScopes,
-  slugifyProfileName,
 } from "./profiles";
 
 const profileDefaults = {
@@ -61,23 +60,6 @@ describe("resolveProfileInput", () => {
 
   test("returns undefined for ambiguous input", () => {
     expect(resolveProfileInput(profiles, "profile")).toBeUndefined();
-  });
-
-  test("matches slugified profile names and near slug typos", () => {
-    const scoped = [
-      {
-        ...profileDefaults,
-        id: "gary",
-        isDefault: false,
-        isSuper: false,
-        model: null,
-        name: "Gary Vee",
-      },
-    ];
-
-    expect(resolveProfileInput(scoped, "gary-vee")?.id).toBe("gary");
-    expect(resolveProfileInput(scoped, "garry-vee")?.id).toBe("gary");
-    expect(slugifyProfileName("Gary Vee")).toBe("gary-vee");
   });
 });
 

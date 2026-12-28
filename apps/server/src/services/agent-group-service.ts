@@ -73,7 +73,7 @@ export class AgentGroupService {
     private readonly db: Pick<DatabaseAdapter, "getOrgMember" | "getUserById">,
     private readonly agent: Pick<
       AgentService,
-      "generateSessionTitle" | "listProfiles" | "runGroupTurn"
+      "generateSessionTitle" | "profiles" | "runGroupTurn"
     >
   ) {}
 
@@ -710,7 +710,7 @@ export class AgentGroupService {
       return { profiles: [] };
     }
 
-    const { profiles } = await this.agent.listProfiles(orgId);
+    const { profiles } = await this.agent.profiles.listProfiles(orgId);
 
     return {
       orgRole: member.role,

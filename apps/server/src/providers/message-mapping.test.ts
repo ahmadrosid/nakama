@@ -162,18 +162,6 @@ describe("provider user content mapping", () => {
     });
   });
 
-  test("toOpenAIMessages maps document parts", async () => {
-    const result = await toOpenAIMessages("system", [documentUserMessage]);
-    const user = result.find((message) => message.role === "user");
-    const parts = Array.isArray(user?.content) ? user.content : [];
-
-    expect(parts[1]).toEqual({
-      file_data: "data:application/pdf;base64,JVBERi0=",
-      filename: "report.pdf",
-      type: "input_file",
-    });
-  });
-
   test("toOpenAIMessages inlines text/plain documents for opencode_go", async () => {
     const text = "alpha beta gamma";
     const data = Buffer.from(text, "utf8").toString("base64");

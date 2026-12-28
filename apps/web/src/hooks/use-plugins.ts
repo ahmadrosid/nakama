@@ -12,12 +12,7 @@ import type {
   ToolSummary,
   UpdateOrgPluginRequest,
 } from "@nakama/core/contract";
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/context/use-auth";
 import { client } from "@/lib/client";
 import { canAccessIntegrationsPage } from "@/lib/navigation";
@@ -247,35 +242,15 @@ export function useSavePluginAgentAccess() {
   });
 }
 
-function orgPluginsQueryOptions(orgId: string) {
-  return queryOptions({
-    queryFn: () => client.listOrgPlugins(orgId),
-    queryKey: queryKeys.plugins.all(orgId),
-  });
-}
-
-function orgPluginQueryOptions(orgId: string, pluginId: string) {
-  return queryOptions({
-    queryFn: () => client.getOrgPlugin(pluginId, orgId),
-    queryKey: queryKeys.plugins.detail(orgId, pluginId),
-  });
-}
-
-function pluginReleasesQueryOptions() {
-  return queryOptions({
-    queryFn: () => client.listPluginReleases(),
-    queryKey: queryKeys.plugins.releases,
-  });
-}
-
 export function useOrgPlugins() {
   const { activeOrg } = useAuth();
   const orgId = activeOrg?.id ?? "";
   const allowed = canAccessIntegrationsPage(activeOrg?.role);
 
   return useQuery({
-    ...orgPluginsQueryOptions(orgId),
     enabled: Boolean(orgId) && allowed,
+    queryFn: () => client.listOrgPlugins(orgId),
+    queryKey: queryKeys.plugins.all(orgId),
     select: (data) => data.plugins,
   });
 }
@@ -290,10 +265,7 @@ export function useOfficialPlugins() {
 export function useInstallOfficialPlugin() {
   return usePluginMutation(
     (pluginId: string, orgId) => client.installOfficialPlugin(pluginId, orgId),
-    async ({ orgId, queryClient }) => {
-      await invalidateOrgPlugins(queryClient, orgId);
-      await invalidateQueries(queryClient, queryKeys.plugins.releases);
-    }
+    invalidatePluginCatalog
   );
 }
 
@@ -304,8 +276,7 @@ export function useInstallLocalPlugin() {
     mutationFn: (input: InstallLocalPluginRequest) =>
       client.installLocalPlugin(input),
     onSettled: async (_data, _error, input) => {
-      await invalidateOrgPlugins(queryClient, input.orgId);
-      await invalidateQueries(queryClient, queryKeys.plugins.releases);
+      await invalidatePluginCatalog(queryClient, input.orgId);
     },
   });
 }
@@ -324,8 +295,7 @@ export function useReinstallOfficialPlugin() {
       ),
     onMutate: () => ({ orgId }),
     onSettled: async (_data, _error, _variables, context) => {
-      await invalidateOrgPlugins(queryClient, context?.orgId ?? orgId);
-      await invalidateQueries(queryClient, queryKeys.plugins.releases);
+      await invalidatePluginCatalog(queryClient, context?.orgId ?? orgId);
     },
   });
 }
@@ -336,8 +306,9 @@ export function useOrgPlugin(pluginId: string | undefined) {
   const allowed = canAccessIntegrationsPage(activeOrg?.role);
 
   return useQuery({
-    ...orgPluginQueryOptions(orgId, pluginId ?? ""),
     enabled: Boolean(orgId && pluginId) && allowed,
+    queryFn: () => client.getOrgPlugin(pluginId ?? "", orgId),
+    queryKey: queryKeys.plugins.detail(orgId, pluginId ?? ""),
   });
 }
 
@@ -352,8 +323,9 @@ export function usePluginUpdates(enabled: boolean) {
 
 export function usePluginReleases(enabled: boolean) {
   return useQuery({
-    ...pluginReleasesQueryOptions(),
     enabled,
+    queryFn: () => client.listPluginReleases(),
+    queryKey: queryKeys.plugins.releases,
   });
 }
 
@@ -427,14 +399,23 @@ function invalidateOrgPlugins(
   );
 }
 
+async function invalidatePluginCatalog(
+  queryClient: ReturnType<typeof useQueryClient>,
+  orgId: string
+) {
+  await invalidateQueries(queryClient, queryKeys.plugins.releases);
+
+  if (orgId) {
+    await invalidateOrgPlugins(queryClient, orgId);
+  }
+}
+
 function usePluginMutation<TVariables, TData>(
   mutationFn: (variables: TVariables, orgId: string) => Promise<TData>,
-  onSuccess?: (input: {
-    data: TData;
-    orgId: string;
-    queryClient: ReturnType<typeof useQueryClient>;
-    variables: TVariables;
-  }) => Promise<void>
+  refresh?: (
+    queryClient: ReturnType<typeof useQueryClient>,
+    orgId: string
+  ) => Promise<void>
 ) {
   const queryClient = useQueryClient();
   const { activeOrg } = useAuth();
@@ -442,13 +423,15 @@ function usePluginMutation<TVariables, TData>(
 
   return useMutation({
     mutationFn: (variables: TVariables) => mutationFn(variables, orgId),
-    onSuccess: onSuccess
-      ? async (data, variables) => {
-          await onSuccess({ data, orgId, queryClient, variables });
-        }
+    // The active organization can change while the request is pending.
+    onMutate: () => ({ orgId }),
+    onSuccess: refresh
+      ? (_data, _variables, context) => refresh(queryClient, context.orgId)
       : undefined,
   });
 }
+
+type PluginRevision = { expectedRevision: number; pluginId: string };
 
 export function usePreviewPluginPackage() {
   return usePluginMutation((request: PluginPackageRequest) =>
@@ -460,13 +443,7 @@ export function useInstallPluginPackage() {
   return usePluginMutation(
     (request: InstallPluginPackageRequest) =>
       client.installPluginPackage(request),
-    async ({ orgId, queryClient }) => {
-      await invalidateQueries(queryClient, queryKeys.plugins.releases);
-
-      if (orgId) {
-        await invalidateOrgPlugins(queryClient, orgId);
-      }
-    }
+    invalidatePluginCatalog
   );
 }
 
@@ -474,13 +451,7 @@ export function useRemovePluginRelease() {
   return usePluginMutation(
     ({ pluginId, version }: { pluginId: string; version: string }) =>
       client.removePluginRelease(pluginId, version),
-    async ({ orgId, queryClient }) => {
-      await invalidateQueries(queryClient, queryKeys.plugins.releases);
-
-      if (orgId) {
-        await invalidateOrgPlugins(queryClient, orgId);
-      }
-    }
+    invalidatePluginCatalog
   );
 }
 
@@ -488,39 +459,23 @@ export function useInstallOrgPlugin() {
   return usePluginMutation(
     ({ pluginId, version }: { pluginId: string; version?: string }, orgId) =>
       client.installOrgPlugin(pluginId, version ? { version } : {}, orgId),
-    async ({ orgId, queryClient }) => {
-      await invalidateOrgPlugins(queryClient, orgId);
-    }
+    invalidateOrgPlugins
   );
 }
 
 export function useEnableOrgPlugin() {
   return usePluginMutation(
-    (
-      {
-        expectedRevision,
-        pluginId,
-      }: { expectedRevision: number; pluginId: string },
-      orgId
-    ) => client.enableOrgPlugin(pluginId, expectedRevision, orgId),
-    async ({ orgId, queryClient }) => {
-      await invalidateOrgPlugins(queryClient, orgId);
-    }
+    ({ expectedRevision, pluginId }: PluginRevision, orgId) =>
+      client.enableOrgPlugin(pluginId, expectedRevision, orgId),
+    invalidateOrgPlugins
   );
 }
 
 export function useDisableOrgPlugin() {
   return usePluginMutation(
-    (
-      {
-        expectedRevision,
-        pluginId,
-      }: { expectedRevision: number; pluginId: string },
-      orgId
-    ) => client.disableOrgPlugin(pluginId, expectedRevision, orgId),
-    async ({ orgId, queryClient }) => {
-      await invalidateOrgPlugins(queryClient, orgId);
-    }
+    ({ expectedRevision, pluginId }: PluginRevision, orgId) =>
+      client.disableOrgPlugin(pluginId, expectedRevision, orgId),
+    invalidateOrgPlugins
   );
 }
 
@@ -535,31 +490,17 @@ export function usePreviewOrgPluginUpdate() {
 
 export function useUpdateOrgPlugin() {
   return usePluginMutation(
-    (
-      {
-        pluginId,
-        request,
-      }: { pluginId: string; request: UpdateOrgPluginRequest },
-      orgId
-    ) => client.updateOrgPlugin(pluginId, request, orgId),
-    async ({ orgId, queryClient }) => {
-      await invalidateOrgPlugins(queryClient, orgId);
-    }
+    (input: { pluginId: string; request: UpdateOrgPluginRequest }, orgId) =>
+      client.updateOrgPlugin(input.pluginId, input.request, orgId),
+    invalidateOrgPlugins
   );
 }
 
 export function useUninstallOrgPlugin() {
   return usePluginMutation(
-    (
-      {
-        expectedRevision,
-        pluginId,
-      }: { expectedRevision: number; pluginId: string },
-      orgId
-    ) => client.uninstallOrgPlugin(pluginId, expectedRevision, orgId),
-    async ({ orgId, queryClient }) => {
-      await invalidateOrgPlugins(queryClient, orgId);
-    }
+    ({ expectedRevision, pluginId }: PluginRevision, orgId) =>
+      client.uninstallOrgPlugin(pluginId, expectedRevision, orgId),
+    invalidateOrgPlugins
   );
 }
 
@@ -567,9 +508,7 @@ export function useDeleteRetainedPluginData() {
   return usePluginMutation(
     (request: DeleteRetainedPluginDataRequest) =>
       client.deleteRetainedPluginData(request),
-    async ({ queryClient, variables }) => {
-      await invalidateOrgPlugins(queryClient, variables.orgId);
-    }
+    invalidateOrgPlugins
   );
 }
 
@@ -645,24 +584,17 @@ export function resolvePluginPageView(input: {
   return "page";
 }
 
+const PAGE_STATE_MESSAGES = {
+  disabled: "This plugin is off",
+  failed: "This plugin didn't load",
+  loading: "Loading plugin",
+  page: "Loading plugin",
+  unauthorized: "You can't open this plugin",
+  unavailable: "This plugin isn't available",
+} satisfies Record<PluginPageViewKind, string>;
+
 export function pluginPageStateMessage(kind: PluginPageViewKind): string {
-  if (kind === "unauthorized") {
-    return "You can't open this plugin";
-  }
-
-  if (kind === "disabled") {
-    return "This plugin is off";
-  }
-
-  if (kind === "unavailable") {
-    return "This plugin isn't available";
-  }
-
-  if (kind === "failed") {
-    return "This plugin didn't load";
-  }
-
-  return "Loading plugin";
+  return PAGE_STATE_MESSAGES[kind];
 }
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Error causes may come from browser or network code and are narrowed by this handler.

@@ -63,7 +63,7 @@ export function registerWorkerRoutes(
       throw new NakamaApiError("Choose an agent to manage this worker.", 400);
     }
 
-    await options.agent.getProfile(orgId, profileId);
+    await options.agent.profiles.getProfile(orgId, profileId);
 
     return { orgId, profileId };
   }

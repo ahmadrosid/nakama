@@ -35,7 +35,7 @@ export function setup(
   // SAFETY: Tests implement only the agent calls the service makes.
   const agent = {
     generateSessionTitle: async () => state.title || null,
-    listProfiles: async () => ({ profiles }),
+    profiles: { listProfiles: async () => ({ profiles }) },
     runGroupTurn: async (input: GroupTurnRunInput) => {
       calls.push(input.profileId);
       const output = await reply(input);

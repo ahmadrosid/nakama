@@ -1,4 +1,4 @@
-// Replace "items" with the real table. Keep the run signature.
+// Lists __RECORDS__, last changed first. Keep the run signature.
 import { Database } from "bun:sqlite";
 
 export async function run(input, context) {
@@ -6,15 +6,15 @@ export async function run(input, context) {
   const db = new Database(context.databasePath, { readonly: true });
 
   try {
-    const items = query
+    const __RECORDS__ = query
       ? db
           .query(
-            "SELECT * FROM items WHERE name LIKE ?1 OR notes LIKE ?1 ORDER BY updated_at DESC"
+            "SELECT * FROM __RECORDS__ WHERE name LIKE ?1 OR notes LIKE ?1 ORDER BY updated_at DESC"
           )
           .all(`%${query}%`)
-      : db.query("SELECT * FROM items ORDER BY updated_at DESC").all();
+      : db.query("SELECT * FROM __RECORDS__ ORDER BY updated_at DESC").all();
 
-    return { items };
+    return { __RECORDS__ };
   } finally {
     db.close();
   }

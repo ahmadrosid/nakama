@@ -21,6 +21,9 @@ type Job = {
 };
 
 type Workflow = {
+  on?: {
+    pull_request?: { paths?: string[]; "paths-ignore"?: string[] } | null;
+  };
   permissions?: Record<string, string>;
   jobs?: Record<string, Job>;
 };
@@ -134,6 +137,26 @@ describe("dependency installs in CI", () => {
     );
 
     expect(exposed).toEqual([]);
+  });
+});
+
+describe("checks that main requires", () => {
+  test("start on every PR, so none waits forever for a result", async () => {
+    const required = ["quality.yml", "knip.yml", "unit-tests.yml"];
+
+    const filtered = (await workflows())
+      .filter(([file]) => required.includes(file))
+      .map(([file, { on }]) => ({
+        file,
+        filter: on?.pull_request?.paths ?? on?.pull_request?.["paths-ignore"],
+        runsOnPrs: on !== undefined && "pull_request" in on,
+      }));
+
+    expect(filtered.toSorted((a, b) => a.file.localeCompare(b.file))).toEqual([
+      { file: "knip.yml", filter: undefined, runsOnPrs: true },
+      { file: "quality.yml", filter: undefined, runsOnPrs: true },
+      { file: "unit-tests.yml", filter: undefined, runsOnPrs: true },
+    ]);
   });
 });
 

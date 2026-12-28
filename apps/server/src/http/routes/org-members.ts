@@ -203,7 +203,10 @@ export function registerOrgMemberRoutes(
       );
 
       return json<ProfileResponse>(
-        profileResponseFor(c, await options.agent.getProfile(orgId, profile.id))
+        profileResponseFor(
+          c,
+          await options.agent.profiles.getProfile(orgId, profile.id)
+        )
       );
     }
   );

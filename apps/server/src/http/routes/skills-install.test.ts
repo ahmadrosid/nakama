@@ -35,16 +35,8 @@ function createApp() {
   return {
     ...createMinimalHonoApp({
       agent: {
-        listSkills: (orgId: string) => skillsService.listSkills(orgId),
-        listSkillFiles: (orgId: string, skillId: string) =>
-          skillsService.listSkillFiles(orgId, skillId),
-        readSkillFile: (orgId: string, skillId: string, filePath: string) =>
-          skillsService.readSkillFile(orgId, skillId, filePath),
-        installSkillFromGitHub: (
-          orgId: string,
-          request: Parameters<SkillsService["installSkillFromGitHub"]>[1]
-        ) => skillsService.installSkillFromGitHub(orgId, request),
-        listProfiles: async () => ({ profiles: [] }),
+        skills: skillsService,
+        profiles: { listProfiles: async () => ({ profiles: [] }) },
       },
       databaseAdapter,
     }),

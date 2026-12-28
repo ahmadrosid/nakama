@@ -1,0 +1,31 @@
+// Saves the fields that are given and keeps the rest. Keep the run signature.
+import {
+  publicSettings,
+  readSettings,
+  writeSettings,
+} from "./settings-file.js";
+
+export async function run(input, context) {
+  const settings = { ...(await readSettings(context.dataDir)) };
+
+  if (input?.apiUrl !== undefined) {
+    settings.apiUrl = input.apiUrl.trim();
+
+    if (settings.apiUrl && !settings.apiUrl.startsWith("https://")) {
+      throw new Error("The API URL must start with https://");
+    }
+  }
+
+  // An empty string removes the saved key.
+  if (input?.apiKey !== undefined) {
+    settings.apiKey = input.apiKey.trim();
+  }
+
+  if (input?.enabled !== undefined) {
+    settings.enabled = input.enabled;
+  }
+
+  await writeSettings(context.dataDir, settings);
+
+  return { settings: publicSettings(settings) };
+}

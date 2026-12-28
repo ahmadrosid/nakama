@@ -1,0 +1,145 @@
+/** @jsxRuntime classic */
+/** @jsx React.createElement */
+/** @jsxFrag React.Fragment */
+// The host supplies React and Nakama's UI kit through ctx.
+// Never import react, react-dom, or @nakama/* packages here.
+import { createCharts } from "./charts.jsx";
+import { createParts } from "./parts.jsx";
+import css from "./ui.css" with { type: "text" };
+
+export const inject = ["slots", "host", "styles", "ui"];
+
+// JSX compiles to React.createElement, so components anywhere in this file
+// need this binding. apply() sets it before the host renders anything.
+let React;
+
+const NUMBER = new Intl.NumberFormat();
+
+/** @param {import("./nakama-plugin").PluginContext} ctx */
+export function apply(ctx) {
+  React = ctx.React;
+  const {
+    Button,
+    Card,
+    CardContent,
+    CardHeader,
+    CardTitle,
+    Spinner,
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+  } = ctx.ui;
+
+  ctx.styles(css);
+  const { LineChart } = createCharts(ctx);
+  const { Badge, Empty, Icon, Loaded, Section, Stat, Stats, useAction } =
+    createParts(ctx);
+
+  // Order: the numbers that decide, the trend behind them, then the records.
+  function Summary({ rows, stats, trend }) {
+    if (stats.length + trend.length + rows.length === 0) {
+      return <Empty>No data yet.</Empty>;
+    }
+
+    return (
+      <>
+        {stats.length > 0 ? (
+          <Stats>
+            {stats.map((stat) => (
+              <Stat
+                detail={stat.detail}
+                key={stat.label}
+                label={stat.label}
+                value={stat.value}
+              />
+            ))}
+          </Stats>
+        ) : null}
+        {trend.length > 0 ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Value per day</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <LineChart data={trend} label="Value per day" />
+            </CardContent>
+          </Card>
+        ) : null}
+        {rows.length > 0 ? (
+          <Section title="Records">
+            <Table aria-label="Records">
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">Name</TableHead>
+                  <TableHead scope="col">Status</TableHead>
+                  <TableHead className="plugin-number" scope="col">
+                    Value
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.slice(0, 25).map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell className="plugin-strong plugin-clamp">
+                      {row.name}
+                    </TableCell>
+                    <TableCell>
+                      <Badge>{row.status}</Badge>
+                    </TableCell>
+                    <TableCell className="plugin-number">
+                      {NUMBER.format(row.value)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Section>
+        ) : null}
+      </>
+    );
+  }
+
+  // The plugin page. The host already shows the page title and padding.
+  function Page({ renderHeaderActions = (children) => children }) {
+    const state = useAction("get_summary");
+
+    return (
+      <div className="plugin-page">
+        {renderHeaderActions(
+          <Button
+            disabled={state.loading}
+            onClick={state.reload}
+            size="sm"
+            variant="outline"
+          >
+            {state.loading ? <Spinner /> : <Icon name="refresh" />}
+            Refresh
+          </Button>
+        )}
+        <Loaded state={state}>{(summary) => <Summary {...summary} />}</Loaded>
+      </div>
+    );
+  }
+
+  // Shown in chat when an agent reads the summary.
+  function SummaryToolCard({ result = null, status }) {
+    if (status === "running") {
+      return <p className="plugin-muted">Loading…</p>;
+    }
+
+    const stats = Array.isArray(result?.stats) ? result.stats : [];
+
+    return (
+      <p className="plugin-muted">
+        {stats.map((stat) => `${stat.label}: ${stat.value}`).join(" · ") ||
+          "No data yet."}
+      </p>
+    );
+  }
+
+  ctx.slots.register("page", Page);
+  ctx.slots.register("tool:get_summary", SummaryToolCard);
+}

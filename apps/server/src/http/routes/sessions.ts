@@ -61,6 +61,18 @@ import { pushTurnEnded } from "./web-push";
 
 const MAX_SESSION_PAGE_SIZE = 100;
 
+/** What a message needs: this caller may run the chat's tools in its project. */
+const TURN_ACCESS = { runsTools: true, usesCodeProject: true };
+
+/** A 404 when the agent answers that this org has no such session. */
+function requireSession<T>(found: T | false | null): T {
+  if (!found) {
+    throw new NakamaApiError("Session not found", 404);
+  }
+
+  return found;
+}
+
 export function registerSessionRoutes(
   app: HonoApp,
   options: ServerOptions
@@ -207,6 +219,7 @@ export function registerSessionRoutes(
     .object({
       channel: agentChannelSchema,
       codingAgent: z.enum(CODING_AGENT_IDS).nullable().optional(),
+      codingWorkspaceRoot: z.string().nullable().optional(),
       messageMeta: z.array(sessionMessageMetaSchema),
       messages: z.array(z.object({}).passthrough()),
       model: z.string().nullable(),
@@ -887,13 +900,10 @@ export function registerSessionRoutes(
 
   app.get("/v1/sessions/:sessionId", async (c) => {
     const { orgId, sessionId } = await requireSessionAccess(c);
-    const session = await agent.getSessionSummary(sessionId, orgId);
 
-    if (!session) {
-      return errorResponse("Session not found", 404);
-    }
-
-    return json<SessionSummary>(session);
+    return json<SessionSummary>(
+      requireSession(await agent.getSessionSummary(sessionId, orgId))
+    );
   });
 
   app.delete("/v1/sessions/:sessionId", async (c) => {
@@ -906,13 +916,11 @@ export function registerSessionRoutes(
       ? await agent.getCodeSession(sessionId, orgId, getRequestAuth(c))
       : null;
 
-    const cleared = purge
-      ? await agent.purgeSession(sessionId, orgId)
-      : await agent.clearSession(sessionId, orgId);
-
-    if (!cleared) {
-      return errorResponse("Session not found", 404);
-    }
+    requireSession(
+      purge
+        ? await agent.purgeSession(sessionId, orgId)
+        : await agent.clearSession(sessionId, orgId)
+    );
 
     options.codeTerminals?.closeSession(sessionId);
     agent.backgroundJobs?.closeSession(sessionId);
@@ -945,19 +953,17 @@ export function registerSessionRoutes(
     const body: UpdateSessionRequest = parsedBody.data;
 
     if (body.model !== undefined || body.thinkingEffort !== undefined) {
-      const updated = await agent.updateSessionRunSettings(sessionId, orgId, {
-        model: body.model,
-        thinkingEffort: body.thinkingEffort,
-      });
-
-      if (!updated) {
-        return errorResponse("Session not found", 404);
-      }
+      requireSession(
+        await agent.updateSessionRunSettings(sessionId, orgId, {
+          model: body.model,
+          thinkingEffort: body.thinkingEffort,
+        })
+      );
     }
 
     if (body.permissionMode !== undefined) {
       // The setting decides which tools run, so it needs what a message needs.
-      await requireSessionAccess(c, { runsTools: true, usesCodeProject: true });
+      await requireSessionAccess(c, TURN_ACCESS);
       await agent.updateCodePermissionMode(
         sessionId,
         orgId,
@@ -966,23 +972,13 @@ export function registerSessionRoutes(
     }
 
     if (body.title !== undefined) {
-      const updated = await agent.renameSession(sessionId, orgId, body.title);
-
-      if (!updated) {
-        return errorResponse("Session not found", 404);
-      }
+      requireSession(await agent.renameSession(sessionId, orgId, body.title));
     }
 
     if (body.pinned !== undefined) {
-      const updated = await agent.updateSessionPinned(
-        sessionId,
-        orgId,
-        body.pinned
+      requireSession(
+        await agent.updateSessionPinned(sessionId, orgId, body.pinned)
       );
-
-      if (!updated) {
-        return errorResponse("Session not found", 404);
-      }
     }
 
     if (
@@ -1017,58 +1013,34 @@ export function registerSessionRoutes(
   });
 
   app.get("/v1/sessions/:sessionId/acp-commands", async (c) => {
-    const { orgId, sessionId } = await requireSessionAccess(c, {
-      runsTools: true,
-      usesCodeProject: true,
-    });
+    const { orgId, sessionId } = await requireSessionAccess(c, TURN_ACCESS);
 
-    const response = await agent.getAcpSessionCommands(sessionId, orgId);
-
-    if (!response) {
-      return errorResponse("Session not found", 404);
-    }
-
-    return json<AcpSessionCommandsResponse>(response);
+    return json<AcpSessionCommandsResponse>(
+      requireSession(await agent.getAcpSessionCommands(sessionId, orgId))
+    );
   });
 
   app.get("/v1/sessions/:sessionId/acp-settings", async (c) => {
-    const { orgId, sessionId } = await requireSessionAccess(c, {
-      runsTools: true,
-      usesCodeProject: true,
-    });
+    const { orgId, sessionId } = await requireSessionAccess(c, TURN_ACCESS);
 
-    const response = await agent.getAcpSessionSettings(sessionId, orgId);
-
-    if (!response) {
-      return errorResponse("Session not found", 404);
-    }
-
-    return json<AcpSessionSettingsResponse>(response);
+    return json<AcpSessionSettingsResponse>(
+      requireSession(await agent.getAcpSessionSettings(sessionId, orgId))
+    );
   });
 
   app.put("/v1/sessions/:sessionId/acp-settings/:configId", async (c) => {
     requireOrgMemberFromContext(c);
 
-    const { orgId, sessionId } = await requireSessionAccess(c, {
-      runsTools: true,
-      usesCodeProject: true,
-    });
+    const { orgId, sessionId } = await requireSessionAccess(c, TURN_ACCESS);
 
     const configId = decodeURIComponent(c.req.param("configId"));
     const body = await readJson(c.req.raw, acpSettingRequestSchema);
 
-    const response = await agent.setAcpSessionSetting(
-      sessionId,
-      orgId,
-      configId,
-      body.value
+    return json<AcpSessionSettingsResponse>(
+      requireSession(
+        await agent.setAcpSessionSetting(sessionId, orgId, configId, body.value)
+      )
     );
-
-    if (!response) {
-      return errorResponse("Session not found", 404);
-    }
-
-    return json<AcpSessionSettingsResponse>(response);
   });
 
   // The live view controls the browser, so viewers get none of these, and
@@ -1077,9 +1049,7 @@ export function registerSessionRoutes(
     const auth = requireOrgMemberFromContext(c);
     const { orgId, sessionId } = await requireSessionAccess(c);
 
-    if (!(await agent.getSessionSummary(sessionId, orgId))) {
-      return errorResponse("Session not found", 404);
-    }
+    requireSession(await agent.getSessionSummary(sessionId, orgId));
 
     return json<SessionBrowserResponse>(
       await getUserBrowser(orgId, auth.user.id)
@@ -1090,9 +1060,7 @@ export function registerSessionRoutes(
     const auth = requireOrgMemberFromContext(c);
     const { orgId, sessionId } = await requireSessionAccess(c);
 
-    if (!(await agent.getSessionSummary(sessionId, orgId))) {
-      return errorResponse("Session not found", 404);
-    }
+    requireSession(await agent.getSessionSummary(sessionId, orgId));
 
     try {
       await stopUserBrowser(orgId, auth.user.id);
@@ -1114,9 +1082,7 @@ export function registerSessionRoutes(
       const auth = requireOrgMemberFromContext(c);
       const { orgId, sessionId } = await requireSessionAccess(c);
 
-      if (!(await agent.getSessionSummary(sessionId, orgId))) {
-        return errorResponse("Session not found", 404);
-      }
+      requireSession(await agent.getSessionSummary(sessionId, orgId));
 
       // No running browser means there is nothing to hold, so the claim is
       // refused and the audit event records a failure.
@@ -1133,28 +1099,25 @@ export function registerSessionRoutes(
     const { orgId, sessionId } = await requireSessionAccess(c);
     const body = await readOptionalJson<CompactSessionRequest>(c.req.raw, {});
 
-    const result = await agent.compactSession(
-      sessionId,
-      {
-        force: body.force ?? false,
-      },
-      orgId
+    return json<CompactionResponse>(
+      requireSession(
+        await agent.compactSession(
+          sessionId,
+          {
+            force: body.force ?? false,
+          },
+          orgId
+        )
+      )
     );
-
-    if (!result) {
-      return errorResponse("Session not found", 404);
-    }
-
-    return json<CompactionResponse>(result);
   });
 
   app.get("/v1/sessions/:sessionId/messages", async (c) => {
     const { orgId, sessionId } = await requireSessionAccess(c);
-    const result = await agent.getSessionMessages(sessionId, orgId);
 
-    if (!result) {
-      return errorResponse("Session not found", 404);
-    }
+    const result = requireSession(
+      await agent.getSessionMessages(sessionId, orgId)
+    );
 
     const todos = (await agent.getSessionTodos(sessionId, orgId)) ?? [];
 
@@ -1171,6 +1134,7 @@ export function registerSessionRoutes(
     return json<SessionMessagesResponse>({
       channel: result.channel,
       codingAgent: result.codingAgent,
+      codingWorkspaceRoot: result.codingWorkspaceRoot,
       contextUsage: result.contextUsage,
       messageMeta: result.messageMeta,
       messages: result.messages,
@@ -1190,10 +1154,7 @@ export function registerSessionRoutes(
   app.post("/v1/sessions/:sessionId/plan", async (c) => {
     requireOrgMemberFromContext(c);
 
-    const { orgId, sessionId } = await requireSessionAccess(c, {
-      runsTools: true,
-      usesCodeProject: true,
-    });
+    const { orgId, sessionId } = await requireSessionAccess(c, TURN_ACCESS);
 
     const action = await readOptionalJson(c.req.raw, {
       action: "enter",
@@ -1225,40 +1186,28 @@ export function registerSessionRoutes(
   app.put("/v1/sessions/:sessionId/plan", async (c) => {
     requireOrgMemberFromContext(c);
 
-    const { orgId, sessionId } = await requireSessionAccess(c, {
-      runsTools: true,
-      usesCodeProject: true,
-    });
+    const { orgId, sessionId } = await requireSessionAccess(c, TURN_ACCESS);
 
     const body = await readJson(c.req.raw, updateSessionPlanRequestSchema);
 
-    if (
-      !(await agent.saveSessionPlan(sessionId, orgId, body.plan, body.revision))
-    ) {
-      return errorResponse("Session not found", 404);
-    }
+    requireSession(
+      await agent.saveSessionPlan(sessionId, orgId, body.plan, body.revision)
+    );
 
     return new Response(null, { status: 204 });
   });
 
   app.get("/v1/sessions/:sessionId/context-usage", async (c) => {
     const { orgId, sessionId } = await requireSessionAccess(c);
-    const result = await agent.getSessionContextUsage(sessionId, orgId);
 
-    if (!result) {
-      return errorResponse("Session not found", 404);
-    }
-
-    return json<SessionContextUsageResponse>(result);
+    return json<SessionContextUsageResponse>(
+      requireSession(await agent.getSessionContextUsage(sessionId, orgId))
+    );
   });
 
   app.get("/v1/sessions/:sessionId/status", async (c) => {
     const { orgId, sessionId } = await requireSessionAccess(c);
-    const result = await agent.getSessionMessages(sessionId, orgId);
-
-    if (!result) {
-      return errorResponse("Session not found", 404);
-    }
+    requireSession(await agent.getSessionMessages(sessionId, orgId));
 
     const status = sessionTurnRegistry.getStatus(sessionId);
 
@@ -1273,9 +1222,7 @@ export function registerSessionRoutes(
       runsTools: true,
     });
 
-    if (!(await agent.getSessionSummary(sessionId, orgId))) {
-      return errorResponse("Session not found", 404);
-    }
+    requireSession(await agent.getSessionSummary(sessionId, orgId));
 
     return json<SessionJobsResponse>(
       agent.backgroundJobs?.status(sessionId) ?? {
@@ -1293,9 +1240,7 @@ export function registerSessionRoutes(
       runsTools: true,
     });
 
-    if (!(await agent.getSessionSummary(sessionId, orgId))) {
-      return errorResponse("Session not found", 404);
-    }
+    requireSession(await agent.getSessionSummary(sessionId, orgId));
 
     agent.backgroundJobs?.closeSession(sessionId);
 
@@ -1340,9 +1285,7 @@ export function registerSessionRoutes(
     });
 
     // The org check lives in the lookup, as on /status; cognito chats too.
-    if (!(await agent.getSessionMessages(sessionId, orgId))) {
-      return errorResponse("Session not found", 404);
-    }
+    requireSession(await agent.getSessionMessages(sessionId, orgId));
 
     // The turn still ends through its own stream, which reports the cancel.
     sessionTurnRegistry.stopTurn(sessionId);
@@ -1353,16 +1296,11 @@ export function registerSessionRoutes(
   app.post("/v1/sessions/:sessionId/permission", async (c) => {
     requireOrgMemberFromContext(c);
 
-    const { orgId, sessionId } = await requireSessionAccess(c, {
-      runsTools: true,
-      usesCodeProject: true,
-    });
+    const { orgId, sessionId } = await requireSessionAccess(c, TURN_ACCESS);
 
     const answer = await readJson(c.req.raw, answerPermissionRequestSchema);
 
-    if (!(await agent.getCodePermissionMode(sessionId, orgId))) {
-      return errorResponse("Session not found", 404);
-    }
+    requireSession(await agent.getCodePermissionMode(sessionId, orgId));
 
     if (!agent.codePermissions.answer(sessionId, answer)) {
       return errorResponse("This request no longer waits for an answer.", 409);
@@ -1373,11 +1311,7 @@ export function registerSessionRoutes(
 
   app.get("/v1/sessions/:sessionId/stream", async (c) => {
     const { orgId, sessionId } = await requireSessionAccess(c);
-    const result = await agent.getSessionMessages(sessionId, orgId);
-
-    if (!result) {
-      return errorResponse("Session not found", 404);
-    }
+    requireSession(await agent.getSessionMessages(sessionId, orgId));
 
     const response = streamTurnSubscribe(sessionId);
 
@@ -1391,34 +1325,27 @@ export function registerSessionRoutes(
   app.post("/v1/sessions/:sessionId/branch", async (c) => {
     const auth = requireOrgMemberFromContext(c);
 
-    const { orgId, sessionId } = await requireSessionAccess(c, {
-      runsTools: true,
-      usesCodeProject: true,
-    });
+    const { orgId, sessionId } = await requireSessionAccess(c, TURN_ACCESS);
 
     const body = await readJson(c.req.raw, branchSessionRequestSchema);
 
-    const result = await agent.branchSession(
-      sessionId,
-      body.messageIndex,
-      orgId,
-      auth.user?.id
+    return json<BranchSessionResponse>(
+      requireSession(
+        await agent.branchSession(
+          sessionId,
+          body.messageIndex,
+          orgId,
+          auth.user?.id
+        )
+      ),
+      201
     );
-
-    if (!result) {
-      return errorResponse("Session not found", 404);
-    }
-
-    return json<BranchSessionResponse>(result, 201);
   });
 
   app.post("/v1/sessions/:sessionId/messages", async (c) => {
     requireOrgMemberFromContext(c);
 
-    const { orgId, sessionId } = await requireSessionAccess(c, {
-      runsTools: true,
-      usesCodeProject: true,
-    });
+    const { orgId, sessionId } = await requireSessionAccess(c, TURN_ACCESS);
 
     const body = await readJson(c.req.raw, sendMessageRequestSchema);
 

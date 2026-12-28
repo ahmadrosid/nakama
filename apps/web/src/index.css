@@ -707,7 +707,13 @@
   /* macOS: as tall as the page header, as the two share a row while the
      sidebar is open. The desktop app puts the traffic lights at this height. */
   html[data-desktop="darwin"] .desktop-title-bar {
-    @apply h-12 pl-20;
+    @apply h-10 pl-20;
+  }
+
+  /* macOS: the row the title bar and the page header share is a little
+     shorter than the default. */
+  html[data-desktop="darwin"] .app-shell-header {
+    @apply h-10;
   }
 
   /* macOS, sidebar open: the bar is the top of the sidebar, with no line of
@@ -734,12 +740,12 @@
 
       /* Important, as the rail sets its padding with a utility class. */
       [data-profile-rail] {
-        padding-top: 3rem !important;
+        padding-top: 2.5rem !important;
       }
 
       /* A page with no header of its own starts below the bar. */
       [data-app-shell-content]:not(:has(.app-shell-header:not(.sm\:hidden))) {
-        padding-top: 3rem;
+        padding-top: 2.5rem;
       }
     }
 
@@ -799,7 +805,7 @@
   }
 
   .desktop-title-bar-search {
-    @apply absolute left-1/2 flex h-7 w-full max-w-sm -translate-x-1/2 items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 text-muted-foreground text-xs transition-colors hover:text-foreground;
+    @apply absolute left-1/2 flex h-6 w-full max-w-sm -translate-x-1/2 items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 text-muted-foreground text-xs transition-colors hover:text-foreground;
   }
 
   .sidebar-shell .app-shell-header {
@@ -1113,6 +1119,11 @@
     height: 1.5rem !important;
     padding: 0 !important;
     border-radius: calc(var(--radius-sm) * 0.9);
+  }
+
+  .chat-markdown [data-streamdown="code-block-copy-button"] svg {
+    width: 0.75rem;
+    height: 0.75rem;
   }
 
   .chat-markdown [data-streamdown="code-block-copy-button"]:hover {

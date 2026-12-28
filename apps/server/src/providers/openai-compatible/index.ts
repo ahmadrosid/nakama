@@ -40,6 +40,13 @@ import {
   readRecord,
   readSseEvents,
 } from "../shared";
+import {
+  BrokenToolCallError,
+  canBreakToolCalls,
+  isBrokenToolCall,
+  mustHoldText,
+  retryBrokenToolCalls,
+} from "./broken-tool-call";
 
 /** The upstream reason inside a stream `error` payload, when it names one. */
 function readStreamErrorMessage(error: ProviderJsonRecord | string): string {
@@ -101,19 +108,21 @@ export function createOpenAICompatibleProvider(
         });
       }
 
-      return requestChatCompletion(client, label, {
-        messages: input.messages,
-        model,
-        netra: options.providerName === "netra",
-        provider: options.providerName ?? "openai_compatible",
-        resolveMaxOutputTokens: options.resolveMaxOutputTokens,
-        signal: input.signal,
-        system: input.system,
-        thinking: options.supportsThinking
-          ? input.providerOptions?.thinking
-          : undefined,
-        tools: input.tools,
-      });
+      return retryBrokenToolCalls(() =>
+        requestChatCompletion(client, label, {
+          messages: input.messages,
+          model,
+          netra: options.providerName === "netra",
+          provider: options.providerName ?? "openai_compatible",
+          resolveMaxOutputTokens: options.resolveMaxOutputTokens,
+          signal: input.signal,
+          system: input.system,
+          thinking: options.supportsThinking
+            ? input.providerOptions?.thinking
+            : undefined,
+          tools: input.tools,
+        })
+      );
     },
     async generateText(input: GenerateTextInput) {
       const useJson = (input.format ?? "json") === "json";
@@ -186,23 +195,25 @@ export function createOpenAICompatibleProvider(
         });
       }
 
-      return streamChatCompletion({
-        apiKey,
-        baseUrl,
-        handlers,
-        label,
-        messages: input.messages,
-        model,
-        netra: options.providerName === "netra",
-        provider: options.providerName ?? "openai_compatible",
-        resolveMaxOutputTokens: options.resolveMaxOutputTokens,
-        signal: input.signal,
-        system: input.system,
-        thinking: options.supportsThinking
-          ? input.providerOptions?.thinking
-          : undefined,
-        tools: input.tools,
-      });
+      return retryBrokenToolCalls(() =>
+        streamChatCompletion({
+          apiKey,
+          baseUrl,
+          handlers,
+          label,
+          messages: input.messages,
+          model,
+          netra: options.providerName === "netra",
+          provider: options.providerName ?? "openai_compatible",
+          resolveMaxOutputTokens: options.resolveMaxOutputTokens,
+          signal: input.signal,
+          system: input.system,
+          thinking: options.supportsThinking
+            ? input.providerOptions?.thinking
+            : undefined,
+          tools: input.tools,
+        })
+      );
     },
   };
 }
@@ -409,6 +420,15 @@ async function requestChatCompletion(
     );
 
     const content = message?.content ?? "";
+
+    if (
+      canBreakToolCalls(options.model, options.tools) &&
+      toolCalls.length === 0 &&
+      isBrokenToolCall(content)
+    ) {
+      throw new BrokenToolCallError(label);
+    }
+
     const thinking = readReasoningText(message);
     const reasoningDetails = options.netra ? readReasoningDetails(message) : [];
 
@@ -429,6 +449,10 @@ async function requestChatCompletion(
       usage: extractOpenAITokenUsage(completion.usage),
     });
   } catch (error) {
+    if (error instanceof BrokenToolCallError) {
+      throw error;
+    }
+
     throw formatSdkError(label, error);
   }
 }
@@ -521,6 +545,16 @@ async function streamChatCompletion(options: {
   let truncated = false;
   const reasoningDetails: unknown[] = [];
   const pending = new Map<number, PendingToolCall>();
+  const mayBreak = canBreakToolCalls(options.model, options.tools);
+  /** Text of `content` already given to onChunk; the rest is held. */
+  let shownChars = 0;
+
+  const showText = () => {
+    if (content.length > shownChars) {
+      options.handlers.onChunk(content.slice(shownChars));
+      shownChars = content.length;
+    }
+  };
 
   const ended = await readSseEvents(response.body, ({ data, event }) => {
     // SAFETY: The upstream payload is validated or constructed by the provider adapter before this conversion.
@@ -562,7 +596,10 @@ async function streamChatCompletion(options: {
 
     if (delta?.content) {
       content += delta.content;
-      options.handlers.onChunk(delta.content);
+
+      if (!mayBreak || pending.size > 0 || !mustHoldText(content)) {
+        showText();
+      }
     }
 
     const reasoningDelta = readReasoningText(delta, {
@@ -574,7 +611,9 @@ async function streamChatCompletion(options: {
       options.handlers.onThinking?.(reasoningDelta);
     }
 
-    if (delta?.tool_calls) {
+    if (delta?.tool_calls?.length) {
+      showText();
+
       for (const toolDelta of delta.tool_calls) {
         const argDelta = toolDelta.function?.arguments ?? "";
         mergePendingToolCall(pending, toolDelta);
@@ -595,6 +634,16 @@ async function streamChatCompletion(options: {
       `${options.label} stream ended before [DONE].`
     );
   }
+
+  if (mayBreak && pending.size === 0 && isBrokenToolCall(content)) {
+    throw shownChars > 0
+      ? new ProviderStreamInterruptedError(
+          `${options.label} sent a broken tool call.`
+        )
+      : new BrokenToolCallError(options.label);
+  }
+
+  showText();
 
   const toolCalls = finalizePendingToolCalls(pending);
 

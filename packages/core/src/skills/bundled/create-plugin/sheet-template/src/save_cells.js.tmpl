@@ -1,0 +1,80 @@
+// Sets cells and adds rows. All of one call is saved, or none of it.
+import { Database } from "bun:sqlite";
+
+// Keep the same as MAX_ROWS in src/sheet.jsx.
+const MAX_ROWS = 500;
+
+export async function run(input, context) {
+  const db = new Database(context.databasePath);
+  db.exec("PRAGMA busy_timeout = 5000");
+
+  const save = db.transaction(() => {
+    const columns = db.query("SELECT id, name FROM sheet_columns").all();
+
+    // The page sends the ids of its new rows with each save until one succeeds.
+    const addRow = db.query(
+      `INSERT OR IGNORE INTO sheet_rows (id, position)
+       SELECT ?1, COALESCE(MAX(position), 0) + 1 FROM sheet_rows`
+    );
+
+    const upsert = db.query(
+      `INSERT INTO sheet_cells (row_id, column_id, value) VALUES (?1, ?2, ?3)
+       ON CONFLICT (row_id, column_id) DO UPDATE SET value = ?3`
+    );
+
+    const setCell = (row, { column, value }) => {
+      const match =
+        columns.find(({ id }) => id === column) ??
+        columns.find(({ name }) => name.toLowerCase() === column.toLowerCase());
+
+      if (!match) {
+        throw new Error(`column ${column} not found`);
+      }
+
+      // A cell holds one line.
+      upsert.run(row, match.id, value.replace(/\s*[\r\n]+\s*/g, " "));
+    };
+
+    for (const id of input?.newRows ?? []) {
+      addRow.run(id);
+    }
+
+    const added = (input?.append ?? []).map((cells) => {
+      const id = crypto.randomUUID();
+      addRow.run(id);
+
+      for (const cell of cells) {
+        setCell(id, cell);
+      }
+
+      return id;
+    });
+
+    const rowIds = new Set(
+      db
+        .query("SELECT id FROM sheet_rows")
+        .all()
+        .map(({ id }) => id)
+    );
+
+    if (rowIds.size > MAX_ROWS) {
+      throw new Error(`the sheet holds at most ${MAX_ROWS} rows`);
+    }
+
+    for (const cell of input?.cells ?? []) {
+      if (!rowIds.has(cell.row)) {
+        throw new Error(`row ${cell.row} not found`);
+      }
+
+      setCell(cell.row, cell);
+    }
+
+    return { added, saved: input?.cells?.length ?? 0 };
+  });
+
+  try {
+    return save.immediate();
+  } finally {
+    db.close();
+  }
+}

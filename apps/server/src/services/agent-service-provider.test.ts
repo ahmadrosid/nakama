@@ -573,6 +573,27 @@ describe("AgentService vision settings", () => {
       vision: { model: "p-openai-1::gpt-4o-mini" },
     });
   });
+
+  test("reads the settings again after one failed load", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const service = new AgentService(null, null, db);
+    const read = db.getWorkspaceSettings.bind(db);
+    let failures = 1;
+
+    db.getWorkspaceSettings = async () => {
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error("database is locked");
+      }
+
+      return read();
+    };
+
+    await expect(service.getVisionSettings()).rejects.toThrow();
+    expect(await service.getVisionSettings()).toEqual({
+      vision: { model: null },
+    });
+  });
 });
 
 describe("AgentService transcription settings", () => {
