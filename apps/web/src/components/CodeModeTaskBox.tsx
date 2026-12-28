@@ -269,7 +269,7 @@ export function TaskBox({
         {children}
         <button
           aria-label="Start session"
-          className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
+          className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors disabled:bg-muted disabled:text-muted-foreground"
           disabled={!canStart}
           onClick={onSubmit}
           title="Start session"

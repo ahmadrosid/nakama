@@ -457,6 +457,7 @@ import {
   createReadSessionHistoryTool,
   deleteSessionHistoryArchive,
   discardInFlightSessionWrites,
+  getSessionEpoch,
   loadSessionHistory,
   wrapPersistedSession,
 } from "./session-persistence";
@@ -8419,6 +8420,8 @@ export class AgentService {
       setAcpToolAccess(`${orgId}:${sessionId}`, tools, toolContext);
     }
 
+    const epoch = getSessionEpoch(sessionId);
+
     const session = createAgentChatSession(harness, {
       archiveHistory: async (history) => {
         // A cognito chat is held unwrapped, and a rebuild replaces it.
@@ -8448,6 +8451,13 @@ export class AgentService {
       compaction,
       enableToolLoop: true,
       initialHistory,
+      // A profile or settings change can drop this chat from the cache first, so
+      // a later clear or delete never reaches this object.
+      isEnded: async () =>
+        cognito
+          ? !this.sessions.isCognito(sessionId)
+          : getSessionEpoch(sessionId) !== epoch ||
+            !(await this.db.getSession(sessionId)),
       // A coding agent plans in its own plan mode: the provider switches it.
       planModeTools: codingAgent ? new Set() : planModeTools,
       preprocessUserContent: async (content) => {
