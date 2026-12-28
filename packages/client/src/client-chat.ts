@@ -532,6 +532,8 @@ export class ChatClient extends ProfileFilesClient {
           { signal: options?.signal }
         );
 
+        options?.onOpen?.();
+
         if (!response.body) {
           throw new Error("Server returned an empty stream.");
         }

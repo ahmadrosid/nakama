@@ -249,7 +249,7 @@ export function RecentChatSearch({
       />
       <Input
         aria-label="Search chats"
-        className="h-8.5 border-transparent bg-muted pr-8 pl-8 focus-visible:border-border focus-visible:ring-0 md:text-[13px] dark:bg-muted"
+        className="h-8.5 border-border/60 bg-background pr-8 pl-8 focus-visible:border-border focus-visible:ring-0 md:text-[13px] dark:bg-muted"
         maxLength={MAX_SESSION_SEARCH_LENGTH}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {

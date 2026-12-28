@@ -291,6 +291,7 @@ import {
   isCostEstimated,
   netraMaxOutputTokens,
   readApiKeyForInstance,
+  resolveCompactAtPercent,
   resolveModelLimits,
 } from "../providers";
 import {
@@ -4517,67 +4518,11 @@ export class AgentService {
     }
 
     return {
-      settings: await this.limitCodingAgentModels(
-        sessionId,
-        orgId,
-        toAcpSessionSettings(await getAcpConfigOptions(agentOptions))
+      settings: limitCodingAgentModels(
+        toAcpSessionSettings(await getAcpConfigOptions(agentOptions)),
+        await enabledAgentModelIds(agentOptions.agent)
       ),
     };
-  }
-
-  /**
-   * A Code chat on a coding agent lists only the models turned on in AI
-   * providers, in that order, as the new session picker does. The chat's
-   * current model stays, so a model turned off later still shows.
-   */
-  private async limitCodingAgentModels(
-    sessionId: string,
-    orgId: string,
-    settings: AcpSessionSetting[]
-  ): Promise<AcpSessionSetting[]> {
-    const enabledIds = await this.codingAgentModelIds(sessionId, orgId);
-
-    if (!enabledIds) {
-      return settings;
-    }
-
-    return settings.map((setting) => {
-      if (setting.category !== "model") {
-        return setting;
-      }
-
-      const byValue = new Map(
-        setting.options.map((option) => [option.value, option])
-      );
-
-      const enabled = enabledIds.flatMap((id) => byValue.get(id) ?? []);
-      const current = byValue.get(setting.currentValue);
-
-      return {
-        ...setting,
-        options:
-          current && !enabledIds.includes(current.value)
-            ? [...enabled, current]
-            : enabled,
-      };
-    });
-  }
-
-  /** The models turned on for a Code chat's coding agent, or null for any other chat. */
-  private async codingAgentModelIds(
-    sessionId: string,
-    orgId: string
-  ): Promise<string[] | null> {
-    const record = await this.getSessionRecordForOrg(sessionId, orgId);
-
-    if (!record?.codingAgent) {
-      return null;
-    }
-
-    const { agent } = record.codingAgent;
-
-    // A provider removed after the chat started turns nothing on.
-    return (await findSavedCodingAgent(agent))?.enabledModelIds ?? [];
   }
 
   async setAcpSessionSetting(
@@ -4592,20 +4537,8 @@ export class AgentService {
       return null;
     }
 
-    const enabledIds = await this.codingAgentModelIds(sessionId, orgId);
-
-    if (enabledIds && !enabledIds.includes(value)) {
-      const model = toAcpSessionSettings(
-        await getAcpConfigOptions(agentOptions)
-      ).find((setting) => setting.category === "model");
-
-      if (model?.id === configId) {
-        throw new NakamaApiError(
-          "This model is not turned on in AI providers.",
-          400
-        );
-      }
-    }
+    const enabledIds = await enabledAgentModelIds(agentOptions.agent);
+    await requireEnabledAgentModel(agentOptions, enabledIds, configId, value);
 
     const configOptions = await setAcpConfigOption(
       agentOptions,
@@ -4631,10 +4564,9 @@ export class AgentService {
     }
 
     return {
-      settings: await this.limitCodingAgentModels(
-        sessionId,
-        orgId,
-        toAcpSessionSettings(configOptions)
+      settings: limitCodingAgentModels(
+        toAcpSessionSettings(configOptions),
+        enabledIds
       ),
     };
   }
@@ -4738,7 +4670,10 @@ export class AgentService {
     const agentOptions = await this.acpDraftOptions(orgId, profile);
 
     return {
-      settings: toAcpSessionSettings(await getAcpConfigOptions(agentOptions)),
+      settings: limitCodingAgentModels(
+        toAcpSessionSettings(await getAcpConfigOptions(agentOptions)),
+        await enabledAgentModelIds(agentOptions.agent)
+      ),
     };
   }
 
@@ -4755,6 +4690,8 @@ export class AgentService {
     }
 
     const agentOptions = await this.acpDraftOptions(orgId, profile);
+    const enabledIds = await enabledAgentModelIds(agentOptions.agent);
+    await requireEnabledAgentModel(agentOptions, enabledIds, configId, value);
 
     const configOptions = await setAcpConfigOption(
       agentOptions,
@@ -4770,7 +4707,12 @@ export class AgentService {
       updatedAt: new Date().toISOString(),
     });
 
-    return { settings: toAcpSessionSettings(configOptions) };
+    return {
+      settings: limitCodingAgentModels(
+        toAcpSessionSettings(configOptions),
+        enabledIds
+      ),
+    };
   }
 
   async compactSession(
@@ -8975,6 +8917,8 @@ export class AgentService {
 
     const { instance, model } = resolved;
 
+    const compactAtPercent = resolveCompactAtPercent();
+
     const limits = resolveModelLimits(
       instance.type,
       model,
@@ -8982,7 +8926,7 @@ export class AgentService {
     );
 
     if (instance.type !== "netra") {
-      return limits;
+      return { ...limits, compactAtPercent };
     }
 
     // Netra is not in the static catalog. A limit saved on the model wins,
@@ -8996,6 +8940,7 @@ export class AgentService {
     );
 
     return {
+      compactAtPercent,
       contextWindow:
         saved?.contextWindow ?? reported.contextWindow ?? limits.contextWindow,
       maxOutputTokens:
@@ -9094,6 +9039,81 @@ async function findSavedCodingAgent(agent: CodingAgentId) {
   return (await loadCodingAgentProviders()).find(
     (entry) => entry.agent === agent
   );
+}
+
+/**
+ * The models turned on in AI providers for a coding agent. One that is not
+ * added there has none on. Null for an agent that cannot be added.
+ */
+async function enabledAgentModelIds(
+  acpAgent: AcpProviderOptions["agent"]
+): Promise<string[] | null> {
+  const preset = listAcpAgentPresets().find((entry) =>
+    Bun.deepEquals(entry.agent, acpAgent)
+  );
+
+  const agent = CODING_AGENT_IDS.find((id) => id === preset?.id);
+
+  return agent
+    ? ((await findSavedCodingAgent(agent))?.enabledModelIds ?? [])
+    : null;
+}
+
+/**
+ * Lists only the enabled models, in that order, as the new session picker
+ * does. The current model stays, so a model turned off later still shows.
+ */
+function limitCodingAgentModels(
+  settings: AcpSessionSetting[],
+  enabledIds: string[] | null
+): AcpSessionSetting[] {
+  if (!enabledIds) {
+    return settings;
+  }
+
+  return settings.map((setting) => {
+    if (setting.category !== "model") {
+      return setting;
+    }
+
+    const byValue = new Map(
+      setting.options.map((option) => [option.value, option])
+    );
+
+    const enabled = enabledIds.flatMap((id) => byValue.get(id) ?? []);
+    const current = byValue.get(setting.currentValue);
+
+    return {
+      ...setting,
+      options:
+        current && !enabledIds.includes(current.value)
+          ? [...enabled, current]
+          : enabled,
+    };
+  });
+}
+
+/** Refuses a switch to a model that `limitCodingAgentModels` does not list. */
+async function requireEnabledAgentModel(
+  agentOptions: AcpProviderOptions,
+  enabledIds: string[] | null,
+  configId: string,
+  value: string
+): Promise<void> {
+  if (!enabledIds || enabledIds.includes(value)) {
+    return;
+  }
+
+  const model = toAcpSessionSettings(
+    await getAcpConfigOptions(agentOptions)
+  ).find((setting) => setting.category === "model");
+
+  if (model?.id === configId && model.currentValue !== value) {
+    throw new NakamaApiError(
+      "This model is not turned on in AI providers.",
+      400
+    );
+  }
 }
 
 async function savedCodingAgent(agent: CodingAgentId) {
