@@ -124,7 +124,15 @@ export class PersistentPrompt {
   }
 
   private currentSuggestions(): PromptSuggestion[] {
-    return this.getSuggestions(this.value);
+    const suggestions = this.getSuggestions(this.value);
+
+    // The list can get shorter while the menu is open, such as after /org.
+    this.selectedIndex = Math.max(
+      0,
+      Math.min(this.selectedIndex, suggestions.length - 1)
+    );
+
+    return suggestions;
   }
 
   private render(): void {
