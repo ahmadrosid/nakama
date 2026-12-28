@@ -6,7 +6,10 @@ import {
   clearMacOsThemeSessionCache,
   detectMacOsTheme,
   getCliStatePath,
+  serializeStyledLine,
+  styledLineFromAnsi,
 } from "./styled-text";
+import { renderMarkdownLines } from "./virtual-message-list";
 
 describe("detectMacOsTheme", () => {
   let configDir = "";
@@ -153,3 +156,35 @@ describe("detectMacOsTheme", () => {
     expect(JSON.parse(raw)).toEqual({ macosTheme: "light" });
   });
 });
+
+test("a styled segment does not change the text after it", () => {
+  const segments = [
+    { style: { bold: true }, text: "Owner:" },
+    { text: " Dina runs " },
+    { style: { color: "yellow" as const }, text: "bun test" },
+    { style: { dim: true }, text: " first" },
+  ];
+
+  // Reading the bytes back as a terminal does gives the same styles.
+  expect(styledLineFromAnsi(serializeStyledLine({ segments }))).toEqual({
+    segments,
+  });
+});
+
+test.each([
+  ["**run `bun test` first**", " first", { bold: true }],
+  ["*see [docs](http://x.y) now*", " now", { italic: true }],
+  ["**see [docs](http://x.y) now**", " now", { bold: true }],
+  ["**run `bun test`** first", " first", undefined],
+])(
+  "text after a nested style keeps the outer style: %s",
+  (markdown, text, style) => {
+    const [line] = renderMarkdownLines(markdown, 80);
+    const { segments } = styledLineFromAnsi(serializeStyledLine(line));
+
+    const tail = segments.find((segment) => segment.text.trimEnd() === text);
+
+    expect(tail).toBeDefined();
+    expect(tail?.style).toEqual(style);
+  }
+);
