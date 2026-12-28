@@ -151,6 +151,35 @@ test("a new chat stops the old chat's jobs, and a chat without jobs is not polle
   expect(getJobs).toHaveBeenCalledTimes(2);
 });
 
+test("a resumed chat keeps its jobs, which another terminal may follow", async () => {
+  const client = new NakamaClient();
+  let session = client.createChatSession("resumed", "cli");
+
+  spyOn(client, "getSessionJobs").mockResolvedValue({
+    jobs: [running],
+    pending: true,
+    wakeups: 0,
+  });
+
+  const stopJobs = spyOn(client, "stopSessionJobs").mockResolvedValue();
+
+  const follower = createJobFollower({
+    current: () => ({ client, session }),
+    onWake: () => {},
+  });
+
+  follower.resume(0);
+  await follower.check();
+  expect(follower.pending).toBe(true);
+
+  session = client.createChatSession("new", "cli");
+  await follower.check();
+  expect(stopJobs).not.toHaveBeenCalled();
+
+  await follower.stop();
+  expect(stopJobs.mock.calls.map(([id]) => id)).toEqual(["new"]);
+});
+
 test("a failed check asks again, so the server does not stop the job", async () => {
   const client = new NakamaClient();
   const session = client.createChatSession("chat", "cli");
