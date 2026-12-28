@@ -1,12 +1,13 @@
 import { Button } from "@nakama/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { Download04Icon } from "hugeicons-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   ServiceWorkerUpdateContext,
   useServiceWorkerUpdate,
   useServiceWorkerUpdateState,
 } from "@/hooks/use-service-worker-update";
+import { isDesktopApp } from "@/lib/code-mode";
 
 /** Set for the rest of the browser session after the user picks Later. */
 const UPDATE_LATER_KEY = "nakama-update-later";
@@ -15,6 +16,32 @@ function readLater(): boolean {
   try {
     return sessionStorage.getItem(UPDATE_LATER_KEY) === "1";
   } catch {
+    return false;
+  }
+}
+
+/** Set once the desktop app has reloaded by itself, so it cannot loop. */
+const DESKTOP_RELOAD_KEY = "nakama-desktop-reload";
+
+/**
+ * The desktop app opens the old page from the cache after it installs an
+ * update. It can reload by itself while the user has not clicked or typed.
+ */
+function takeDesktopReload(): boolean {
+  if (navigator.userActivation.hasBeenActive) {
+    return false;
+  }
+
+  try {
+    if (sessionStorage.getItem(DESKTOP_RELOAD_KEY) === "1") {
+      return false;
+    }
+
+    sessionStorage.setItem(DESKTOP_RELOAD_KEY, "1");
+
+    return true;
+  } catch {
+    // Without storage a loop cannot be stopped. The next start has the new page.
     return false;
   }
 }
@@ -81,8 +108,15 @@ export function ServiceWorkerUpdateRailButton() {
 export function ServiceWorkerUpdatePrompt() {
   const { applyUpdate, updateReady, version } = useServiceWorkerUpdateState();
   const [later, setLater] = useState(readLater);
+  const isDesktop = isDesktopApp();
 
-  if (!updateReady || later) {
+  useEffect(() => {
+    if (updateReady && isDesktop && takeDesktopReload()) {
+      applyUpdate();
+    }
+  }, [applyUpdate, isDesktop, updateReady]);
+
+  if (!updateReady || later || isDesktop) {
     return null;
   }
 
