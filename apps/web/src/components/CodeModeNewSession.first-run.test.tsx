@@ -63,11 +63,36 @@ const catalogOnly = {
   providers: [],
 };
 
-// An install with a model provider, so a session has a default without Codex.
-const withProvider = {
+// The default provider is saved without a key. The server still lists its models.
+const brokenDefault = {
   ...catalogOnly,
-  currentProviderId: "pv1",
+  currentProviderId: "pv0",
   models: [
+    {
+      default: true,
+      id: "gpt-5.5",
+      name: "GPT-5.5",
+      provider: "openai",
+      providerId: "pv0",
+    },
+  ],
+  providers: [
+    {
+      createdAt: "",
+      hasApiKey: false,
+      id: "pv0",
+      label: "OpenAI",
+      modelCount: 1,
+      type: "openai",
+    },
+  ],
+};
+
+// The same install with a second provider, which works.
+const withProvider = {
+  ...brokenDefault,
+  models: [
+    ...brokenDefault.models,
     {
       default: true,
       id: "claude-sonnet-4-6",
@@ -77,6 +102,7 @@ const withProvider = {
     },
   ],
   providers: [
+    ...brokenDefault.providers,
     {
       createdAt: "",
       hasApiKey: true,
@@ -88,7 +114,10 @@ const withProvider = {
   ],
 };
 
-type ModelsFixture = typeof catalogOnly | typeof withProvider;
+type ModelsFixture =
+  | typeof brokenDefault
+  | typeof catalogOnly
+  | typeof withProvider;
 
 function startButton(container: HTMLElement) {
   return waitFor(() =>
@@ -279,6 +308,81 @@ test("on an empty install, a session runs on the coding agent just added", async
     agent: "codex",
     modelId: "gpt-5",
   });
+});
+
+// The profile's model, and the model picked on an earlier visit.
+const onBrokenDefault: [string, string | null, string | null][] = [
+  ["no model of its own", null, null],
+  ["a model of the broken provider", "pv0::gpt-5.5", null],
+  ["a model no provider has", "gone::old-model", null],
+  ["an earlier pick of the broken provider", null, "pv0::gpt-5.5"],
+];
+
+for (const [name, profileModel, pick] of onBrokenDefault) {
+  test(`with a broken default provider and ${name}, no session starts`, async () => {
+    selectCodeModel(pick);
+
+    const { container, createCodeSession, getModels, queryClient } =
+      await renderOffline({ models: brokenDefault, profileModel });
+
+    await typeTask(container, "Fix it");
+    await waitFor(
+      () => getModels.mock.calls.length > 0 && queryClient.isFetching() === 0
+    );
+
+    await openModelMenu(container);
+    await waitFor(() => menuItem("Manage providers"));
+
+    const start = await startButton(container);
+
+    expect(start.disabled).toBe(true);
+    expect(Boolean(menuItem("GPT-5.5"))).toBe(false);
+    await act(async () => start.click());
+    expect(createCodeSession).not.toHaveBeenCalled();
+  });
+
+  test(`with a broken default provider and ${name}, a session runs on the coding agent`, async () => {
+    selectCodeModel(pick);
+
+    const { container, createCodeSession } = await renderOffline({
+      agents: codexProviders,
+      models: brokenDefault,
+      profileModel,
+    });
+
+    await typeTask(container, "Fix it");
+
+    const start = await startButton(container);
+
+    await waitFor(() => (start.disabled ? null : start));
+    await act(async () => start.click());
+    await waitFor(() => createCodeSession.mock.calls.length > 0);
+
+    expect(createCodeSession.mock.calls[0]?.[2]).toEqual({
+      agent: "codex",
+      modelId: "gpt-5",
+    });
+  });
+}
+
+test("with a broken default provider, a session starts on another provider the user picks", async () => {
+  const { container, createCodeSession } = await renderOffline({
+    models: withProvider,
+  });
+
+  await typeTask(container, "Fix it");
+  await openModelMenu(container);
+
+  const sonnet = await waitFor(() => menuItem("Sonnet 4.6"));
+  const start = await startButton(container);
+
+  expect(start.disabled).toBe(true);
+
+  await act(async () => sonnet.click());
+  await act(async () => start.click());
+  await waitFor(() => createCodeSession.mock.calls.length > 0);
+
+  expect(createCodeSession.mock.calls[0]?.[1]).toBe("pv1::claude-sonnet-4-6");
 });
 
 test("a session follows a profile whose own provider works when the default does not", async () => {

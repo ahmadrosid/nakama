@@ -34,9 +34,10 @@ import {
   useThinkingSettings,
 } from "@/hooks/use-app-queries";
 import { formatError } from "@/lib/client";
-import { isMacPlatform } from "@/lib/code-mode";
+import { codingAgentChoice, isMacPlatform } from "@/lib/code-mode";
 import {
   codingAgentModelGroup,
+  decodeModelSelection,
   effectiveProfileModelSelection,
   encodeModelSelection,
   groupModelsByProvider,
@@ -102,9 +103,10 @@ type ModelOptions = {
 
 /**
  * The configured models, and the one a session runs on with no pick: the
- * default profile's model, or the first coding agent model when no provider
- * is configured. The provider is named only when there are several. A platform
- * admin also gets the coding agents added in AI providers.
+ * default profile's model, or the first coding agent model when the profile's
+ * provider is missing or does not work. The provider is named only when there
+ * are several. A platform admin also gets the coding agents added in AI
+ * providers.
  */
 export function useModelOptions(): ModelOptions {
   const { error: appError, health, loading, models } = useAppContext();
@@ -144,9 +146,16 @@ export function useModelOptions(): ModelOptions {
     // Until the models load, nobody knows if the profile has one of its own.
     const modelsUnknown = defaultProviderDown && !models;
 
-    const nativeGroups = groupModelsByProvider(
+    const savedGroups = groupModelsByProvider(
       noProvider ? [] : (models?.models ?? [])
     );
+
+    // The server also lists the models of a default provider that does not work.
+    const nativeGroups = defaultProviderDown
+      ? savedGroups.filter(
+          (group) => group.providerId !== models?.currentProviderId
+        )
+      : savedGroups;
 
     const native = nativeGroups.map((group) => ({
       ...group,
@@ -206,19 +215,30 @@ export function useModelOptions(): ModelOptions {
       }))
     );
 
-    const profileSelection = noProvider
-      ? null
-      : effectiveProfileModelSelection(
-          profileModel,
-          nativeGroups,
-          models?.currentProviderId
-        );
+    const profileSelection = effectiveProfileModelSelection(
+      profileModel,
+      savedGroups,
+      models?.currentProviderId
+    );
+
+    const profileProviderId =
+      profileSelection && decodeModelSelection(profileSelection)?.providerId;
+
+    // A model that no provider has runs on the default provider.
+    const profileCannotRun =
+      noProvider ||
+      (defaultProviderDown &&
+        !modelsUnknown &&
+        !nativeGroups.some((group) => group.providerId === profileProviderId));
+
+    const agentDefault =
+      options.find((option) => codingAgentChoice(option.value))?.value ?? null;
 
     return {
-      defaultModel: noProvider ? (options[0]?.value ?? null) : profileSelection,
-      noModel: modelsUnknown || (noProvider && options.length === 0),
+      defaultModel: profileCannotRun ? agentDefault : profileSelection,
+      noModel: modelsUnknown || (profileCannotRun && !agentDefault),
       options,
-      profileDefault: hasProfile ? profileSelection : null,
+      profileDefault: hasProfile && !profileCannotRun ? profileSelection : null,
       // The agent's effort, else the install effort, as an agent chat starts.
       profileEffort:
         profile?.thinkingEffort ??
