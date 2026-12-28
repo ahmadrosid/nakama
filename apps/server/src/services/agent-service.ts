@@ -8187,6 +8187,12 @@ export class AgentService {
       );
     }
 
+    // After the guard: the todo list is the chat's own, so no call asks. Plan
+    // mode refuses it, since write_plan holds the steps there.
+    if (planModeTools && policy.tools?.todo) {
+      tools = [...tools, ...this.todoTools];
+    }
+
     // A coding agent and a sub-agent chat have nobody to wake.
     const backgroundJobs =
       this.backgroundJobs &&
@@ -8552,9 +8558,11 @@ export class AgentService {
           )
         );
 
-        const todoContext = hasTodoTools
-          ? await this.agentTodoState.formatForPrompt(sessionId)
-          : "";
+        // Plan mode cannot work on the todos, so it does not push them.
+        const todoContext =
+          hasTodoTools && !context?.planMode
+            ? await this.agentTodoState.formatForPrompt(sessionId)
+            : "";
 
         if (todoContext.trim()) {
           parts.push(todoContext.trim());
