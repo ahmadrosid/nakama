@@ -325,7 +325,7 @@ const FULL_TEXTAREA_CLASS =
 
 /** As tall as the buttons beside it, so one line of text sits level with them. */
 const SINGLE_LINE_TEXTAREA_CLASS =
-  "max-h-36 min-h-9 px-1 py-1.5 text-base leading-6 [scrollbar-gutter:stable] placeholder:text-muted-foreground md:text-base";
+  "max-h-36 min-h-8 px-1 py-1 text-base leading-6 [scrollbar-gutter:stable] placeholder:text-muted-foreground sm:text-sm";
 
 const MINIMAL_TEXTAREA_CLASS =
   "max-h-32 min-h-10 px-1 py-1.5 text-sm leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground";
@@ -2195,7 +2195,7 @@ function ChatComposerFullFooter({
         <ChatAttachmentButton
           codeChat={props.permission !== undefined}
           disabled={disabled}
-          large={props.singleLine}
+          largeIcon={props.singleLine}
         />
 
         {props.optionsBelow ? null : (
@@ -2227,7 +2227,6 @@ function ChatComposerFullFooter({
             chatStatus={chatStatus}
             dictationActive={dictationActive}
             disabled={disabled}
-            large={props.singleLine}
             onStop={onStop}
           />
         )}
@@ -2253,7 +2252,7 @@ function ChatComposerOptionsBar({
   return (
     <div
       aria-label="Composer options"
-      className="-mx-1 flex min-w-0 items-center gap-1 px-1 pt-2"
+      className="-mx-1 flex min-w-0 items-center gap-1 px-1 pt-1"
       role="toolbar"
     >
       <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
@@ -2337,7 +2336,6 @@ function ChatComposerSubmitButton({
   canStop,
   dictationActive,
   disabled,
-  large = false,
   onStop,
 }: {
   chatStatus: ChatStatus;
@@ -2345,11 +2343,8 @@ function ChatComposerSubmitButton({
   canStop: boolean;
   dictationActive: boolean;
   disabled: boolean;
-  /** 36px instead of 32px, for the one-row box. */
-  large?: boolean;
   onStop?: () => void;
 }) {
-  const className = cn(composerSubmitButtonClassName, large && "size-9");
   const controller = usePromptInputController();
   const attachments = usePromptInputAttachments();
   const { prefix: commandPrefix } = useContext(CommandPrefixContext);
@@ -2365,7 +2360,7 @@ function ChatComposerSubmitButton({
     return (
       <Button
         aria-label="Stop response"
-        className={className}
+        className={composerSubmitButtonClassName}
         disabled={disabled}
         onClick={onStop}
         size="icon-sm"
@@ -2379,11 +2374,11 @@ function ChatComposerSubmitButton({
   return (
     <PromptInputSubmit
       aria-label={busy && hasContent ? "Queue message" : "Send message"}
-      className={className}
+      className={composerSubmitButtonClassName}
       disabled={disabled || !hasContent}
       status={chatStatus}
     >
-      <ArrowUp02Icon className={large ? "size-4.5" : "size-4"} />
+      <ArrowUp02Icon className="size-4" />
     </PromptInputSubmit>
   );
 }
@@ -2518,12 +2513,12 @@ function addFilesShortcutLabel(): string {
 function ChatAttachmentButton({
   codeChat,
   disabled,
-  large = false,
+  largeIcon = false,
 }: {
   codeChat: boolean;
   disabled: boolean;
-  /** 36px instead of 32px, for the one-row box. */
-  large?: boolean;
+  /** 18px instead of 16px, for the one-row box. */
+  largeIcon?: boolean;
 }) {
   const attachments = usePromptInputAttachments();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -2573,8 +2568,7 @@ function ChatAttachmentButton({
                   aria-label="Add attachment"
                   className={cn(
                     composerIconButtonClass,
-                    "bg-transparent text-foreground hover:bg-muted",
-                    large ? "size-9" : "size-8"
+                    "size-8 bg-transparent text-foreground hover:bg-muted"
                   )}
                   disabled={disabled}
                   ref={triggerRef}
@@ -2582,7 +2576,7 @@ function ChatAttachmentButton({
                   type="button"
                   variant="ghost"
                 >
-                  <Add01Icon className={large ? "size-5" : "size-4"} />
+                  <Add01Icon className={largeIcon ? "size-4.5" : "size-4"} />
                 </Button>
               }
             />

@@ -37,7 +37,7 @@ export function ChatComposerError({ message }: { message: string }) {
 
   return (
     <div
-      className="mb-3 flex items-start gap-2 px-1 text-[13px] text-destructive leading-[18px]"
+      className="mb-2 flex items-start gap-2 px-1 text-[13px] text-destructive leading-[18px]"
       role="alert"
     >
       <AlertCircleIcon aria-hidden className="mt-px size-4 shrink-0" />
