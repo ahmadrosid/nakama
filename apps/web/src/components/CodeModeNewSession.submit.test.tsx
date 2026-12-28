@@ -118,7 +118,7 @@ async function submitTask() {
     container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Task"]');
 
   const task = await waitFor(() =>
-    container.querySelector<HTMLTextAreaElement>('textarea[placeholder*="app"]')
+    container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Task"]')
   );
 
   await type(task, "Fix the build");

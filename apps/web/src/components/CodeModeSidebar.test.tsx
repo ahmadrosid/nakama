@@ -422,7 +422,8 @@ test("the open chat shows no branch, even when the chat header loaded one", asyn
   const open = () => container.querySelector('a[aria-current="page"]');
 
   await waitFor(() => open());
-  expect(open()?.textContent).toBe("s2");
+  expect(open()?.querySelector("time")?.textContent).toBe("2h");
+  expect(open()?.textContent).toBe("s22h");
 
   await act(async () => {
     queryClient.setQueryData(queryKeys.codeSessionChanges("s2"), {
@@ -433,7 +434,8 @@ test("the open chat shows no branch, even when the chat header loaded one", asyn
     });
   });
   await act(() => Bun.sleep(20));
-  expect(open()?.textContent).toBe("s2");
+  expect(open()?.querySelector("time")?.textContent).toBe("2h");
+  expect(open()?.textContent).toBe("s22h");
 });
 
 test("opening a chat in another project makes that project the one in use", async () => {

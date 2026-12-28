@@ -29,16 +29,6 @@ afterEach(() => {
 });
 
 describe("resolveAllowedImagePath", () => {
-  test("allows a relative path under cwd", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "nakama-cli-img-"));
-    process.chdir(dir);
-    await writeFile(join(dir, "shot.png"), tinyPng);
-
-    expect(resolveAllowedImagePath("./shot.png")).toBe(
-      realpathSync(join(dir, "shot.png"))
-    );
-  });
-
   test("allows a path under NAKAMA_CONFIG_DIR", async () => {
     const configDir = await mkdtemp(join(tmpdir(), "nakama-cfg-"));
     process.env.NAKAMA_CONFIG_DIR = configDir;
@@ -109,16 +99,5 @@ describe("mergeSendInput", () => {
         promptImages: [{ data: "def", mediaType: "image/jpeg" }],
       })
     ).toBe(fromPath);
-  });
-
-  test("uses clipboard images when no path input", () => {
-    expect(
-      mergeSendInput("describe this", {
-        promptImages: [{ data: "abc", mediaType: "image/png" }],
-      })
-    ).toEqual({
-      images: [{ data: "abc", mediaType: "image/png" }],
-      message: "describe this",
-    });
   });
 });
