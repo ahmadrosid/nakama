@@ -572,7 +572,13 @@ export class TurnRunner {
     } catch (error) {
       void this.report(error, { kind: "turn", source: "server" });
     } finally {
-      this.registry.endTurn(sessionId, terminal);
+      this.registry.endTurn(
+        sessionId,
+        terminal,
+        end.kind === "error" && end.reason !== "cancelled"
+          ? { code: end.code, error: end.message, status: end.status }
+          : undefined
+      );
     }
   }
 }

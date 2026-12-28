@@ -71,6 +71,7 @@ import {
   chatMessagesToListItems,
   clearFailedChatTurn,
   consumeStoredChatDraft,
+  type FailedChatTurn,
   forgetChat,
   isEditableUserMessage,
   isReadOnlySessionChannel,
@@ -104,9 +105,16 @@ import {
   pendingTaskMessages,
 } from "@/lib/chat-stream";
 import {
+  closeBackgroundStream,
+  createReplyStream,
+  forgetBackgroundStream,
   isActiveTurnConflictError,
+  keepBackgroundStream,
+  type ReplyStream,
   reconnectActiveSessionStream,
   seedStreamingStateForActiveTurn,
+  settleWatchedTurn,
+  watchTurn,
 } from "@/lib/chat-stream-resume";
 import { client, formatError } from "@/lib/client";
 import { createClientId } from "@/lib/client-id";
@@ -183,6 +191,9 @@ const STOPPED_TURN_WAIT_MS = 10_000;
 const STOPPED_TURN_POLL_MS = 250;
 
 let pageLeaving = false;
+
+/** Chats whose turn uses a browser preview, which closes when the turn ends. */
+const previewSessions = new Set<string>();
 
 if (typeof window !== "undefined") {
   window.addEventListener("beforeunload", () => {
@@ -860,6 +871,68 @@ export function useChatPage() {
     [navigate]
   );
 
+  /** A turn is over, on the page or in the background: refresh what it can change. */
+  const finishTurn = useCallback(
+    (turnProfileId: string, sessionId: string | null) => {
+      if (sessionId && previewSessions.delete(sessionId)) {
+        void window.nakamaDesktop
+          ?.codeBrowser?.("close", sessionId)
+          .catch(console.error);
+      }
+
+      // Also when the preview did not open: its panel shows the error.
+      setCodeBrowserSessionId((id) => (id === sessionId ? undefined : id));
+
+      // The sessions list wants the new title and preview. Code chats have
+      // their own list, in the Code mode sidebar. A turn can also start or
+      // stop a background job, remove an artifact owned by any profile, and
+      // turn the profile's automations on with its first automation.
+      void invalidateQueries(
+        queryClient,
+        queryKeys.sessions(turnProfileId),
+        ["codeSessions"],
+        ["sessionJobs"],
+        ["artifacts"],
+        queryKeys.profiles.detail(turnProfileId)
+      );
+    },
+    [queryClient]
+  );
+
+  /** A stream closed. Its turn ended, unless the page closed the stream first. */
+  const followTurn = useCallback(
+    (
+      stream: ReplyStream,
+      turnProfileId: string,
+      sessionId: string,
+      sent: Pick<FailedChatTurn, "model" | "planMode" | "promptId" | "text">
+    ) => {
+      if (stream.followedBy === "reconnect") {
+        return;
+      }
+
+      if (stream.followedBy === null) {
+        finishTurn(turnProfileId, sessionId);
+
+        return;
+      }
+
+      void watchTurn(sessionId, ({ failure }) => {
+        if (failure && (sent.text.trim() || sent.promptId)) {
+          storeFailedChatTurn(sessionId, {
+            ...sent,
+            code: failure.code,
+            error: failure.error,
+            failedOnServer: true,
+          });
+        }
+
+        finishTurn(turnProfileId, sessionId);
+      });
+    },
+    [finishTurn]
+  );
+
   const { agentCommands, availableSkills } = useSlashSources(
     sessionCodingAgent,
     session,
@@ -1305,6 +1378,9 @@ export function useChatPage() {
     async (nextProfileId: string, sessionId: string) => {
       const loadId = ++sessionLoadRef.current;
       const isCurrentLoad = () => sessionLoadRef.current === loadId;
+      const stream = createReplyStream();
+      stream.accept();
+      let sent: Parameters<typeof followTurn>[3] | null = null;
       releaseActiveStream();
       resetTurn();
       activeSessionIdRef.current = sessionId;
@@ -1397,6 +1473,12 @@ export function useChatPage() {
             return;
           }
 
+          if (settleWatchedTurn(sessionId, status)) {
+            // It may have stored a failure, which this copy does not show.
+            listItems = readListItems(stored);
+            setMessages(listItems);
+          }
+
           if (status.active) {
             // This copy stops in the middle of a turn.
             forgetChat(queryClient, sessionId);
@@ -1407,13 +1489,23 @@ export function useChatPage() {
             listItems = seedStreamingStateForActiveTurn(listItems);
             setMessages(listItems);
 
-            const abortController = new AbortController();
-            streamAbortRef.current = abortController;
+            // The stream left open when the user last opened another chat.
+            closeBackgroundStream(sessionId);
+            streamAbortRef.current = stream.abort;
+
+            const lastUser = listItems.findLast((item) => item.role === "user");
+
+            sent = {
+              model: stored.model ?? undefined,
+              promptId: lastUser?.promptId,
+              text: lastUser?.content ?? "",
+            };
             // Opening another chat detaches this stream instead of aborting
             // it, so the turn can still announce its reply when it ends.
             let detached = false;
             detachStreamRef.current = () => {
               detached = true;
+              keepBackgroundStream(sessionId, stream);
             };
 
             const whileAttached =
@@ -1452,38 +1544,41 @@ export function useChatPage() {
                 }),
                 messages: listItems,
                 sessionId,
-                signal: abortController.signal,
+                signal: stream.abort.signal,
               }));
             } catch (err) {
-              // A coded failure has a fix the failed-turn notice offers, so it
-              // is shown there, as a failed send is. A 404 is a deleted chat.
+              const code = err instanceof NakamaApiError ? err.code : undefined;
+
+              // A 404 is a deleted chat.
               if (
-                !(err instanceof NakamaApiError && err.code) ||
-                err.status === 404
+                isAbortError(err) ||
+                (err instanceof NakamaApiError && err.status === 404)
               ) {
                 throw err;
               }
 
-              const { code } = err;
-              const error = formatError(err);
+              // The connection dropped, so the turn can still be running.
+              if (!(code || failedOnServer)) {
+                if (detached) {
+                  stream.followedBy = "watch";
+                }
 
-              const lastUser = listItems.findLast(
-                (item) => item.role === "user"
-              );
+                throw err;
+              }
+
+              // A failed turn shows in the failed-turn notice, as a failed
+              // send does.
+              const error = formatError(err);
 
               const failure = {
                 code,
                 error,
                 failedOnServer,
-                model: stored.model ?? undefined,
+                model: sent.model,
               };
 
-              if (lastUser && (lastUser.content.trim() || lastUser.promptId)) {
-                storeFailedChatTurn(sessionId, {
-                  ...failure,
-                  promptId: lastUser.promptId,
-                  text: lastUser.content,
-                });
+              if (sent.text.trim() || sent.promptId) {
+                storeFailedChatTurn(sessionId, { ...sent, ...failure });
               }
 
               if (!detached && isCurrentLoad()) {
@@ -1495,6 +1590,11 @@ export function useChatPage() {
               // The failed turn is on the page. A reload of the history would
               // drop it.
               return;
+            }
+
+            // Also for a chat the page left: an older failure is answered now.
+            if (reconnected) {
+              clearFailedChatTurn(sessionId);
             }
 
             if (!isCurrentLoad()) {
@@ -1520,7 +1620,6 @@ export function useChatPage() {
                 failedAfterReconnect
               );
             } else if (reconnected) {
-              clearFailedChatTurn(sessionId);
               setError(null);
             }
 
@@ -1602,6 +1701,12 @@ export function useChatPage() {
 
         setError(formatError(err));
       } finally {
+        forgetBackgroundStream(sessionId, stream);
+
+        if (sent) {
+          followTurn(stream, nextProfileId, sessionId, sent);
+        }
+
         if (isCurrentLoad()) {
           streamAbortRef.current = null;
           detachStreamRef.current = null;
@@ -1621,6 +1726,7 @@ export function useChatPage() {
     [
       activeOrg?.id,
       composerDraftKey,
+      followTurn,
       navigate,
       notifyTurnDone,
       profileId,
@@ -2069,17 +2175,20 @@ export function useChatPage() {
       let detached = false;
       let failedOnServer = false;
       let turnSessionId: string | null = null;
-      let openedBrowserId: string | undefined;
-      let browserPanelId: string | undefined;
       const browserCommand = window.nakamaDesktop?.codeBrowser;
       // Held from the start, so opening another chat while the session is
       // still being created detaches this send too.
-      const abortController = new AbortController();
+      const stream = createReplyStream();
+      const abortController = stream.abort;
       streamAbortRef.current = abortController;
       // Flipped by releaseActiveStream when the user opens another chat. The
       // request stays open so the turn survives; it just stops writing here.
       detachStreamRef.current = () => {
         detached = true;
+
+        if (turnSessionId) {
+          keepBackgroundStream(turnSessionId, stream);
+        }
       };
 
       try {
@@ -2143,12 +2252,16 @@ export function useChatPage() {
         useRunningTurnsStore.getState().startTurn(turnSessionId);
         forgetChat(queryClient, turnSessionId);
 
+        // The user left while the session was being created.
+        if (detached) {
+          keepBackgroundStream(turnSessionId, stream);
+        }
+
         if (
           options.codeBrowserPreview &&
           sessionChannel === "code" &&
           browserCommand
         ) {
-          browserPanelId = turnSessionId;
           setCodeBrowserError("");
 
           // The task still goes out when the preview cannot open.
@@ -2158,7 +2271,7 @@ export function useChatPage() {
               turnSessionId,
               options.codeBrowserPreview
             );
-            openedBrowserId = turnSessionId;
+            previewSessions.add(turnSessionId);
           } catch (error) {
             setCodeBrowserError(formatError(error));
           }
@@ -2248,7 +2361,14 @@ export function useChatPage() {
             onToolEnd: (event) =>
               refreshProfilesAfterCreate(queryClient, event.tool),
           }),
-          { signal: abortController.signal }
+          {
+            onOpen: () => {
+              stream.accept();
+              // This turn answers an older failure, or stores its own.
+              clearFailedChatTurn(sessionForTurn.id);
+            },
+            signal: abortController.signal,
+          }
         );
 
         const reply = await streamedReply.catch((error) => {
@@ -2501,39 +2621,20 @@ export function useChatPage() {
           void refreshAgentPlan(activeSession.id).catch(console.error);
         }
       } finally {
-        if (openedBrowserId && browserCommand) {
-          void browserCommand("close", openedBrowserId).catch(console.error);
-        }
-
-        if (browserPanelId) {
-          setCodeBrowserSessionId((id) =>
-            id === browserPanelId ? undefined : id
-          );
-        }
-
-        // Detached or not, the turn is over once the stream settles.
+        // A stream closed for the limit or a reopened chat leaves the turn
+        // running, and the server's own list says so from here.
         if (turnSessionId) {
+          forgetBackgroundStream(turnSessionId, stream);
           useRunningTurnsStore.getState().endTurn(turnSessionId);
+          followTurn(stream, profileId, turnSessionId, {
+            model: sentModel,
+            planMode: options.planMode,
+            promptId,
+            text,
+          });
+        } else {
+          finishTurn(profileId, null);
         }
-
-        // The sessions list still wants the new title and preview, but nothing
-        // else here belongs to a detached turn: the page has moved on and
-        // releaseActiveStream already cleared the flags and the queue.
-        // Code chats have their own list, in the Code mode sidebar.
-        // A turn can also start or stop a background job.
-        void invalidateQueries(
-          queryClient,
-          queryKeys.sessions(profileId),
-          ["codeSessions"],
-          ["sessionJobs"]
-        );
-        // A turn can remove an artifact owned by any profile.
-        void invalidateQueries(queryClient, ["artifacts"]);
-        // A turn's first automation turns the profile's automations on.
-        void invalidateQueries(
-          queryClient,
-          queryKeys.profiles.detail(profileId)
-        );
 
         // The page still owns this send only while its controller is the
         // current one: a chat switch clears it, another stream replaces it.
@@ -2581,6 +2682,8 @@ export function useChatPage() {
       sessionThinkingEffort,
       queryClient,
       notifyTurnDone,
+      finishTurn,
+      followTurn,
       agentQuestionnaire,
       planReview?.mode,
       setTurn,
@@ -3200,7 +3303,6 @@ export function useChatPage() {
 
   return {
     ...permissionActions,
-    activeModelSupportsVision,
     activeProfile,
     agentCommands,
     agentPlan,

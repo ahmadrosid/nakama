@@ -80,6 +80,8 @@ export interface StreamHandlers {
 export type SendMessageArg = string | SendMessageInput;
 
 export interface SendStreamOptions {
+  /** The server took the message: its turn runs from here. */
+  onOpen?: () => void;
   signal?: AbortSignal;
   whatsappContextToken?: string;
   whatsappMessage?: SendMessageRequest["whatsappMessage"];
