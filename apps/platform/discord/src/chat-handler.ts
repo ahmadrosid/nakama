@@ -13,7 +13,10 @@ import {
   stopActiveStream,
 } from "@nakama/core/channel-active-stream";
 import { createChatLock } from "@nakama/core/channel-chat-lock";
-import { describeChannelStatus } from "@nakama/core/channel-commands";
+import {
+  describeChannelStatus,
+  formatCompactionResult,
+} from "@nakama/core/channel-commands";
 import { cutIndex } from "@nakama/core/channel-message-format";
 import {
   type ChannelOrgStore,
@@ -703,9 +706,7 @@ function createScopedChatHandler(deps: ChatHandlerDeps) {
           await withChatLock(conversationKey, async () => {
             const session = await resolveSession(conversationKey);
             const result = await session.compact({ force: true });
-            await messenger.send(
-              `Compacted (${result.action}). Messages: ${result.messagesAfter}.`
-            );
+            await messenger.send(formatCompactionResult(result));
           });
 
           return;

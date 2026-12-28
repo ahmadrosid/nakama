@@ -223,6 +223,8 @@ describe("POST /v1/sessions with cognito", () => {
       action: "summarized",
       messagesAfter: 5,
       messagesBefore: 6,
+      tokensAfter: expect.any(Number),
+      tokensBefore: expect.any(Number),
     });
     expect((await sendOverHttp(app, session, sessionId)).status).toBe(200);
     expect(await databaseAdapter.getSession(sessionId)).toBeNull();

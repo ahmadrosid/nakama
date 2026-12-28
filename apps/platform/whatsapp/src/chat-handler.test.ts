@@ -1084,7 +1084,7 @@ describe("createChatHandler", () => {
 
       expect(calls.compact).toBe(1);
       expect(sent.length).toBe(1);
-      expect(sent[0].text).toContain("Compacted");
+      expect(sent[0].text).toContain("34,000 before, 6,200 after");
     });
   });
 

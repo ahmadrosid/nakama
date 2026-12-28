@@ -377,6 +377,8 @@ export function createMockClient(
         action: "summarized" as const,
         messagesAfter: 4,
         messagesBefore: 10,
+        tokensAfter: 6200,
+        tokensBefore: 34_000,
       };
     },
     createAutomation: async () => ({}),

@@ -169,6 +169,8 @@ export function registerSessionRoutes(
       messagesAfter: z.number(),
       messagesBefore: z.number(),
       prunedTokens: z.number().optional(),
+      tokensAfter: z.number().optional(),
+      tokensBefore: z.number().optional(),
     })
     .openapi("CompactionResponse");
 

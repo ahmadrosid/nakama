@@ -27,6 +27,7 @@ import {
   type UserContextStatusResponse,
 } from "@nakama/core";
 import { isAbortError } from "@nakama/core/channel-active-stream";
+import { formatCompactionResult } from "@nakama/core/channel-commands";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { loadSavedCliOrgId, saveCliProfileId } from "./cli-config";
 import {
@@ -1017,9 +1018,7 @@ async function runStickyChat(
 
       try {
         const result = await session.compact({ force: true });
-        writeOutput(
-          `Compacted (${result.action}). Messages: ${result.messagesAfter}`
-        );
+        writeOutput(formatCompactionResult(result));
       } catch (error) {
         writeError(error);
       }

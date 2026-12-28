@@ -1394,7 +1394,9 @@ describe("createChatHandler security", () => {
 
       expect(calls.compact).toBe(1);
       expect(calls.sendStream).toBe(0);
-      expect(replies).toEqual(["Compacted (summarized). Messages: 4."]);
+      expect(replies).toEqual([
+        "Compacted (summarized). Messages: 4. Tokens: about 34,000 before, 6,200 after.",
+      ]);
     });
   });
 

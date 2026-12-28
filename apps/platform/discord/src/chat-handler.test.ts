@@ -1888,6 +1888,12 @@ describe("createChatHandler guild thread routing", () => {
 
         await handleSlashCommand(allowed.interaction);
         expect(mutations()).toBe(before + 1);
+
+        if (commandName === "compact") {
+          expect(JSON.stringify([allowed.replies, dm.sentMessages])).toContain(
+            "34,000 before, 6,200 after"
+          );
+        }
       });
     });
   }
