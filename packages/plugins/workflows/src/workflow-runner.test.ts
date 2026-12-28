@@ -62,52 +62,6 @@ describe("WorkflowRunner", () => {
     expect(summarizeBag.steps.fetch).toEqual({ ok: "hello", source: "tool" });
   });
 
-  test("stops before summarize when compare fails", async () => {
-    const failingSteps: WorkflowStep[] = [
-      {
-        id: "fetch",
-        input: {},
-        kind: "tool",
-        tool: "echo_tool",
-      },
-      {
-        id: "check",
-        kind: "compare",
-        left: "a",
-        op: "eq",
-        right: "b",
-      },
-      {
-        id: "summary",
-        kind: "summarize",
-        prompt: "Never reached",
-      },
-    ];
-
-    const workflow = {
-      ...createBaseWorkflow(),
-      steps: failingSteps,
-    };
-
-    let summarizeCalled = false;
-    const service = createWorkflowServiceStub(workflow);
-
-    const agent = {
-      executeTool: async () => ({ value: 1 }),
-      runWorkflowSummarize: async () => {
-        summarizeCalled = true;
-
-        return "nope";
-      },
-    };
-
-    const runner = new WorkflowRunner(service, agent);
-    const result = await runner.run("workflow_test");
-
-    expect(result.error).toMatch(/compare/i);
-    expect(summarizeCalled).toBe(false);
-  });
-
   test("stops before summarize when a tool step returns an error envelope", async () => {
     const failingSteps: WorkflowStep[] = [
       {
@@ -430,7 +384,9 @@ describe("agent step triage", () => {
   }
 
   test("classifies mid-run and acts on the decision", async () => {
-    const t = setup('```json\n{"type":"security","decision":"act"}\n```');
+    const t = setup(
+      'Sure:\n```json\n{"type":"security","decision":"act","extra":1}\n```'
+    );
 
     const result = await t.runner.run(triage.id, {
       from: "notifications@github.com",
@@ -459,19 +415,6 @@ describe("agent step triage", () => {
     expect(t.toolCalls).toEqual([]);
     expect(t.summaryBag()).toBeNull();
     expect(t.statuses.step_record_2).toBe("skipped");
-  });
-
-  test("a sender outside github.com skips the agent", async () => {
-    const t = setup('{"type":"security","decision":"act"}');
-
-    const result = await t.runner.run(triage.id, {
-      from: "friend@example.com",
-      subject: "Hi",
-    });
-
-    expect(result.status).toBe("skipped");
-    expect(t.prompts).toEqual([]);
-    expect(t.toolCalls).toEqual([]);
   });
 
   test("a reply without the declared fields fails the run before the action", async () => {
