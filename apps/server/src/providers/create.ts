@@ -47,9 +47,14 @@ import { createOpenCodeGoProvider } from "./opencode-go";
 import { createOpenRouterProvider } from "./openrouter";
 import { createXaiProvider } from "./xai-oauth";
 
-// Used when Netra's /v1/models cannot be read or reports no output limit, as
-// opencode does for models without a known limit.
-export const NETRA_MAX_OUTPUT_TOKENS = 32_000;
+const NETRA_MAX_OUTPUT_TOKENS = 32_000;
+
+/** The `max_tokens` for a Netra model with no saved limit. The one Netra reports
+ * is capped: a larger `max_tokens` can reserve more credit, so asking for the
+ * model's maximum can get a 402 on a key that can pay for the reply. */
+export function netraMaxOutputTokens(reported: number | undefined): number {
+  return Math.min(reported ?? NETRA_MAX_OUTPUT_TOKENS, NETRA_MAX_OUTPUT_TOKENS);
+}
 
 const DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com";
 
@@ -164,18 +169,19 @@ function createProvider(options: CreateProviderOptions): ProviderClient {
         displayName: options.instance?.label.trim() || "Netra Runtime",
         model,
         providerName: "netra",
-        // A limit saved on the model wins, then the one Netra reports.
+        // A limit saved on the model wins, then the one Netra reports, capped.
         resolveMaxOutputTokens: async () =>
           findCustomModel(options.instance?.customModels, model)
             ?.maxOutputTokens ??
-          (
-            await fetchNetraModelLimits(
-              options.apiKey,
-              model,
-              options.instance?.baseUrl
-            )
-          ).maxOutputTokens ??
-          NETRA_MAX_OUTPUT_TOKENS,
+          netraMaxOutputTokens(
+            (
+              await fetchNetraModelLimits(
+                options.apiKey,
+                model,
+                options.instance?.baseUrl
+              )
+            ).maxOutputTokens
+          ),
         // V4.1 Flash always thinks; a model added by hand uses its saved flag.
         supportsThinking:
           model === NETRA_AGENT_MODEL_ID ||

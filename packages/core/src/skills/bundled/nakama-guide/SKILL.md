@@ -25,7 +25,7 @@ When the user wants to connect an MCP server, or a setup guide gives an MCP serv
 
 - **Left rail** (far left): profile avatars to switch agent. At the bottom: the notifications bell and the account avatar.
 - **Account avatar menu** (bottom left): Profile, Personalisation, Organization, Theme, Log out. It has no Settings item.
-- **Sidebar**: organization switcher at the top, then New chat, Agent, Groups, Connections, Automations, Settings, then Recents.
+- **Sidebar**: organization switcher at the top, then New chat, Agent, Groups, More, then Recents. **More** opens a menu with Connections, Automations, Settings.
 - **Settings** (`/settings`) is the hub for configuration. It groups pages into Workspace, Agent tools, Integrations, and Installed plugins.
 
 ## Roles
@@ -41,9 +41,9 @@ When the user wants to connect an MCP server, or a setup guide gives an MCP serv
 | New chat | Sidebar | `/chat` | Start a chat; pick agent, model, and effort in the composer | Everyone |
 | Agent | Sidebar | `/profiles` | Agents (profiles): model, instructions, soul, assigned tools, skills, MCP servers, channels (Telegram, Discord, WhatsApp) | Everyone; editing depends on role |
 | Groups | Sidebar | `/groups` | Group chats where agents talk to each other | Org admin, member |
-| Connections | Sidebar | `/connectors` | Composio apps and per-user OAuth connections | Platform admin, org admin, member |
-| Automations | Sidebar | `/automations` | Scheduled automations and their runs | Everyone |
-| Settings | Sidebar | `/settings` | Hub for every page below | Everyone (shows only allowed pages) |
+| Connections | Sidebar → More | `/connectors` | Composio apps and per-user OAuth connections | Platform admin, org admin, member |
+| Automations | Sidebar → More | `/automations` | Scheduled automations and their runs | Everyone |
+| Settings | Sidebar → More | `/settings` | Hub for every page below | Everyone (shows only allowed pages) |
 | Notifications | Bell, bottom left | `/notifications` | Automation runs and org memory proposals | Everyone |
 
 ### Settings → Workspace

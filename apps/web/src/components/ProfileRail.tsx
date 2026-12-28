@@ -17,7 +17,7 @@ import { cn } from "@nakama/ui/utils";
 import {
   Delete02Icon,
   FilterMailIcon,
-  LayoutAlignLeftIcon,
+  PanelLeftIcon,
   PencilEdit02Icon,
   PinIcon,
   PinOffIcon,
@@ -224,7 +224,7 @@ function RailExpandButton({ onExpand }: { onExpand: () => void }) {
       type="button"
       variant="ghost"
     >
-      <LayoutAlignLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
+      <PanelLeftIcon aria-hidden className="size-4" strokeWidth={1.75} />
     </Button>
   );
 }
