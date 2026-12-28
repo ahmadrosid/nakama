@@ -45,11 +45,7 @@ describe("create-plugin scaffold", () => {
 
     const script = join(
       configDir,
-      "agent",
-      "skills",
-      "create-plugin",
-      "scripts",
-      "new-plugin.mjs"
+      "agent/skills/create-plugin/scripts/new-plugin.mjs"
     );
 
     const run = Bun.spawnSync(
@@ -90,13 +86,7 @@ describe("create-plugin scaffold", () => {
 
     const workspace = await mkdtemp(join(tmpdir(), "nakama-plugin-ws-"));
 
-    const scripts = join(
-      configDir,
-      "agent",
-      "skills",
-      "create-plugin",
-      "scripts"
-    );
+    const scripts = join(configDir, "agent/skills/create-plugin/scripts");
 
     const draft = join(workspace, "plugin-drafts", "price-board");
 
@@ -145,11 +135,7 @@ describe("create-plugin scaffold", () => {
 
     const script = join(
       configDir,
-      "agent",
-      "skills",
-      "create-plugin",
-      "scripts",
-      "new-plugin.mjs"
+      "agent/skills/create-plugin/scripts/new-plugin.mjs"
     );
 
     const run = Bun.spawnSync(
@@ -377,11 +363,7 @@ describe("create-plugin scaffold", () => {
 
     const script = join(
       configDir,
-      "agent",
-      "skills",
-      "create-plugin",
-      "scripts",
-      "new-plugin.mjs"
+      "agent/skills/create-plugin/scripts/new-plugin.mjs"
     );
 
     const run = (...args: string[]) =>
@@ -418,13 +400,7 @@ describe("create-plugin scaffold", () => {
 
     const workspace = await mkdtemp(join(tmpdir(), "nakama-plugin-ws-"));
 
-    const scripts = join(
-      configDir,
-      "agent",
-      "skills",
-      "create-plugin",
-      "scripts"
-    );
+    const scripts = join(configDir, "agent/skills/create-plugin/scripts");
 
     const draft = join(workspace, "plugin-drafts", "task-hub");
 
@@ -484,6 +460,22 @@ describe("create-plugin scaffold", () => {
     // Schema keyword, heading, button column, unscoped rule, and hex color.
     expect(problems).toHaveLength(5);
 
+    // A design from the user drops the style rules, not the schema and scope.
+    const design = run("build-plugin.mjs", "task-hub", "--design");
+
+    expect(design.exitCode).toBe(1);
+    expect(design.stderr.toString().match(/^- /gm)).toHaveLength(2);
+
+    delete manifest.actions[0].inputSchema.properties.name.default;
+    await Bun.write(manifestPath, JSON.stringify(manifest, null, 2));
+    await Bun.write(
+      join(draft, "src", "ui.css"),
+      '[data-plugin-id="task-hub"] { color: #fff; }\n'
+    );
+
+    expect(run("build-plugin.mjs", "task-hub").exitCode).toBe(1);
+    expect(run("build-plugin.mjs", "task-hub", "--design").exitCode).toBe(0);
+
     await Bun.write(manifestPath, '{\n  "id": "task-hub",,\n}');
 
     expect(run("build-plugin.mjs", "task-hub").exitCode).toBe(1);
@@ -494,13 +486,7 @@ describe("create-plugin scaffold", () => {
 
     const workspace = await mkdtemp(join(tmpdir(), "nakama-plugin-ws-"));
 
-    const scripts = join(
-      configDir,
-      "agent",
-      "skills",
-      "create-plugin",
-      "scripts"
-    );
+    const scripts = join(configDir, "agent/skills/create-plugin/scripts");
 
     const draft = join(workspace, "plugin-drafts", "task-hub");
 

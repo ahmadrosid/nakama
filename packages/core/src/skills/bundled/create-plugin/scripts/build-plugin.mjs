@@ -1,7 +1,6 @@
 // Build a plugin draft and check it before submit_plugin_draft.
-// Usage (from the profile workspace): bun build-plugin.mjs <plugin-id>
-// Checks the manifest, bundles src/ to each entry, and lints the page.
-// It prints every problem at once.
+// Usage (from the profile workspace): bun build-plugin.mjs <plugin-id> [--design]
+// --design skips the style rules, for a page that follows the user's design.
 /* oxlint-disable anti-slop/no-runtime-typeof -- Manifest parse boundary; the installed script cannot import zod. */
 import { readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -373,6 +372,14 @@ function lineOf(text, index) {
   return text.slice(0, index).split("\n").length;
 }
 
+function matchRules(file, text, rules) {
+  return rules.flatMap(([pattern, message]) =>
+    [...text.matchAll(pattern)].map(
+      ({ index }) => `${file}:${lineOf(text, index)}: ${message}`
+    )
+  );
+}
+
 function stripCssComments(css) {
   // Keep line breaks so reported line numbers stay right.
   return css.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
@@ -380,12 +387,15 @@ function stripCssComments(css) {
   );
 }
 
-const JSX_RULES = [
+const JSX_STYLE_RULES = [
   [/<h[1-6][\s>]/g, "use Section; the host shows the page title"],
   [
     /<(button|input|select|textarea|table)[\s>]/g,
     "use the ctx.ui component, not a plain HTML control",
   ],
+];
+
+const JSX_RULES = [
   [
     /from\s+["'](react|react-dom|@nakama\/[^"']*)["']/g,
     "do not import React or Nakama packages; use ctx.React and ctx.ui",
@@ -401,15 +411,13 @@ const JSX_RULES = [
   ],
 ];
 
-/** Page code that breaks the Nakama style rules in SKILL.md. */
-function lintPage(file, source) {
-  const problems = [];
-
-  for (const [pattern, message] of JSX_RULES) {
-    for (const match of source.matchAll(pattern)) {
-      problems.push(`${file}:${lineOf(source, match.index)}: ${message}`);
-    }
-  }
+/** Page code that breaks the rules in SKILL.md. */
+function lintPage(file, source, design) {
+  const problems = matchRules(
+    file,
+    source,
+    design ? JSX_RULES : [...JSX_STYLE_RULES, ...JSX_RULES]
+  );
 
   for (const match of source.matchAll(/<DialogContent\b/g)) {
     const tag = source
@@ -426,7 +434,7 @@ function lintPage(file, source) {
   for (const match of source.matchAll(/<TableCell\b[\s\S]*?<\/TableCell>/g)) {
     const cell = match[0];
 
-    if (/<Button\b/.test(cell) && !/variant="link"/.test(cell)) {
+    if (!design && /<Button\b/.test(cell) && !/variant="link"/.test(cell)) {
       problems.push(
         `${file}:${lineOf(source, match.index)}: no button columns; make the name cell a link Button that opens a dialog with the actions`
       );
@@ -437,8 +445,7 @@ function lintPage(file, source) {
 }
 
 /** CSS that breaks the scoping and token rules in SKILL.md. */
-function lintCss(file, source, pluginId) {
-  const problems = [];
+function lintCss(file, source, pluginId, design) {
   const css = stripCssComments(source);
 
   const rules = [
@@ -454,11 +461,7 @@ function lintCss(file, source, pluginId) {
     [/letter-spacing\s*:/g, "no letter-spaced labels"],
   ];
 
-  for (const [pattern, message] of rules) {
-    for (const match of css.matchAll(pattern)) {
-      problems.push(`${file}:${lineOf(css, match.index)}: ${message}`);
-    }
-  }
+  const problems = design ? [] : matchRules(file, css, rules);
 
   // Every style rule needs the plugin scope, also inside @media and @container.
   // Each open block records whether its contents are checked.
@@ -473,21 +476,15 @@ function lintCss(file, source, pluginId) {
       const selector = css.slice(start, index).trim();
       let done = open.at(-1) ?? false;
 
-      if (!done) {
-        if (GROUP_AT_RULE.test(selector)) {
-          done = false;
-        } else if (selector.startsWith("@")) {
-          // @keyframes, @font-face, and the like hold no style rules.
-          done = true;
-        } else {
-          if (!selector.includes(scope)) {
-            problems.push(
-              `${file}:${lineOf(css, index)}: nest "${selector}" under ${scope}`
-            );
-          }
-
-          done = true;
+      if (!(done || GROUP_AT_RULE.test(selector))) {
+        // @keyframes, @font-face, and the like hold no style rules.
+        if (!(selector.startsWith("@") || selector.includes(scope))) {
+          problems.push(
+            `${file}:${lineOf(css, index)}: nest "${selector}" under ${scope}`
+          );
         }
+
+        done = true;
       }
 
       open.push(done);
@@ -520,7 +517,7 @@ async function findSource(draft, name) {
  * Check, bundle, and lint plugin-drafts/<id>. `failed` is true when a bundle
  * did not compile, apart from manifest and style problems.
  */
-export async function buildDraft(draft) {
+export async function buildDraft(draft, design = false) {
   const draftId = path.basename(draft);
   const problems = [];
   const built = [];
@@ -661,9 +658,9 @@ export async function buildDraft(draft) {
     const source = await readFile(path.join(srcDir, file), "utf8");
 
     if (/\.(jsx|tsx)$/.test(file)) {
-      problems.push(...lintPage(`src/${file}`, source));
+      problems.push(...lintPage(`src/${file}`, source, design));
     } else if (file.endsWith(".css")) {
-      problems.push(...lintCss(`src/${file}`, source, draftId));
+      problems.push(...lintCss(`src/${file}`, source, draftId, design));
     }
   }
 
@@ -698,7 +695,7 @@ if (import.meta.main) {
   const id = process.argv[2];
 
   if (!(id && PLUGIN_ID.test(id))) {
-    console.error("Usage: bun build-plugin.mjs <plugin-id>");
+    console.error("Usage: bun build-plugin.mjs <plugin-id> [--design]");
     process.exit(1);
   }
 
@@ -709,7 +706,9 @@ if (import.meta.main) {
     process.exit(1);
   }
 
-  if (report(id, await buildDraft(draft))) {
+  const design = process.argv.includes("--design");
+
+  if (report(id, await buildDraft(draft, design))) {
     console.log(`Next: call submit_plugin_draft with draftId "${id}".`);
   } else {
     process.exit(1);
