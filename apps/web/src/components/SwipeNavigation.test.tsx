@@ -5,6 +5,7 @@ import {
   renderPage,
   setUpSwipeTests,
 } from "@/components/swipe-navigation-test-page";
+import { guardHistorySteps } from "@/lib/navigation";
 
 setUpSwipeTests();
 
@@ -78,6 +79,27 @@ for (const { name, page, side, step } of DIRECTIONS) {
     expect(app.route()).toBe(DIRECTIONS.find((it) => it.name === other)!.page);
   });
 }
+
+test("a page can stop a swipe that would leave it", async () => {
+  const app = await renderPage();
+  const steps: number[] = [];
+
+  const stop = guardHistorySteps((step) => {
+    steps.push(step);
+
+    return false;
+  });
+
+  await app.drag(-140);
+  await app.lift();
+  expect(app.route()).toBe("/two");
+  expect(steps).toEqual([-1]);
+
+  stop();
+  await app.drag(-140);
+  await app.lift();
+  expect(app.route()).toBe("/one");
+});
 
 test("moving back under 120 px cancels, and moving out again restores the swipe", async () => {
   const canceled = await renderPage();
