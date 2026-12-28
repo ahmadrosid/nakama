@@ -3303,7 +3303,6 @@ export function useChatPage() {
 
   return {
     ...permissionActions,
-    activeModelSupportsVision,
     activeProfile,
     agentCommands,
     agentPlan,

@@ -407,12 +407,15 @@ export function registerCodeSessionRoutes(
 
     // --directory: a new folder is one entry ("dir/"), not every file in it,
     // so a folder such as node_modules does not overflow the output cap.
+    // --no-empty-directory: skip a folder with nothing in it, or only ignored
+    // files, as git status does.
     const untracked = await git(root, [
       "ls-files",
       "-z",
       ...(hasHead ? [] : ["--cached"]),
       "--others",
       "--directory",
+      "--no-empty-directory",
       "--exclude-standard",
     ]);
 
