@@ -316,7 +316,9 @@ export function PinnedChats<T>({
         )}
         inert={pinnedCollapsed}
       >
-        <div className="min-h-0 overflow-hidden">{rows.map(renderRow)}</div>
+        <div className="min-h-0 overflow-hidden">
+          {rows.map((row) => renderRow(row))}
+        </div>
       </div>
     </div>
   ) : null;

@@ -2097,11 +2097,11 @@ function ChatComposerFullFooter({
           disabled={disabled}
         />
 
-        {props.permission ? (
+        {props.permission && !dictationActive ? (
           <PermissionPicker textOnly {...props.permission} />
         ) : null}
 
-        {props.planMode ? (
+        {props.planMode && !dictationActive ? (
           <PlanChip
             disabled={busy || disabled}
             onLeave={props.onLeavePlanMode}

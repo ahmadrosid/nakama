@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter } from "react-router-dom";
 import { GroupRecents } from "@/components/agent-groups/group-recents";
 import { RecentChats } from "@/components/SidebarRecentChats";
 import {
@@ -159,4 +159,108 @@ test("a group's search finds pinned sessions and shows one list", async () => {
   await search(container, "meeting");
   await waitForTitles(container, ["Weekly meeting", "Meeting notes"]);
   expect(headings(container)).toEqual([]);
+});
+
+test("an agent's pinned chats all have the same indent", async () => {
+  const listSessions = spyOn(client, "listSessions").mockResolvedValue({
+    nextCursor: null,
+    // SAFETY: the list reads only these fields of a session.
+    sessions: [
+      chat("s1", "Weekly meeting", true),
+      chat("s2", "Meeting notes", true),
+      chat("s3", "Fix login", true),
+    ] as never,
+  });
+
+  cleanups.push(() => listSessions.mockRestore());
+
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(queryKeys.profiles.all, [{ id: "p1" }]);
+
+  const container = await render(<RecentChats />, queryClient);
+  await waitForTitles(container, [
+    "Weekly meeting",
+    "Meeting notes",
+    "Fix login",
+  ]);
+
+  expect(container.querySelectorAll(".pl-3")).toHaveLength(0);
+});
+
+test("a search can be cleared after a switch to an agent with no chats", async () => {
+  const listSessions = spyOn(client, "listSessions").mockImplementation(
+    async (profileId, _channel, options) => ({
+      nextCursor: null,
+      // SAFETY: the list reads only these fields of a session.
+      sessions: CHATS.filter(
+        ({ title }) =>
+          profileId === "p1" &&
+          title.toLowerCase().includes(options?.query ?? "")
+      ) as never,
+    })
+  );
+
+  cleanups.push(() => listSessions.mockRestore());
+
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(queryKeys.profiles.all, [
+    { id: "p1" },
+    { id: "p2" },
+  ]);
+
+  const container = await render(
+    <>
+      <Link to="/chat?profile=p2">Other agent</Link>
+      <RecentChats />
+    </>,
+    queryClient
+  );
+
+  await waitForTitles(container, [
+    "Weekly meeting",
+    "Meeting notes",
+    "Fix login",
+  ]);
+  await search(container, "meeting");
+  await waitForTitles(container, ["Weekly meeting", "Meeting notes"]);
+
+  await act(async () => container.querySelector("a")?.click());
+  await waitForTitles(container, []);
+  await search(container, "");
+
+  expect(headings(container)).toEqual(["Recents"]);
+});
+
+test("a group's search can be cleared after its last session is deleted", async () => {
+  const listGroupSessions = spyOn(
+    client,
+    "listAgentGroupSessions"
+  ).mockResolvedValue(
+    // SAFETY: the list reads only these fields of a session.
+    { sessions: CHATS } as never
+  );
+
+  cleanups.push(() => listGroupSessions.mockRestore());
+
+  const queryClient = new QueryClient();
+  const container = await render(<GroupRecents groupId="g1" />, queryClient);
+
+  await waitForTitles(container, [
+    "Weekly meeting",
+    "Meeting notes",
+    "Fix login",
+  ]);
+  await search(container, "meeting");
+  await waitForTitles(container, ["Weekly meeting", "Meeting notes"]);
+
+  listGroupSessions.mockResolvedValue({ sessions: [] });
+  await act(() =>
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.agentGroups.sessions("g1"),
+    })
+  );
+  await waitForTitles(container, []);
+  await search(container, "");
+
+  expect(headings(container)).toEqual(["Recents"]);
 });

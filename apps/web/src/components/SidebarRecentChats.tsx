@@ -121,7 +121,7 @@ export function RecentChats() {
 
   return (
     <div className="mt-5 flex min-h-0 flex-1 flex-col">
-      {sessions.length > 0 ? (
+      {sessions.length > 0 || search ? (
         <RecentChatSearch
           onChange={setSearch}
           search={search}

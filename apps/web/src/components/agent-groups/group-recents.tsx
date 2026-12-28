@@ -75,7 +75,7 @@ export function GroupRecents({ groupId }: { groupId: string }) {
 
   return (
     <div className="mt-5 flex min-h-0 flex-1 flex-col" id="group-recents">
-      {sessions.length > 0 ? (
+      {sessions.length > 0 || search ? (
         <RecentChatSearch
           onChange={setSearch}
           search={search}
