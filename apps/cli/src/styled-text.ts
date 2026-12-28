@@ -432,6 +432,11 @@ export function serializeStyledLine(line: StyledLine): string {
   let styled = false;
 
   for (const segment of line.segments) {
+    // A terminal keeps a style until it is reset, so close the one before.
+    if (styled) {
+      chunks.push("\x1b[0m");
+    }
+
     const style = segment.style;
     const codes: string[] = [];
 
@@ -473,10 +478,11 @@ export function serializeStyledLine(line: StyledLine): string {
 
     if (codes.length > 0) {
       chunks.push(`\x1b[${codes.join(";")}m${segment.text}`);
-      styled = true;
     } else {
       chunks.push(segment.text);
     }
+
+    styled = codes.length > 0;
   }
 
   if (styled) {
