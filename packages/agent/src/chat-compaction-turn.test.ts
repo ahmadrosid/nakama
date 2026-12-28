@@ -139,13 +139,16 @@ function expectPairedToolCalls(messages: readonly ChatMessage[]): void {
 }
 
 describe("chat compaction during a turn", () => {
+  let info: ReturnType<typeof spyOn>;
   let warn: ReturnType<typeof spyOn>;
 
   beforeEach(() => {
+    info = spyOn(console, "info").mockImplementation(() => undefined);
     warn = spyOn(console, "warn").mockImplementation(() => undefined);
   });
 
   afterEach(() => {
+    info.mockRestore();
     warn.mockRestore();
   });
 
@@ -413,6 +416,47 @@ describe("chat compaction during a turn", () => {
     ]);
   });
 
+  test("reports the size of the prompt before and after", async () => {
+    const { session } = createToolTurn({
+      options: {
+        archiveHistory: () => Promise.resolve(textOf(500)),
+        initialHistory: [
+          { content: textOf(20_000), role: "user" },
+          { content: "answer", role: "assistant" },
+          { content: "next", role: "user" },
+          { content: "answer", role: "assistant" },
+        ],
+      },
+      resultTokens: [],
+    });
+
+    const before = session.getContextUsage()?.usedTokens;
+    const result = await session.compact({ force: true });
+
+    expect(result.tokensBefore).toBe(before);
+    expect(result.tokensAfter).toBe(session.getContextUsage()?.usedTokens);
+    // The archive note stays in the prompt, so it counts.
+    expect(result.tokensAfter).toBeGreaterThan(500);
+    expect(result.tokensAfter).toBeLessThan(20_000);
+  });
+
+  test("logs each automatic compaction once, and no turn without one", async () => {
+    const { session, summaryInputs } = createToolTurn({
+      options: { toolContext: { sessionId: "chat_1" } },
+      resultTokens: [15_000, 18_000, 100],
+    });
+
+    await session.sendStream("goal", stream);
+
+    expect(summaryInputs).toHaveLength(1);
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info.mock.calls[0]?.[1]).toEqual({ sessionId: "chat_1" });
+
+    const short = createToolTurn({ resultTokens: [100] });
+    await short.session.sendStream("goal", stream);
+    expect(info).toHaveBeenCalledTimes(1);
+  });
+
   test("manual compact works on a chat with one long turn, once", async () => {
     const { session, summaryInputs } = createToolTurn({
       resultTokens: [100, 100],
@@ -421,8 +465,11 @@ describe("chat compaction during a turn", () => {
     await session.sendStream("goal", stream);
 
     expect((await session.compact({ force: true })).action).toBe("summarized");
+
     // Only the old summary is left to shrink.
-    expect((await session.compact({ force: true })).action).toBe("none");
+    const again = await session.compact({ force: true });
+    expect(again.action).toBe("none");
+    expect(again.tokensAfter).toBe(again.tokensBefore);
     expect(summaryInputs).toHaveLength(1);
   });
 });

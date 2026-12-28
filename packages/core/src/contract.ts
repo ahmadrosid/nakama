@@ -2364,6 +2364,12 @@ export interface CompactionResponse {
   messagesAfter: number;
   messagesBefore: number;
   prunedTokens?: number;
+  /**
+   * Estimated size of the whole prompt: system, tools and history. Absent when
+   * the chat cannot be compacted, and from servers older than this field.
+   */
+  tokensAfter?: number;
+  tokensBefore?: number;
 }
 
 export type MessageContentPart =

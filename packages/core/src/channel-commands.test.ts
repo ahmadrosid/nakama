@@ -5,6 +5,7 @@ import {
   channelCommandWord,
   createWaitingTurns,
   describeChannelStatus,
+  formatCompactionResult,
   parseChannelCommand,
   runChannelCommand,
 } from "./channel-commands";
@@ -297,4 +298,23 @@ describe("describeChannelStatus", () => {
       ].join("\n")
     );
   });
+});
+
+test("a /compact reply shows token counts only when the server sends them", () => {
+  const result = {
+    action: "summarized" as const,
+    messagesAfter: 4,
+    messagesBefore: 10,
+  };
+
+  expect(formatCompactionResult(result)).not.toContain("Tokens");
+
+  const text = formatCompactionResult({
+    ...result,
+    tokensAfter: 0,
+    tokensBefore: 34_000,
+  });
+
+  expect(text).toContain("34,000 before");
+  expect(text).toContain("0 after");
 });
