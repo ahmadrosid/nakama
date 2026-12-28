@@ -172,6 +172,36 @@ describe("code permissions", () => {
     expect(JSON.stringify(seenMessages.at(-1)?.at(-1))).toContain("bytesRead");
   });
 
+  test("a todo list does not ask, and plan mode does not push its open todos", async () => {
+    const { call, databaseAdapter, seenMessages, send, sessionId } =
+      await askScenario();
+
+    const todo = { content: "Add a.txt", id: "1" };
+
+    const writeTodo = (status: string): ToolCall => ({
+      arguments: { merge: false, todos: [{ ...todo, status }] },
+      id: `call-${status}`,
+      name: "todo_write",
+    });
+
+    expect((await send(writeTodo("in_progress"))).status).toBe(200);
+    expect(await databaseAdapter.getSessionTodos(sessionId)).toEqual([
+      { ...todo, status: "in_progress" as const },
+    ]);
+
+    // The tool call, its reply, then two reminders of the open todo.
+    expect(seenMessages).toHaveLength(4);
+    seenMessages.length = 0;
+
+    const planned = await call(`/v1/sessions/${sessionId}/messages`, "POST", {
+      message: "plan it",
+      planMode: true,
+    });
+
+    expect(planned.status).toBe(200);
+    expect(seenMessages).toHaveLength(1);
+  });
+
   test("a command shows its folder and variables, and cannot be allowed for good with them", async () => {
     const { agent, answer, send, sessionId } = await askScenario();
 

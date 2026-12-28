@@ -44,6 +44,8 @@ describe("code chat sub-agents", () => {
       CODE_TOOLS
     );
     expect(seenTools[1]).not.toContain("sub_agent");
+    expect(seenTools[0]).toContain("todo_write");
+    expect(seenTools[1]).not.toContain("todo_write");
 
     const children = await databaseAdapter.listChildSessions(sessionId);
 
