@@ -55,12 +55,7 @@ async function renderComposer(
   onStop?: () => void,
   plan?: Pick<
     Extract<ChatComposerProps, { onPlan?: unknown }>,
-    | "busy"
-    | "onLeavePlanMode"
-    | "onPlan"
-    | "optionsBelow"
-    | "planMode"
-    | "singleLine"
+    "busy" | "onLeavePlanMode" | "onPlan" | "planMode"
   >
 ) {
   const container = document.createElement("div");
@@ -443,7 +438,6 @@ test.each([
       onLeavePlanMode: () => {
         left += 1;
       },
-      optionsBelow: true,
       planMode: true,
     }
   );
@@ -455,43 +449,4 @@ test.each([
   expect(leave).not.toBeNull();
   await act(async () => leave?.click());
   expect(left).toBe(leaves);
-});
-
-test("the one-row box moves its buttons under the text at the second line, until the text is empty", async () => {
-  const { container, textarea } = await renderComposer(
-    () => undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { busy: false, singleLine: true }
-  );
-
-  // Happy DOM has no layout: 24px for each line, and 8px of padding.
-  Object.defineProperty(textarea, "scrollHeight", {
-    get: () => textarea.value.split("\n").length * 24 + 8,
-  });
-
-  // In one row the + comes before the text; under the text it keeps its place.
-  const isOneRow = () =>
-    container
-      .querySelector('button[aria-label="Add attachment"]')
-      ?.closest('[role="toolbar"]')
-      ?.classList.contains("-order-1");
-
-  await typeText(textarea, "one line");
-  expect(isOneRow()).toBe(true);
-
-  textarea.focus();
-  await typeText(textarea, "one line\nand one more");
-  expect(isOneRow()).toBe(false);
-  // The same field: the cursor stays in the text.
-  expect(document.activeElement).toBe(textarea);
-
-  // Back to one line: the box must not jump while you edit.
-  await typeText(textarea, "one line");
-  expect(isOneRow()).toBe(false);
-
-  await typeText(textarea, "");
-  expect(isOneRow()).toBe(true);
 });

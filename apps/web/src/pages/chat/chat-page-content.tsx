@@ -279,7 +279,6 @@ export function ChatPageContent({
         onThinkingEffortChange={handleThinkingEffortChange}
         {...planComposerProps({
           channel: sessionChannel,
-          isEmptyState,
           onLeavePlanMode: () => {
             // Leaving deletes both, so ask when there is something to lose.
             if (agentPlan || hasActiveAgentQuestionnaire(agentQuestionnaire)) {
@@ -307,7 +306,6 @@ export function ChatPageContent({
         sessionUsage={sessionUsage}
         showOfflineHint={showOfflineHint}
         showTips={isEmptyState}
-        singleLine={!isEmptyState}
         thinkingEffort={thinkingEffort}
         thinkingEffortDisabled={thinkingEffortDisabled}
         thinkingEffortOptions={thinkingEffortOptions}

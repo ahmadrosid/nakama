@@ -1,5 +1,5 @@
 import { cn } from "@nakama/ui/utils";
-import { AlertCircleIcon, BulbIcon } from "hugeicons-react";
+import { BulbIcon } from "hugeicons-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -36,28 +36,25 @@ export function ChatComposerError({ message }: { message: string }) {
   const [before, after] = message.split("Settings");
 
   return (
-    <div
-      className="mb-2 flex items-start gap-2 px-1 text-[13px] text-destructive leading-[18px]"
+    <p
+      className="mb-2 break-words px-4.5 text-[13px] text-destructive leading-[18px]"
       role="alert"
     >
-      <AlertCircleIcon aria-hidden className="mt-px size-4 shrink-0" />
-      <span className="min-w-0 break-words">
-        {after === undefined ? (
-          message
-        ) : (
-          <>
-            {before}
-            <Link
-              className="font-medium underline underline-offset-2"
-              to="/settings/preferences"
-            >
-              Settings
-            </Link>
-            {after}
-          </>
-        )}
-      </span>
-    </div>
+      {after === undefined ? (
+        message
+      ) : (
+        <>
+          {before}
+          <Link
+            className="font-medium underline underline-offset-2"
+            to="/settings/preferences"
+          >
+            Settings
+          </Link>
+          {after}
+        </>
+      )}
+    </p>
   );
 }
 

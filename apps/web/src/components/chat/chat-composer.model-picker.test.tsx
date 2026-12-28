@@ -51,14 +51,12 @@ async function openPicker({
   isPlatformAdmin,
   onModelChange = () => undefined,
   onThinkingEffortChange,
-  optionsBelow,
   permission,
   thinkingEffort = "high",
 }: {
   isPlatformAdmin: boolean;
   onModelChange?: (selection: string) => void;
   onThinkingEffortChange: (effort: string) => void;
-  optionsBelow?: boolean;
   permission?: PermissionControl;
   thinkingEffort?: string;
 }) {
@@ -86,7 +84,6 @@ async function openPicker({
                 onModelChange={onModelChange}
                 onSubmit={() => undefined}
                 onThinkingEffortChange={onThinkingEffortChange}
-                optionsBelow={optionsBelow}
                 permission={permission}
                 profileId="agent-a"
                 providerConfigured
@@ -196,31 +193,22 @@ test("number keys pick models in list order", async () => {
   );
 });
 
-test("a code chat puts the permission mode and the model under the box, with the full effort name", async () => {
+test("a code chat has the permission mode and the model in its box, with the full effort name", async () => {
   const container = await openPicker({
     isPlatformAdmin: false,
     onThinkingEffortChange: () => undefined,
-    optionsBelow: true,
     permission: { canAsk: true, mode: "full", onChange: () => undefined },
     thinkingEffort: "medium",
   });
 
   const box = container.querySelector('[data-slot="input-group"]');
-  const options = container.querySelector('[aria-label="Composer options"]');
 
-  const model = container.querySelector(
-    '[aria-label="Select model and effort"]'
+  expect(box?.querySelector('[aria-label^="Permissions"]')?.textContent).toBe(
+    "Full access"
   );
-
-  expect(box?.contains(options)).toBe(false);
-  expect(options?.contains(model)).toBe(true);
   expect(
-    options?.querySelector('[aria-label^="Permissions"]')?.textContent
-  ).toBe("Full access");
-  // "Medium", not the "Med" the box uses.
-  expect(model?.textContent).toBe("ModelMedium");
-  // The + and send stay in the box.
-  expect(box?.querySelector('[aria-label="Attachments"]')).not.toBeNull();
+    box?.querySelector('[aria-label="Select model and effort"]')?.textContent
+  ).toBe("ModelMedium");
 });
 
 test.each([
@@ -232,7 +220,6 @@ test.each([
   const container = await openPicker({
     isPlatformAdmin: false,
     onThinkingEffortChange: () => undefined,
-    optionsBelow: true,
     permission: { canAsk, mode: "full", onChange },
   });
 

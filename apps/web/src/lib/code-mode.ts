@@ -486,11 +486,10 @@ export function takeCodeBrowserPreview(sessionId: string): string | undefined {
 
 /**
  * What a Code chat's composer adds: `/plan`, the Plan chip, the permission mode
- * and the placeholder. An open chat of any channel has the options bar too.
+ * and the placeholder.
  */
 export function planComposerProps({
   channel,
-  isEmptyState,
   onLeavePlanMode,
   onPlan,
   permission,
@@ -501,7 +500,6 @@ export function planComposerProps({
   readOnly,
 }: {
   channel: AgentChannel;
-  isEmptyState: boolean;
   onLeavePlanMode: () => void;
   onPlan: (task: string, files: FileUIPart[]) => boolean;
   permission: PermissionControl;
@@ -517,7 +515,6 @@ export function planComposerProps({
   return {
     onLeavePlanMode,
     onPlan: canPlan ? onPlan : undefined,
-    optionsBelow: codeChat || !isEmptyState,
     permission: codeChat ? permission : undefined,
     placeholder: permissionRequest
       ? "Or tell Nakama what to do instead..."

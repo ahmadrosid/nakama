@@ -1128,32 +1128,13 @@ export const composerIconButtonClass = cn(
   "size-7 shrink-0 rounded-full bg-muted text-muted-foreground transition-[color,background-color,transform,opacity] hover:bg-muted/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
 );
 
-export const composerToolbarClass =
-  "flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden @[22rem]/composer:gap-1.5";
-
-const composerInputGroupBase =
-  "[&_[data-slot=input-group]]:h-auto [&_[data-slot=input-group]]:flex-col [&_[data-slot=input-group]]:items-stretch [&_[data-slot=input-group]]:gap-0 [&_[data-slot=input-group]]:p-2 sm:[&_[data-slot=input-group]]:p-2.5";
-
 /** Chat composer InputGroup: solid face, no focus ring (streaming rim is the active cue). */
 export const composerInputGroupClass =
   "chat-composer-input @container/composer overflow-visible has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0";
 
-export const composerShellClass = cn(
-  composerInputGroupBase,
-  "[&_[data-slot=input-group]]:rounded-xl [&_[data-slot=input-group]]:border [&_[data-slot=input-group]]:border-border [&_[data-slot=input-group]]:shadow-xs [&_[data-slot=input-group]]:transition-[box-shadow,border-color]"
-);
-
-/** The text at the full width, and a row of buttons under it. */
-export const composerShellMultiLineClass = cn(
-  composerShellClass,
-  "[&_[data-slot=input-group]]:gap-2 [&_[data-slot=input-group]]:p-1.5 [&_[data-slot=input-group]]:pt-2.5 sm:[&_[data-slot=input-group]]:p-1.5 sm:[&_[data-slot=input-group]]:pt-2.5"
-);
-
-/** One row: +, text, actions. The actions wrap under the text when the box is too narrow. */
-export const composerShellSingleLineClass = cn(
-  composerShellClass,
-  "[&_[data-slot=input-group]]:flex-row [&_[data-slot=input-group]]:flex-wrap [&_[data-slot=input-group]]:items-end [&_[data-slot=input-group]]:gap-y-1 [&_[data-slot=input-group]]:p-1.5 sm:[&_[data-slot=input-group]]:p-1.5"
-);
+/** The text, and one row of controls under it. */
+export const composerShellClass =
+  "[&_[data-slot=input-group]]:h-auto [&_[data-slot=input-group]]:flex-col [&_[data-slot=input-group]]:items-stretch [&_[data-slot=input-group]]:gap-2 [&_[data-slot=input-group]]:rounded-xl [&_[data-slot=input-group]]:border [&_[data-slot=input-group]]:border-border [&_[data-slot=input-group]]:p-1.5 [&_[data-slot=input-group]]:pt-3 [&_[data-slot=input-group]]:transition-[box-shadow,border-color]";
 
 export const composerShellCompactClass =
   "[&_[data-slot=input-group]]:h-auto [&_[data-slot=input-group]]:flex-col [&_[data-slot=input-group]]:items-stretch [&_[data-slot=input-group]]:gap-0 [&_[data-slot=input-group]]:rounded-xl [&_[data-slot=input-group]]:border-border [&_[data-slot=input-group]]:p-2.5 [&_[data-slot=input-group]]:shadow-xs [&_[data-slot=input-group]]:transition-[box-shadow,border-color]";

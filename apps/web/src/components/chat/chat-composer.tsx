@@ -37,7 +37,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Add01Icon,
   Alert02Icon,
-  ArrowDown01Icon,
   ArrowExpand01Icon,
   ArrowRight01Icon,
   ArrowShrink02Icon,
@@ -145,9 +144,6 @@ import {
   composerInputGroupClass,
   composerShellClass,
   composerShellCompactClass,
-  composerShellMultiLineClass,
-  composerShellSingleLineClass,
-  composerToolbarClass,
 } from "@/lib/chat-stream";
 import { formatError } from "@/lib/client";
 import { prepareChatUploadFiles } from "@/lib/compress-image";
@@ -219,14 +215,9 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
    */
   onPlan?: (task: string, files: FileUIPart[]) => boolean;
   onThinkingEffortChange?: (effort: string) => void;
-  /**
-   * Puts the model picker, and a code chat's permission mode, in a bar under
-   * the box. The box keeps the + and send buttons.
-   */
-  optionsBelow?: boolean;
-  /** The mode the bar shows, with `optionsBelow`. Set only in a code chat. */
+  /** The mode the box shows. Set only in a code chat. */
   permission?: PermissionControl;
-  /** Shows the Plan chip in the bar, with `optionsBelow`. */
+  /** Shows the Plan chip. */
   planMode?: boolean;
   primarySupportsVision?: boolean;
   profileId?: string | null;
@@ -241,11 +232,6 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
   sessionUsage?: ChatUsage | null;
   showOfflineHint?: boolean;
   showTips?: boolean;
-  /**
-   * Puts the text and the buttons in one row, for an open chat. Text that
-   * needs a second line moves the buttons to a row under it.
-   */
-  singleLine?: boolean;
   thinkingEffort?: string;
   thinkingEffortDisabled?: boolean;
   /** Overrides the built-in low/medium/high list, for ACP agents that offer their own levels. */
@@ -264,35 +250,28 @@ const EMPTY_SKILLS: SkillSummary[] = [];
 
 const NO_AGENT_COMMANDS: AcpSessionCommand[] = [];
 
-/** What sits around the box: a notice above it, the error, and with `tray` a gray tray that also holds the options bar. */
-function ChatComposerFrame({
-  children,
+function ChatComposerNotice({
   error,
   headerNotice,
   showTips,
-  tray,
 }: {
-  children: ReactNode;
   error: string | null;
   headerNotice?: ReactNode;
   showTips: boolean;
-  tray: boolean;
 }) {
-  const notice = headerNotice || (showTips ? <ChatTips /> : null);
+  if (error) {
+    return <ChatComposerError message={error} />;
+  }
 
-  return (
-    <>
-      {error ? null : notice}
-      <div className={tray ? "relative rounded-2xl bg-muted p-1" : undefined}>
-        {error ? (
-          <div className={tray ? "px-3 pt-2.5" : undefined}>
-            <ChatComposerError message={error} />
-          </div>
-        ) : null}
-        {children}
-      </div>
-    </>
-  );
+  if (headerNotice) {
+    return headerNotice;
+  }
+
+  if (showTips) {
+    return <ChatTips />;
+  }
+
+  return null;
 }
 
 function ChatComposerOfflineHint({
@@ -331,62 +310,12 @@ function ChatComposerOfflineHint({
   );
 }
 
-const FULL_TEXTAREA_CLASS =
-  "max-h-36 min-h-9 px-1 py-1 text-base leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground sm:min-h-8 sm:text-sm";
-
-/** As tall as the buttons beside it, so one line of text sits level with them. */
-const SINGLE_LINE_TEXTAREA_CLASS =
-  "max-h-36 min-h-8 py-1 pr-1 pl-0 text-base leading-6 [scrollbar-gutter:stable] placeholder:text-muted-foreground sm:text-sm";
-
 /** Starts level with the + under it. */
-const MULTI_LINE_TEXTAREA_CLASS =
-  "max-h-36 min-h-6 px-2.5 py-0 text-base leading-6 [scrollbar-gutter:stable] placeholder:text-muted-foreground sm:text-sm";
-
-/** One line of SINGLE_LINE_TEXTAREA_CLASS is 32px high, and two are 56px. */
-const SINGLE_LINE_MAX_HEIGHT = 40;
+const FULL_TEXTAREA_CLASS =
+  "max-h-36 min-h-6 px-2.5 py-0 text-base leading-6 [scrollbar-gutter:stable] placeholder:text-muted-foreground md:text-base";
 
 const MINIMAL_TEXTAREA_CLASS =
   "max-h-32 min-h-10 px-1 py-1.5 text-sm leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground";
-
-function composerLayoutClasses(
-  isMinimal: boolean,
-  singleLine: boolean,
-  multiLine: boolean
-) {
-  if (isMinimal) {
-    return {
-      body: undefined,
-      footer: "justify-end pt-1.5",
-      shell: composerShellCompactClass,
-      textarea: MINIMAL_TEXTAREA_CLASS,
-    };
-  }
-
-  if (singleLine && multiLine) {
-    return {
-      body: undefined,
-      footer: "flex-nowrap items-center gap-1.5",
-      shell: composerShellMultiLineClass,
-      textarea: MULTI_LINE_TEXTAREA_CLASS,
-    };
-  }
-
-  if (singleLine) {
-    return {
-      body: "block min-w-40 flex-1",
-      footer: "contents",
-      shell: composerShellSingleLineClass,
-      textarea: SINGLE_LINE_TEXTAREA_CLASS,
-    };
-  }
-
-  return {
-    body: undefined,
-    footer: "flex-nowrap items-center gap-1.5 pt-1",
-    shell: composerShellClass,
-    textarea: FULL_TEXTAREA_CLASS,
-  };
-}
 
 function ChatComposerBarePrompt({
   availableSkills,
@@ -428,20 +357,17 @@ function ChatComposerBarePrompt({
   skillPickerKey: string;
 }) {
   const [dictationActive, setDictationActive] = useState(false);
-  const [multiLine, setMultiLine] = useState(false);
-  const singleLine = fullProps?.singleLine === true;
-  const classes = composerLayoutClasses(isMinimal, singleLine, multiLine);
 
   return (
-    <ChatComposerFrame
-      error={displayError}
-      headerNotice={headerNotice}
-      showTips={showTips}
-      tray={fullProps?.optionsBelow === true}
-    >
+    <>
+      <ChatComposerNotice
+        error={displayError}
+        headerNotice={headerNotice}
+        showTips={showTips}
+      />
       <PromptInput
         accept={isMinimal ? undefined : ALL_ATTACHMENT_ACCEPT}
-        className={classes.shell}
+        className={isMinimal ? composerShellCompactClass : composerShellClass}
         inputGroupClassName={composerInputGroupClass}
         maxFileSize={isMinimal ? undefined : MAX_IMAGE_BYTES}
         maxFiles={isMinimal ? undefined : MAX_FOLDER_FILES}
@@ -465,24 +391,25 @@ function ChatComposerBarePrompt({
         {isMinimal ? null : (
           <ChatAttachmentHeader primarySupportsVision={primarySupportsVision} />
         )}
-        <PromptInputBody className={classes.body}>
+        <PromptInputBody>
           <ChatComposerTextarea
             availableSkills={availableSkills}
-            className={classes.textarea}
+            className={isMinimal ? MINIMAL_TEXTAREA_CLASS : FULL_TEXTAREA_CLASS}
             disabled={disabled}
             key={skillPickerKey}
             longPasteWordThreshold={
               isMinimal ? undefined : LONG_PASTE_WORD_THRESHOLD
             }
             onAddCommand={onAddCommand}
-            onMultiLineChange={singleLine ? setMultiLine : undefined}
             placeholder={placeholder}
           />
         </PromptInputBody>
         <PromptInputFooter
           className={cn(
             "w-full border-0 px-0 py-0",
-            classes.footer,
+            isMinimal
+              ? "justify-end pt-1.5"
+              : "flex-nowrap items-center gap-1 font-normal",
             footerClassName
           )}
         >
@@ -512,19 +439,13 @@ function ChatComposerBarePrompt({
               dictationActive={dictationActive}
               disabled={disabled}
               onDictationActiveChange={setDictationActive}
-              oneRow={singleLine && !multiLine}
               onStop={onStop}
               props={fullProps}
             />
           )}
         </PromptInputFooter>
       </PromptInput>
-      <ChatComposerOptionsBar
-        busy={busy}
-        disabled={disabled}
-        props={fullProps}
-      />
-    </ChatComposerFrame>
+    </>
   );
 }
 
@@ -1143,38 +1064,6 @@ function useKeepComposerFocus(
   }, [textareaRef]);
 }
 
-/** Measures on each edit before paint, and when the box gets narrower. */
-function useMultiLineChange(
-  textareaRef: RefObject<HTMLTextAreaElement | null>,
-  value: string,
-  onChange?: (multiLine: boolean) => void
-) {
-  const empty = value === "";
-
-  const measure = useCallback(() => {
-    const height = textareaRef.current?.scrollHeight ?? 0;
-
-    if (empty) {
-      onChange?.(false);
-    } else if (height > SINGLE_LINE_MAX_HEIGHT) {
-      onChange?.(true);
-    }
-  }, [empty, onChange, textareaRef]);
-
-  useLayoutEffect(measure, [measure, value]);
-
-  useEffect(() => {
-    if (!(onChange && textareaRef.current)) {
-      return;
-    }
-
-    const observer = new ResizeObserver(measure);
-    observer.observe(textareaRef.current);
-
-    return () => observer.disconnect();
-  }, [measure, onChange, textareaRef]);
-}
-
 /** What the open `/` or `@` list shows. */
 function useComposerSuggestions({
   availableSkills,
@@ -1230,7 +1119,6 @@ function ChatComposerTextarea({
   disabled,
   className,
   onAddCommand,
-  onMultiLineChange,
   placeholder,
   longPasteWordThreshold,
 }: {
@@ -1238,8 +1126,6 @@ function ChatComposerTextarea({
   disabled: boolean;
   className: string;
   onAddCommand?: (action: ComposerAddCommandAction) => void;
-  /** True when the text needs a second line. False only when it is empty, so the box does not jump while you edit. */
-  onMultiLineChange?: (multiLine: boolean) => void;
   placeholder: string;
   longPasteWordThreshold?: number;
 }) {
@@ -1247,12 +1133,6 @@ function ChatComposerTextarea({
   const attachments = usePromptInputAttachments();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   useKeepComposerFocus(textareaRef);
-
-  useMultiLineChange(
-    textareaRef,
-    controller.textInput.value,
-    onMultiLineChange
-  );
 
   const [slashRange, setSlashRange] = useState<SkillSlashRange | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -1510,19 +1390,6 @@ function ChatComposerTextarea({
   );
 }
 
-function shortEffortLabel(effort: string, fullLabel: string): string {
-  switch (effort) {
-    case "high":
-      return "High";
-    case "low":
-      return "Low";
-    case "medium":
-      return "Med";
-    default:
-      return fullLabel;
-  }
-}
-
 /** The cmdk item value, which search matches against. */
 function modelItemValue(
   providerLabel: string,
@@ -1697,15 +1564,9 @@ function resolveModelPickerState(props: ChatComposerFullProps) {
       ? props.thinkingEffort
       : null;
 
-  const fullEffortLabel = effort
+  const effortLabel = effort
     ? (effortOptions.find((option) => option.value === effort)?.label ?? effort)
     : null;
-
-  // Under the box there is room for the full name, as on the new session screen.
-  const effortLabel =
-    effort && fullEffortLabel && !props.optionsBelow
-      ? shortEffortLabel(effort, fullEffortLabel)
-      : fullEffortLabel;
 
   const baseModelLabel = props.currentModelSelection
     ? (props.renderModelLabel(props.currentModelSelection) ?? "Model")
@@ -1743,37 +1604,8 @@ function resolveModelPickerState(props: ChatComposerFullProps) {
       ),
     effortLabel,
     modelLabel,
-    // Under the box the picker sits at the right edge.
-    popoverAlign: props.optionsBelow ? ("end" as const) : ("start" as const),
     triggerLabel: effortLabel ? `${modelLabel} · ${effortLabel}` : modelLabel,
   };
-}
-
-function ModelPickerTriggerLabel({
-  below,
-  effortLabel,
-  modelLabel,
-}: {
-  below: boolean;
-  effortLabel: string | null;
-  modelLabel: string;
-}) {
-  return (
-    <>
-      <span className="min-w-0 truncate font-medium text-foreground">
-        {modelLabel}
-      </span>
-      {effortLabel ? (
-        <span className="shrink-0 text-muted-foreground">{effortLabel}</span>
-      ) : null}
-      {below ? (
-        <ArrowDown01Icon
-          aria-hidden
-          className="size-3.5 shrink-0 text-muted-foreground"
-        />
-      ) : null}
-    </>
-  );
 }
 
 function ChatModelEffortMenu({
@@ -2024,7 +1856,6 @@ function ChatModelPicker({
     hasModels,
     modelLabel,
     showProfileModel,
-    popoverAlign,
     triggerLabel,
   } = resolveModelPickerState(props);
 
@@ -2100,7 +1931,7 @@ function ChatModelPicker({
   }, [modelPickerOpen, modelList]);
 
   return (
-    <div className="min-w-[4.5rem] shrink overflow-hidden">
+    <div className="min-w-12 shrink overflow-hidden">
       <Popover
         onOpenChange={(open) => {
           if (open) {
@@ -2113,20 +1944,20 @@ function ChatModelPicker({
       >
         <PopoverTrigger
           aria-label="Select model and effort"
-          className="flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-full px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted data-below:rounded-md"
-          data-below={props.optionsBelow || undefined}
+          className="flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-md px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted"
           disabled={disabled || !(hasModels || effort)}
           title={triggerLabel}
           type="button"
         >
-          <ModelPickerTriggerLabel
-            below={props.optionsBelow === true}
-            effortLabel={effortLabel}
-            modelLabel={modelLabel}
-          />
+          <span className="min-w-0 truncate text-foreground">{modelLabel}</span>
+          {effortLabel ? (
+            <span className="hidden shrink-0 text-muted-foreground @[24rem]/composer:inline">
+              {effortLabel}
+            </span>
+          ) : null}
         </PopoverTrigger>
         <PopoverContent
-          align={popoverAlign}
+          align="end"
           className="w-75 min-w-0 max-w-[92vw] overflow-hidden p-0"
         >
           <Command
@@ -2241,7 +2072,6 @@ function ChatComposerFullFooter({
   busy,
   canStop,
   disabled,
-  oneRow,
   onStop,
   dictationActive,
   onDictationActiveChange,
@@ -2251,7 +2081,6 @@ function ChatComposerFullFooter({
   busy: boolean;
   canStop: boolean;
   disabled: boolean;
-  oneRow: boolean;
   onStop?: () => void;
   dictationActive: boolean;
   onDictationActiveChange: (active: boolean) => void;
@@ -2259,26 +2088,36 @@ function ChatComposerFullFooter({
   return (
     <>
       <div
-        aria-label={props.optionsBelow ? "Attachments" : "Composer options"}
-        className={cn(composerToolbarClass, oneRow && "-order-1 flex-none")}
+        aria-label="Composer options"
+        className="flex shrink-0 items-center"
         role="toolbar"
       >
         <ChatAttachmentButton
           codeChat={props.permission !== undefined}
           disabled={disabled}
-          largeIcon={props.singleLine}
         />
 
-        {props.optionsBelow ? null : (
-          <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
-        )}
+        {props.permission ? (
+          <PermissionPicker textOnly {...props.permission} />
+        ) : null}
+
+        {props.planMode ? (
+          <PlanChip
+            disabled={busy || disabled}
+            onLeave={props.onLeavePlanMode}
+          />
+        ) : null}
       </div>
 
       <div
         aria-label="Composer actions"
-        className="ml-auto flex shrink-0 items-center gap-1.5"
+        className="ml-auto flex min-w-0 items-center gap-1"
         role="toolbar"
       >
+        {dictationActive ? null : (
+          <ChatComposerModel busy={busy} disabled={disabled} props={props} />
+        )}
+
         {props.contextUsage ? (
           <ChatContextUsageRing
             sessionUsage={props.sessionUsage}
@@ -2303,31 +2142,6 @@ function ChatComposerFullFooter({
         )}
       </div>
     </>
-  );
-}
-
-/** The bar under the box, for `optionsBelow`. The tray is gray, so the pickers need a darker hover. */
-function ChatComposerOptionsBar({
-  busy,
-  disabled,
-  props,
-}: {
-  busy: boolean;
-  disabled: boolean;
-  props?: ChatComposerFullProps;
-}) {
-  if (!props?.optionsBelow) {
-    return null;
-  }
-
-  return (
-    <div
-      aria-label="Composer options"
-      className="flex min-w-0 items-center gap-1 py-1 pr-2 pl-2.5 [&_[aria-expanded=true]]:bg-foreground/5 [&_[aria-haspopup]:hover]:bg-foreground/5"
-      role="toolbar"
-    >
-      <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
-    </div>
   );
 }
 
@@ -2357,8 +2171,7 @@ function PlanChip({
   );
 }
 
-/** The model picker: in the box, or with `optionsBelow` in the bar under it, after the permission mode. */
-function ChatComposerOptions({
+function ChatComposerModel({
   busy,
   disabled,
   props,
@@ -2367,28 +2180,13 @@ function ChatComposerOptions({
   disabled: boolean;
   props: ChatComposerFullProps;
 }) {
-  const model = props.providerConfigured ? (
+  return props.providerConfigured ? (
     <ChatModelPicker busy={busy} disabled={disabled} props={props} />
   ) : (
     <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 px-3 font-medium text-amber-800 text-sm dark:text-amber-200">
       <WifiOff01Icon aria-hidden className="size-3.5 shrink-0" />
       Offline
     </span>
-  );
-
-  // Under the box the model sits at the right, as on the new session screen.
-  return props.optionsBelow ? (
-    <>
-      {props.permission ? (
-        <PermissionPicker className="gap-2" {...props.permission} />
-      ) : null}
-      {props.planMode ? (
-        <PlanChip disabled={busy || disabled} onLeave={props.onLeavePlanMode} />
-      ) : null}
-      <div className="ml-auto flex min-w-0 justify-end">{model}</div>
-    </>
-  ) : (
-    model
   );
 }
 
@@ -2586,12 +2384,9 @@ function addFilesShortcutLabel(): string {
 function ChatAttachmentButton({
   codeChat,
   disabled,
-  largeIcon = false,
 }: {
   codeChat: boolean;
   disabled: boolean;
-  /** 18px instead of 16px, for the one-row box. */
-  largeIcon?: boolean;
 }) {
   const attachments = usePromptInputAttachments();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -2649,7 +2444,7 @@ function ChatAttachmentButton({
                   type="button"
                   variant="ghost"
                 >
-                  <Add01Icon className={largeIcon ? "size-4.5" : "size-4"} />
+                  <Add01Icon className="size-4.5" />
                 </Button>
               }
             />

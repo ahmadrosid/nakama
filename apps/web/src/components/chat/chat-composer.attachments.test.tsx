@@ -78,7 +78,6 @@ async function mount(
                 error={null}
                 onModelChange={() => undefined}
                 onSubmit={() => undefined}
-                optionsBelow
                 permission={
                   codeChat
                     ? { canAsk: true, mode: "full", onChange: () => undefined }
