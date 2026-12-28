@@ -35,6 +35,7 @@ import {
   clearFailedChatTurn,
   lastChatModelStorageKey,
   readFailedChatTurn,
+  storeFailedChatTurn,
 } from "@/lib/chat-history";
 import { client } from "@/lib/client";
 import { queueCodeTask, takeCodeFiles, takeCodeTask } from "@/lib/code-mode";
@@ -1833,8 +1834,11 @@ function createHeldSessions() {
     planMode?: boolean;
     reply: PromiseWithResolvers<string>;
     sessionId: string;
+    signal?: AbortSignal;
   }[] = [];
 
+  /** The server answers a send with a 409, so the client keeps trying. */
+  const server = { busy: false };
   const spies: ReturnType<typeof spyOn>[] = [];
   const realCreateChatSession = client.createChatSession.bind(client);
 
@@ -1842,24 +1846,35 @@ function createHeldSessions() {
     spyOn(client, "createChatSession").mockImplementation((id, channel) => {
       const chat = realCreateChatSession(id, channel);
       spies.push(
-        spyOn(chat, "sendStream").mockImplementation((input, handlers) => {
-          const reply = Promise.withResolvers<string>();
-          sends.push({
-            documents: input instanceof Object ? (input.documents ?? []) : [],
-            handlers: handlers instanceof Function ? undefined : handlers,
-            message: input instanceof Object ? input.message : input,
-            imageCount:
-              input instanceof Object ? (input.images?.length ?? 0) : 0,
-            planMode: input instanceof Object ? input.planMode : undefined,
-            promptId: input instanceof Object ? input.promptId : undefined,
-            reply,
-            retryPromptId:
-              input instanceof Object ? input.retryPromptId : undefined,
-            sessionId: id,
-          });
+        spyOn(chat, "sendStream").mockImplementation(
+          (input, handlers, options) => {
+            const reply = Promise.withResolvers<string>();
+            sends.push({
+              documents: input instanceof Object ? (input.documents ?? []) : [],
+              handlers: handlers instanceof Function ? undefined : handlers,
+              message: input instanceof Object ? input.message : input,
+              imageCount:
+                input instanceof Object ? (input.images?.length ?? 0) : 0,
+              planMode: input instanceof Object ? input.planMode : undefined,
+              promptId: input instanceof Object ? input.promptId : undefined,
+              reply,
+              retryPromptId:
+                input instanceof Object ? input.retryPromptId : undefined,
+              sessionId: id,
+              signal: options?.signal,
+            });
 
-          return reply.promise;
-        })
+            options?.signal?.addEventListener("abort", () =>
+              reply.reject(new DOMException("Aborted", "AbortError"))
+            );
+
+            if (!server.busy) {
+              options?.onOpen?.();
+            }
+
+            return reply.promise;
+          }
+        )
       );
 
       return chat;
@@ -1873,6 +1888,7 @@ function createHeldSessions() {
       }
     },
     sends,
+    server,
   };
 }
 
@@ -3843,6 +3859,381 @@ test("a reply cut off after the user opens another chat keeps its failure", asyn
     });
   } finally {
     await source.restore();
+  }
+});
+
+/** Every reply stream the page opens, held open until its signal aborts. */
+function holdReplyStreams() {
+  const open: string[] = [];
+
+  const streams: (PromiseWithResolvers<{ reconnected: boolean }> & {
+    handlers?: StreamHandlers;
+    id: string;
+  })[] = [];
+
+  const subscribe = spyOn(client, "subscribeSessionStream").mockImplementation(
+    (id, handler, options) => {
+      const end = Promise.withResolvers<{ reconnected: boolean }>();
+      open.push(id);
+      streams.push({
+        ...end,
+        handlers: handler instanceof Function ? undefined : handler,
+        id,
+      });
+
+      options?.signal?.addEventListener("abort", () => {
+        open.splice(open.indexOf(id), 1);
+        end.reject(new DOMException("Aborted", "AbortError"));
+      });
+
+      return end.promise;
+    }
+  );
+
+  return { open, restore: () => subscribe.mockRestore(), streams };
+}
+
+test("switching between running chats keeps one open stream for each", async () => {
+  const streams = holdReplyStreams();
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/one",
+    messagesFor: (id) => ({
+      channel: "code",
+      messages: [{ content: `task ${id}`, role: "user" }],
+    }),
+  });
+
+  try {
+    await flush();
+
+    for (const id of ["two", "three", "one", "two", "three", "one"]) {
+      await chat.navigate(`/chat/default/${id}`);
+      await flush();
+
+      expect(chat.page.messages[0]?.content).toBe(`task ${id}`);
+    }
+
+    expect(streams.open.toSorted()).toEqual(["one", "three", "two"]);
+  } finally {
+    await chat.restore();
+    streams.restore();
+  }
+});
+
+test("reopening a chat replaces the stream its message was sent on", async () => {
+  const streams = holdReplyStreams();
+  const { chat, sessions, source } = await renderSourceChat();
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("hello");
+    });
+    await flush();
+
+    await chat.navigate("/chat/default/other");
+    await flush();
+
+    // Another chat being opened does not end the turn.
+    expect(sessions.sends[0]?.signal?.aborted).toBe(false);
+
+    const status = spyOn(client, "getSessionStatus").mockResolvedValue({
+      active: true,
+    });
+
+    try {
+      await chat.navigate("/chat/default/source");
+      await act(async () => send);
+      await flush();
+    } finally {
+      status.mockRestore();
+    }
+
+    expect(sessions.sends[0]?.signal?.aborted).toBe(true);
+    expect(streams.open).toEqual(["source"]);
+    expect(chat.page.busy).toBe(true);
+    expect(readFailedChatTurn("source")).toBeNull();
+  } finally {
+    await source.restore();
+    streams.restore();
+  }
+});
+
+/** "hello" sent in the source chat, which was left, reopened and left again. */
+async function leaveReopenedChat() {
+  const streams = holdReplyStreams();
+  const { chat, sessions, source } = await renderSourceChat();
+  const status = spyOn(client, "getSessionStatus");
+  status.mockResolvedValue({ active: false });
+
+  let send!: Promise<void>;
+  await act(async () => {
+    send = chat.page.sendMessage("hello");
+  });
+  await flush();
+  await chat.navigate("/chat/default/other");
+  await flush();
+
+  source.history = [{ content: "hello", role: "user" }];
+  status.mockImplementation(async (id) => ({ active: id === "source" }));
+  await chat.navigate("/chat/default/source");
+  await act(async () => send);
+  await flush();
+  await chat.navigate("/chat/default/other");
+  await flush();
+
+  return {
+    chat,
+    restore: async () => {
+      status.mockRestore();
+      await source.restore();
+      streams.restore();
+    },
+    sessions,
+    stream: streams.streams.at(-1)!,
+  };
+}
+
+test("a reply that fails after its chat was reopened and left keeps its failure", async () => {
+  const { restore, stream } = await leaveReopenedChat();
+
+  try {
+    expect(stream.id).toBe("source");
+
+    await act(async () => {
+      stream.handlers?.onError?.("Chat timed out");
+      stream.reject(new Error("Chat timed out"));
+    });
+    await flush();
+
+    expect(readFailedChatTurn("source")).toMatchObject({
+      error: "Chat timed out",
+      text: "hello",
+    });
+  } finally {
+    await restore();
+  }
+});
+
+test("a turn followed by a new stream refreshes the lists when it ends", async () => {
+  const { chat, restore, stream } = await leaveReopenedChat();
+
+  try {
+    chat.queryClient.setQueryData(["artifacts", "default"], []);
+
+    const stale = () =>
+      chat.queryClient.getQueryState(["artifacts", "default"])?.isInvalidated;
+
+    expect(stale()).toBe(false);
+
+    await act(async () => stream.resolve({ reconnected: true }));
+    await flush();
+
+    expect(stale()).toBe(true);
+  } finally {
+    await restore();
+  }
+});
+
+test("a message the server takes clears the failure before it", async () => {
+  const { chat, sessions, source } = await renderSourceChat();
+
+  try {
+    storeFailedChatTurn("source", { error: "Chat timed out", text: "hello" });
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("hello");
+    });
+    await flush();
+
+    expect(readFailedChatTurn("source")).toBeNull();
+
+    await act(async () => {
+      sessions.sends[0]!.reply.resolve("reply");
+      await send;
+    });
+  } finally {
+    await source.restore();
+  }
+});
+
+test("reopening a chat does not drop a message that waits behind a running turn", async () => {
+  const streams = holdReplyStreams();
+  const { chat, sessions, source } = await renderSourceChat();
+  const status = spyOn(client, "getSessionStatus");
+  sessions.server.busy = true;
+
+  try {
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("hello");
+    });
+    await flush();
+    await chat.navigate("/chat/default/other");
+    await flush();
+
+    status.mockResolvedValue({ active: true });
+    await chat.navigate("/chat/default/source");
+    await flush();
+
+    expect(sessions.sends[0]?.signal?.aborted).toBe(false);
+
+    await act(async () => {
+      sessions.sends[0]!.reply.reject(
+        new Error("A response is already in progress for this session.")
+      );
+      await send;
+    });
+
+    expect(readFailedChatTurn("source")?.text).toBe("hello");
+  } finally {
+    status.mockRestore();
+    await source.restore();
+    streams.restore();
+  }
+});
+
+test("a turn that fails after the limit closed its stream shows its failure", async () => {
+  const { chat, sessions, source } = await renderSourceChat();
+
+  const status = spyOn(client, "getSessionStatus").mockResolvedValue({
+    active: false,
+  });
+
+  try {
+    const sends: Promise<void>[] = [];
+
+    for (const id of ["source", "l1", "l2", "l3"]) {
+      await chat.navigate(`/chat/default/${id}`);
+      await flush();
+      await act(async () => {
+        sends.push(chat.page.sendMessage(`task ${id}`));
+      });
+      await flush();
+    }
+
+    await chat.navigate("/chat/default/other");
+    await act(async () => sends[0]);
+    await flush();
+
+    expect(sessions.sends.map((entry) => entry.signal?.aborted)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(readFailedChatTurn("source")).toBeNull();
+
+    source.history = [{ content: "task source", role: "user" }];
+    status.mockResolvedValue({
+      active: false,
+      failure: { error: "Chat timed out" },
+    });
+    await chat.navigate("/chat/default/source");
+    await flush();
+
+    expect(chat.page.messages.at(-1)).toMatchObject({
+      content: "Chat timed out",
+      failed: true,
+    });
+
+    await act(async () => {
+      for (const entry of sessions.sends) {
+        entry.reply.resolve("reply");
+      }
+
+      await Promise.all(sends);
+    });
+  } finally {
+    status.mockRestore();
+    await source.restore();
+  }
+});
+
+test("a preview stays open until the turn ends, not until its stream closes", async () => {
+  const previousDesktop = window.nakamaDesktop;
+  const commands: string[] = [];
+
+  window.nakamaDesktop = {
+    codeBrowser: async (action, id) => {
+      commands.push(`${action} ${id}`);
+
+      return null;
+    },
+    pickFolder: async () => null,
+    showInFolder: async () => undefined,
+  };
+
+  const streams = holdReplyStreams();
+  const sessions = createHeldSessions();
+
+  const chat = await renderChatPage({
+    initialEntry: "/chat/default/preview",
+    messagesFor: () => ({ channel: "code", messages: [] }),
+  });
+
+  const status = spyOn(client, "getSessionStatus");
+
+  try {
+    await flush();
+    let send!: Promise<void>;
+    await act(async () => {
+      send = chat.page.sendMessage("hello", [], {
+        codeBrowserPreview: "http://127.0.0.1:3000",
+      });
+    });
+    await flush();
+    await chat.navigate("/chat/default/other");
+    await flush();
+
+    status.mockImplementation(async (id) => ({ active: id === "preview" }));
+    await chat.navigate("/chat/default/preview");
+    await act(async () => send);
+    await flush();
+
+    expect(sessions.sends[0]?.signal?.aborted).toBe(true);
+    expect(streams.open).toEqual(["preview"]);
+    expect(commands).toEqual(["open preview"]);
+
+    await act(async () =>
+      streams.streams.at(-1)!.resolve({ reconnected: true })
+    );
+    await flush();
+
+    expect(commands).toEqual(["open preview", "close preview"]);
+  } finally {
+    status.mockRestore();
+    await chat.restore();
+    sessions.restore();
+    streams.restore();
+    window.nakamaDesktop = previousDesktop;
+  }
+});
+
+test("many running chats leave connections free to load the next one", async () => {
+  const streams = holdReplyStreams();
+
+  const chat = await renderChatPage({
+    activeTurn: true,
+    initialEntry: "/chat/default/c0",
+    messagesFor: () => ({ channel: "code", messages: [] }),
+  });
+
+  try {
+    await flush();
+
+    for (let index = 1; index < 10; index += 1) {
+      await chat.navigate(`/chat/default/c${index}`);
+      await flush();
+    }
+
+    // The open chat, and the three left most recently.
+    expect(streams.open).toEqual(["c6", "c7", "c8", "c9"]);
+  } finally {
+    await chat.restore();
+    streams.restore();
   }
 });
 

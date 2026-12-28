@@ -37,7 +37,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Add01Icon,
   Alert02Icon,
-  ArrowDown01Icon,
   ArrowExpand01Icon,
   ArrowRight01Icon,
   ArrowShrink02Icon,
@@ -47,7 +46,6 @@ import {
   CommandIcon,
   CommandLineIcon,
   DashboardSpeed01Icon,
-  File01Icon,
   Folder01Icon,
   Image01Icon,
   Plug01Icon,
@@ -97,8 +95,6 @@ import { ChatAddCapabilitiesDialogs } from "@/components/chat/chat-add-capabilit
 import { ChatContextUsageRing } from "@/components/chat/chat-context-usage";
 import { ChatSkillPicker } from "@/components/chat/chat-skill-picker";
 import { ChatSkillTokenOverlay } from "@/components/chat/chat-skill-token-overlay";
-import { ImageAttachmentPreview } from "@/components/chat/image-attachment-preview";
-import { TextAttachmentPreview } from "@/components/chat/text-attachment-preview";
 import { ModelLogo } from "@/components/coding-agent-logos";
 import { useAuth } from "@/context/use-auth";
 import { useOptionalChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
@@ -145,7 +141,6 @@ import {
   composerInputGroupClass,
   composerShellClass,
   composerShellCompactClass,
-  composerToolbarClass,
 } from "@/lib/chat-stream";
 import { formatError } from "@/lib/client";
 import { prepareChatUploadFiles } from "@/lib/compress-image";
@@ -164,6 +159,7 @@ import {
 import {
   isPastedTextDocument,
   LONG_PASTE_WORD_THRESHOLD,
+  wordCountFromPastedFilename,
 } from "@/lib/pasted-text";
 import { queryKeys } from "@/lib/query-keys";
 import { THINKING_EFFORT_OPTIONS } from "@/lib/thinking-settings";
@@ -217,16 +213,10 @@ interface ChatComposerFullProps extends ChatComposerBaseProps {
    */
   onPlan?: (task: string, files: FileUIPart[]) => boolean;
   onThinkingEffortChange?: (effort: string) => void;
-  /**
-   * Puts the permission mode and the model picker in a bar under the box, as
-   * Code mode's new session does. The box keeps the + and send buttons.
-   */
-  optionsBelow?: boolean;
-  /** The mode the bar shows, with `optionsBelow`. */
+  /** The mode the box shows. Set only in a code chat. */
   permission?: PermissionControl;
-  /** Shows the Plan chip in the bar, with `optionsBelow`. */
+  /** Shows the Plan chip. */
   planMode?: boolean;
-  primarySupportsVision?: boolean;
   profileId?: string | null;
   profileModelId?: string | null;
   providerConfigured?: boolean;
@@ -317,8 +307,9 @@ function ChatComposerOfflineHint({
   );
 }
 
+/** Starts level with the + under it. */
 const FULL_TEXTAREA_CLASS =
-  "max-h-36 min-h-9 px-1 py-1 text-base leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground sm:min-h-8 sm:text-sm";
+  "max-h-36 min-h-6 px-2.5 py-0 text-base leading-6 [scrollbar-gutter:stable] placeholder:text-muted-foreground md:text-base";
 
 const MINIMAL_TEXTAREA_CLASS =
   "max-h-32 min-h-10 px-1 py-1.5 text-sm leading-relaxed [scrollbar-gutter:stable] placeholder:text-muted-foreground";
@@ -337,7 +328,6 @@ function ChatComposerBarePrompt({
   onStop,
   onSubmit,
   placeholder,
-  primarySupportsVision,
   fullProps,
   setAttachmentError,
   showTips,
@@ -356,7 +346,6 @@ function ChatComposerBarePrompt({
   onStop?: () => void;
   onSubmit: (text: string, files: FileUIPart[]) => void;
   placeholder: string;
-  primarySupportsVision?: boolean;
   fullProps?: ChatComposerFullProps;
   setAttachmentError: (message: string | null) => void;
   showTips: boolean;
@@ -394,9 +383,7 @@ function ChatComposerBarePrompt({
         prepareFiles={isMinimal ? undefined : prepareChatUploadFiles}
         rimActive={busy}
       >
-        {isMinimal ? null : (
-          <ChatAttachmentHeader primarySupportsVision={primarySupportsVision} />
-        )}
+        {isMinimal ? null : <ChatAttachmentHeader />}
         <PromptInputBody>
           <ChatComposerTextarea
             availableSkills={availableSkills}
@@ -415,7 +402,7 @@ function ChatComposerBarePrompt({
             "w-full border-0 px-0 py-0",
             isMinimal
               ? "justify-end pt-1.5"
-              : "flex-nowrap items-center gap-1.5 pt-1",
+              : "flex-nowrap items-center gap-1 font-normal",
             footerClassName
           )}
         >
@@ -451,11 +438,6 @@ function ChatComposerBarePrompt({
           )}
         </PromptInputFooter>
       </PromptInput>
-      <ChatComposerOptionsBar
-        busy={busy}
-        disabled={disabled}
-        props={fullProps}
-      />
     </>
   );
 }
@@ -537,9 +519,6 @@ function ChatComposerMain({
         {...promptProps}
         fullProps={isFullComposer(props) ? props : undefined}
         isMinimal={layout.isMinimal}
-        primarySupportsVision={
-          isFullComposer(props) ? props.primarySupportsVision : undefined
-        }
       />
     </>
   );
@@ -1401,19 +1380,6 @@ function ChatComposerTextarea({
   );
 }
 
-function shortEffortLabel(effort: string, fullLabel: string): string {
-  switch (effort) {
-    case "high":
-      return "High";
-    case "low":
-      return "Low";
-    case "medium":
-      return "Med";
-    default:
-      return fullLabel;
-  }
-}
-
 /** The cmdk item value, which search matches against. */
 function modelItemValue(
   providerLabel: string,
@@ -1588,15 +1554,9 @@ function resolveModelPickerState(props: ChatComposerFullProps) {
       ? props.thinkingEffort
       : null;
 
-  const fullEffortLabel = effort
+  const effortLabel = effort
     ? (effortOptions.find((option) => option.value === effort)?.label ?? effort)
     : null;
-
-  // Under the box there is room for the full name, as on the new session screen.
-  const effortLabel =
-    effort && fullEffortLabel && !props.optionsBelow
-      ? shortEffortLabel(effort, fullEffortLabel)
-      : fullEffortLabel;
 
   const baseModelLabel = props.currentModelSelection
     ? (props.renderModelLabel(props.currentModelSelection) ?? "Model")
@@ -1634,37 +1594,8 @@ function resolveModelPickerState(props: ChatComposerFullProps) {
       ),
     effortLabel,
     modelLabel,
-    // Under the box the picker sits at the right edge.
-    popoverAlign: props.optionsBelow ? ("end" as const) : ("start" as const),
     triggerLabel: effortLabel ? `${modelLabel} · ${effortLabel}` : modelLabel,
   };
-}
-
-function ModelPickerTriggerLabel({
-  below,
-  effortLabel,
-  modelLabel,
-}: {
-  below: boolean;
-  effortLabel: string | null;
-  modelLabel: string;
-}) {
-  return (
-    <>
-      <span className="min-w-0 truncate font-medium text-foreground">
-        {modelLabel}
-      </span>
-      {effortLabel ? (
-        <span className="shrink-0 text-muted-foreground">{effortLabel}</span>
-      ) : null}
-      {below ? (
-        <ArrowDown01Icon
-          aria-hidden
-          className="size-3.5 shrink-0 text-muted-foreground"
-        />
-      ) : null}
-    </>
-  );
 }
 
 function ChatModelEffortMenu({
@@ -1915,7 +1846,6 @@ function ChatModelPicker({
     hasModels,
     modelLabel,
     showProfileModel,
-    popoverAlign,
     triggerLabel,
   } = resolveModelPickerState(props);
 
@@ -1991,7 +1921,7 @@ function ChatModelPicker({
   }, [modelPickerOpen, modelList]);
 
   return (
-    <div className="min-w-[4.5rem] shrink overflow-hidden">
+    <div className="min-w-12 shrink overflow-hidden">
       <Popover
         onOpenChange={(open) => {
           if (open) {
@@ -2004,20 +1934,20 @@ function ChatModelPicker({
       >
         <PopoverTrigger
           aria-label="Select model and effort"
-          className="flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-full px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted data-below:rounded-md"
-          data-below={props.optionsBelow || undefined}
+          className="flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-md px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted"
           disabled={disabled || !(hasModels || effort)}
           title={triggerLabel}
           type="button"
         >
-          <ModelPickerTriggerLabel
-            below={props.optionsBelow === true}
-            effortLabel={effortLabel}
-            modelLabel={modelLabel}
-          />
+          <span className="min-w-0 truncate text-foreground">{modelLabel}</span>
+          {effortLabel ? (
+            <span className="hidden shrink-0 text-muted-foreground @[24rem]/composer:inline">
+              {effortLabel}
+            </span>
+          ) : null}
         </PopoverTrigger>
         <PopoverContent
-          align={popoverAlign}
+          align={props.permission ? "end" : "start"}
           className="w-75 min-w-0 max-w-[92vw] overflow-hidden p-0"
         >
           <Command
@@ -2145,28 +2075,50 @@ function ChatComposerFullFooter({
   dictationActive: boolean;
   onDictationActiveChange: (active: boolean) => void;
 }) {
+  const codeChat = props.permission !== undefined;
+  // A code chat has its permission mode on the left, so its model is on the right.
+  const modelOnLeft = !(codeChat || dictationActive);
+
+  const model = (
+    <ChatComposerModel busy={busy} disabled={disabled} props={props} />
+  );
+
   return (
     <>
       <div
-        aria-label={props.optionsBelow ? "Attachments" : "Composer options"}
-        className={composerToolbarClass}
+        aria-label="Composer options"
+        className={cn(
+          "flex items-center",
+          modelOnLeft ? "min-w-0" : "shrink-0"
+        )}
         role="toolbar"
       >
-        <ChatAttachmentButton
-          codeChat={props.optionsBelow === true}
-          disabled={disabled}
-        />
+        <ChatAttachmentButton codeChat={codeChat} disabled={disabled} />
 
-        {props.optionsBelow ? null : (
-          <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
-        )}
+        {modelOnLeft ? model : null}
+
+        {props.permission && !dictationActive ? (
+          <PermissionPicker textOnly {...props.permission} />
+        ) : null}
+
+        {props.planMode && !dictationActive ? (
+          <PlanChip
+            disabled={busy || disabled}
+            onLeave={props.onLeavePlanMode}
+          />
+        ) : null}
       </div>
 
       <div
         aria-label="Composer actions"
-        className="ml-auto flex shrink-0 items-center gap-1.5"
+        className={cn(
+          "ml-auto flex items-center gap-1",
+          modelOnLeft ? "shrink-0" : "min-w-0"
+        )}
         role="toolbar"
       >
+        {codeChat && !dictationActive ? model : null}
+
         {props.contextUsage ? (
           <ChatContextUsageRing
             sessionUsage={props.sessionUsage}
@@ -2194,31 +2146,6 @@ function ChatComposerFullFooter({
   );
 }
 
-/** The bar under the box, for `optionsBelow`. */
-function ChatComposerOptionsBar({
-  busy,
-  disabled,
-  props,
-}: {
-  busy: boolean;
-  disabled: boolean;
-  props?: ChatComposerFullProps;
-}) {
-  if (!props?.optionsBelow) {
-    return null;
-  }
-
-  return (
-    <div
-      aria-label="Composer options"
-      className="flex min-w-0 items-center gap-1 px-1 pt-1.5"
-      role="toolbar"
-    >
-      <ChatComposerOptions busy={busy} disabled={disabled} props={props} />
-    </div>
-  );
-}
-
 /** Shows that plan mode is on. The X turns it off, but not during a reply. */
 function PlanChip({
   disabled,
@@ -2228,7 +2155,7 @@ function PlanChip({
   onLeave?: () => void;
 }) {
   return (
-    <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-muted pr-1 pl-2 font-medium text-[13px] text-foreground">
+    <span className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-foreground/5 pr-1 pl-2 font-medium text-[13px] text-foreground">
       <CheckListIcon aria-hidden className="size-3.5" strokeWidth={1.75} />
       Plan
       <button
@@ -2245,8 +2172,7 @@ function PlanChip({
   );
 }
 
-/** The model picker: in the box, or with `optionsBelow` in the bar under it, after the permission mode. */
-function ChatComposerOptions({
+function ChatComposerModel({
   busy,
   disabled,
   props,
@@ -2255,7 +2181,7 @@ function ChatComposerOptions({
   disabled: boolean;
   props: ChatComposerFullProps;
 }) {
-  const model = props.providerConfigured ? (
+  return props.providerConfigured ? (
     <ChatModelPicker busy={busy} disabled={disabled} props={props} />
   ) : (
     <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-amber-500/10 px-3 font-medium text-amber-800 text-sm dark:text-amber-200">
@@ -2263,30 +2189,12 @@ function ChatComposerOptions({
       Offline
     </span>
   );
-
-  // Under the box the model sits at the right, as on the new session screen.
-  return props.optionsBelow ? (
-    <>
-      {props.permission ? <PermissionPicker {...props.permission} /> : null}
-      {props.planMode ? (
-        <PlanChip disabled={busy || disabled} onLeave={props.onLeavePlanMode} />
-      ) : null}
-      <div className="ml-auto flex min-w-0 justify-end">{model}</div>
-    </>
-  ) : (
-    model
-  );
 }
 
 /** Visible 32px face; ≥40px hit via pseudo. Keep transform in transition for press scale. */
 const composerSubmitButtonClassName = cn(
   composerHitTargetClass,
-  "size-8 shrink-0 rounded-full bg-primary text-primary-foreground shadow-none transition-[color,background-color,transform,opacity] hover:bg-primary/90 active:scale-[0.96] disabled:bg-foreground/10 disabled:text-muted-foreground disabled:opacity-100"
-);
-
-const composerAttachmentRemoveClassName = cn(
-  composerHitTargetClass,
-  "absolute top-1 right-1 flex size-7 items-center justify-center rounded-full border border-border/60 bg-background/90 text-foreground shadow-sm backdrop-blur-sm transition-[color,background-color,transform,opacity] hover:bg-background active:scale-[0.96]"
+  "size-8 shrink-0 rounded-full bg-primary text-primary-foreground shadow-none transition-[color,background-color,transform,opacity] hover:bg-primary/90 active:scale-[0.96] disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 dark:disabled:bg-foreground/10"
 );
 
 function ChatComposerSubmitButton({
@@ -2342,94 +2250,74 @@ function ChatComposerSubmitButton({
   );
 }
 
-function ChatAttachmentHeader({
-  primarySupportsVision,
-}: {
-  primarySupportsVision?: boolean;
-}) {
+function ChatAttachmentHeader() {
   const attachments = usePromptInputAttachments();
 
   if (attachments.files.length === 0) {
     return null;
   }
 
-  const useImageAttachmentPreview = primarySupportsVision === false;
+  // The height cap shows three rows and the top of the fourth.
+  return (
+    <PromptInputHeader className="no-scrollbar -mt-1.5 max-h-32 gap-1.5 overflow-y-auto p-0">
+      {attachments.files.map((file) => (
+        <ChatAttachmentChip
+          file={file}
+          key={file.id}
+          onRemove={() => attachments.remove(file.id)}
+        />
+      ))}
+    </PromptInputHeader>
+  );
+}
+
+function ChatAttachmentChip({
+  file,
+  onRemove,
+}: {
+  file: FileUIPart;
+  onRemove: () => void;
+}) {
+  const filename = file.filename ?? "Document";
+
+  const pastedWords = isPastedTextDocument(filename, file.mediaType ?? "")
+    ? wordCountFromPastedFilename(filename)
+    : null;
+
+  // A long name is cut in the middle, so the file type stays visible.
+  const extension = filename.match(/\.(\w{1,8})$/)?.[1] ?? "";
+
+  const shortName =
+    filename.length > 24 ? `${filename.slice(0, 17)}…${extension}` : filename;
 
   return (
-    <PromptInputHeader className="pb-0">
-      <div className="flex w-full flex-wrap gap-2 border-border/60 border-b pb-3">
-        {attachments.files.map((file) => {
-          const filename = file.filename ?? "Document";
-          const mediaType = file.mediaType ?? "";
-
-          if (isImageFilePart(file)) {
-            if (useImageAttachmentPreview) {
-              return (
-                <ImageAttachmentPreview
-                  key={file.id}
-                  onRemove={() => attachments.remove(file.id)}
-                  url={file.url}
-                />
-              );
-            }
-
-            return (
-              <div
-                className="relative size-[4.5rem] shrink-0 overflow-hidden rounded-lg bg-muted outline outline-1 outline-black/10 dark:outline-white/10"
-                key={file.id}
-              >
-                <img
-                  alt={filename}
-                  className="size-full object-cover"
-                  src={file.url}
-                />
-                <button
-                  aria-label={`Remove ${filename}`}
-                  className={composerAttachmentRemoveClassName}
-                  onClick={() => attachments.remove(file.id)}
-                  type="button"
-                >
-                  <Cancel01Icon className="size-3.5" />
-                </button>
-              </div>
-            );
-          }
-
-          if (isPastedTextDocument(filename, mediaType)) {
-            return (
-              <TextAttachmentPreview
-                filename={filename}
-                key={file.id}
-                onRemove={() => attachments.remove(file.id)}
-              />
-            );
-          }
-
-          return (
-            <div
-              className="relative flex max-w-full shrink-0 items-center gap-2 overflow-hidden rounded-lg border border-border bg-muted px-3 py-2"
-              key={file.id}
-            >
-              <File01Icon
-                aria-hidden
-                className="size-4 shrink-0 text-muted-foreground"
-              />
-              <span className="truncate font-medium text-foreground text-xs">
-                {filename}
-              </span>
-              <button
-                aria-label={`Remove ${filename}`}
-                className={composerAttachmentRemoveClassName}
-                onClick={() => attachments.remove(file.id)}
-                type="button"
-              >
-                <Cancel01Icon className="size-3.5" />
-              </button>
-            </div>
-          );
-        })}
-      </div>
-    </PromptInputHeader>
+    <div className="flex h-8 shrink-0 items-center rounded-md bg-muted pl-2.5 font-normal text-13 text-foreground dark:bg-foreground/10">
+      {isImageFilePart(file) ? (
+        <img
+          alt=""
+          className="mr-1.5 size-5 shrink-0 rounded-sm object-cover"
+          src={file.url}
+        />
+      ) : null}
+      {pastedWords === null ? (
+        <span title={filename}>{shortName}</span>
+      ) : (
+        <span>
+          Pasted text{" "}
+          <span className="text-muted-foreground">
+            {pastedWords.toLocaleString()} words
+          </span>
+        </span>
+      )}
+      <button
+        aria-label={`Remove ${filename}`}
+        className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+        onClick={onRemove}
+        type="button"
+      >
+        <Cancel01Icon className="size-3" />
+      </button>
+    </div>
   );
 }
 
@@ -2532,7 +2420,7 @@ function ChatAttachmentButton({
                   type="button"
                   variant="ghost"
                 >
-                  <Add01Icon className="size-4" />
+                  <Add01Icon className="size-4.5" />
                 </Button>
               }
             />

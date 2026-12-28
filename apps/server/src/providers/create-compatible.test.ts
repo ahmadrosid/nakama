@@ -72,7 +72,9 @@ describe("compatible provider routing", () => {
   });
 
   test.each([
-    ["key-reported", undefined, 131_072, 131_072],
+    ["key-reported", undefined, 131_072, 32_000],
+    ["key-reported-small", undefined, 8192, 8192],
+    ["key-saved-large", 131_072, 131_072, 131_072],
     ["key-saved", 4096, 131_072, 4096],
     ["key-unknown", undefined, null, 32_000],
   ])(
