@@ -45,7 +45,26 @@ async function readConflicts({
   const directory = await mkdtemp(path.join(tmpdir(), "nakama-conflicts-"));
   const gitDir = `--git-dir=${directory}`;
 
-  const fetchBranch = (from: string, branch: string, side: "base" | "head") =>
+  const sources =
+    repository === headRepository
+      ? [{ from: repository, refs: { base, head } }]
+      : [
+          { from: repository, refs: { base } },
+          { from: headRepository, refs: { head } },
+        ];
+
+  // `merge-tree` reads the file contents that a filtered fetch left out from
+  // these remotes, so it needs the same settings as the fetch.
+  const promisors = sources.flatMap(({ from }, index) => [
+    "-c",
+    `remote.nakama-${index}.url=https://github.com/${from}.git`,
+    "-c",
+    `remote.nakama-${index}.promisor=true`,
+    "-c",
+    `remote.nakama-${index}.partialCloneFilter=blob:none`,
+  ]);
+
+  const run = (args: string[], filtered: boolean, allowExitOne = false) =>
     git(
       directory,
       [
@@ -60,14 +79,10 @@ async function readConflicts({
         "credential.helper=",
         "-c",
         "credential.helper=!gh auth git-credential",
-        "fetch",
-        "--quiet",
-        "--no-tags",
-        "--no-write-fetch-head",
-        `https://github.com/${from}.git`,
-        `+refs/heads/${branch}:refs/nakama/${side}`,
+        ...(filtered ? promisors : []),
+        ...args,
       ],
-      false,
+      allowExitOne,
       options
     );
 
@@ -87,6 +102,19 @@ async function readConflicts({
 
     const [shallow, objects] = project.split(/\r?\n/);
 
+    const partial = await git(
+      folder,
+      [
+        "config",
+        "--get-regexp",
+        "^(extensions\\.partialclone|remote\\..*\\.promisor)$",
+      ],
+      true,
+      options
+    );
+
+    const filtered = shallow !== "false" || partial !== "";
+
     await git(
       directory,
       ["init", "--quiet", "--bare", "--template=", directory],
@@ -101,29 +129,35 @@ async function readConflicts({
       );
     }
 
-    const fetched = await Promise.allSettled([
-      fetchBranch(repository, base, "base"),
-      fetchBranch(headRepository, head, "head"),
-    ]);
-
-    const failure = fetched.find((result) => result.status === "rejected");
-
-    if (failure) {
-      throw failure.reason;
+    // One at a time, so the second does not download the shared history again.
+    for (const [index, { from, refs }] of sources.entries()) {
+      await run(
+        [
+          "fetch",
+          "--quiet",
+          "--no-tags",
+          "--no-write-fetch-head",
+          ...(filtered
+            ? ["--filter=blob:none", `nakama-${index}`]
+            : [`https://github.com/${from}.git`]),
+          ...Object.entries(refs).map(
+            ([side, branch]) => `+refs/heads/${branch}:refs/nakama/${side}`
+          ),
+        ],
+        filtered
+      );
     }
 
-    const merged = await git(
-      directory,
+    const merged = await run(
       [
-        gitDir,
         "merge-tree",
         "--write-tree",
         "--name-only",
         "refs/nakama/base",
         "refs/nakama/head",
       ],
-      true,
-      options
+      filtered,
+      true
     );
 
     const [tree, ...details] = merged.trim().split(/\r?\n/);

@@ -4,6 +4,8 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -401,6 +403,41 @@ describe.skipIf(process.platform === "win32" || !jq)(
       );
       expect(await (await conflicts("clean")).json()).toEqual({
         conflicts: false,
+      });
+
+      rmSync(path.join(projectFolder(), ".git"), { recursive: true });
+      git(remote, "config", "uploadpack.allowFilter", "true");
+      git(
+        homeFolder(),
+        "clone",
+        "--quiet",
+        "--filter=blob:none",
+        "--no-checkout",
+        `file://${remote}`,
+        "partial"
+      );
+      renameSync(
+        path.join(homeFolder(), "partial", ".git"),
+        path.join(projectFolder(), ".git")
+      );
+      git(
+        projectFolder(),
+        "remote",
+        "set-url",
+        "origin",
+        `https://github.com/${REPOSITORY}.git`
+      );
+
+      expect(await (await conflicts("topic/#1")).json()).toEqual({
+        conflicts: true,
+      });
+      expect(await (await conflicts("clean")).json()).toEqual({
+        conflicts: false,
+      });
+
+      git(projectFolder(), "fetch", "--quiet", "--depth=1", "origin", "main");
+      expect(await (await conflicts("topic/#1")).json()).toEqual({
+        conflicts: true,
       });
     });
 

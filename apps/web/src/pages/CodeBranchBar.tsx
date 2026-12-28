@@ -58,6 +58,7 @@ export function BranchBar({
       <BranchPicker
         branches={branches.bases}
         disabled={busy}
+        hidden={branches.hiddenBases}
         kind="base"
         onOpenChange={(open) =>
           onPicker((current) =>
@@ -73,6 +74,7 @@ export function BranchBar({
       <BranchPicker
         branches={branches.heads}
         disabled={busy}
+        hidden={branches.hiddenHeads}
         kind="head"
         onOpenChange={(open) =>
           onPicker((current) =>
@@ -204,6 +206,7 @@ function mergeBranches(known: CodeBranch[], found: CodeBranch[]) {
 function BranchPicker({
   branches,
   disabled,
+  hidden,
   kind,
   onOpenChange,
   onPick,
@@ -213,6 +216,7 @@ function BranchPicker({
 }: {
   branches: CodeBranch[];
   disabled: boolean;
+  hidden: number;
   kind: "base" | "head";
   onOpenChange: (open: boolean) => void;
   onPick: (name: string) => void;
@@ -319,6 +323,11 @@ function BranchPicker({
               />
             ) : null}
           </CommandList>
+          {hidden > 0 && !search.trim() ? (
+            <p className="px-2 py-1.5 text-muted-foreground text-xs">
+              Search to find {hidden} more
+            </p>
+          ) : null}
         </Command>
       </PopoverContent>
     </Popover>

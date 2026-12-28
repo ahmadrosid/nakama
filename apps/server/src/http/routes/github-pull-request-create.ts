@@ -45,6 +45,7 @@ query($owner: String!, $name: String!, $headOwner: String!, $headName: String!, 
 fragment branches on Repository {
   viewerPermission
   refs(first: 100, refPrefix: "refs/heads/", query: $search) {
+    totalCount
     nodes { name target { ... on Commit { committedDate } } }
   }
 }`;
@@ -63,6 +64,7 @@ const branchRepository = z.object({
           target: z.object({ committedDate: z.string() }),
         })
       ),
+      totalCount: z.number(),
     })
     .nullable(),
   viewerPermission: z.string().nullable(),
@@ -87,6 +89,9 @@ const branchesReply = z.object({
     viewer: z.object({ login: z.string() }),
   }),
 });
+
+const CREATE_FORBIDDEN =
+  "Your GitHub account is not allowed to create this pull request.";
 
 const writePermissions = ["ADMIN", "MAINTAIN", "WRITE"];
 
@@ -156,6 +161,32 @@ function sortedBranches(repository: z.infer<typeof branchRepository>) {
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
+/** GitHub sends the first 100 by name, so the newest branch can be hidden. */
+function hiddenBranches({ refs }: z.infer<typeof branchRepository>) {
+  return refs ? refs.totalCount - refs.nodes.length : 0;
+}
+
+/** GitHub redirects the old name of a moved repository, but `gh` cannot resend a body. */
+async function resolveName(repository: string) {
+  const resolved = await currentRepository(repository);
+
+  if (resolved.kind === "failed") {
+    checkRateLimit(resolved.stdout);
+
+    const status = parseGhJson(resolved.stdout, githubError)?.status;
+
+    throw status === 403 || status === 404
+      ? new NakamaApiError(CREATE_FORBIDDEN, 403)
+      : resolved.error;
+  }
+
+  if (resolved.kind !== "ok") {
+    throw createCliError(resolved.kind);
+  }
+
+  return canonicalName(resolved.stdout);
+}
+
 async function saveDetails({ args, input }: ReturnType<typeof apiCall>) {
   try {
     const result = await runGh(
@@ -206,6 +237,8 @@ export function registerGithubPullRequestCreateRoutes(app: HonoApp): void {
         ghPath: status === "signed-out" ? (findGh() ?? undefined) : undefined,
         headRepository,
         heads: [],
+        hiddenBases: 0,
+        hiddenHeads: 0,
         repository,
         status,
         template: "",
@@ -286,6 +319,8 @@ export function registerGithubPullRequestCreateRoutes(app: HonoApp): void {
       defaultBase: base.defaultBranchRef?.name ?? null,
       headRepository,
       heads: sortedBranches(head),
+      hiddenBases: hiddenBranches(base),
+      hiddenHeads: hiddenBranches(head),
       repository,
       status: "ready",
       template: template?.body ?? "",
@@ -313,33 +348,22 @@ export function registerGithubPullRequestCreateRoutes(app: HonoApp): void {
 
     c.set("auditResourceId", repository);
 
-    let canonicalHead = headRepository;
+    const canonicalBase = await resolveName(repository);
 
-    if (headRepository !== repository) {
-      const resolved = await currentRepository(headRepository);
-
-      if (resolved.kind === "failed") {
-        checkRateLimit(resolved.stdout);
-
-        throw resolved.error;
-      }
-
-      if (resolved.kind !== "ok") {
-        throw createCliError(resolved.kind);
-      }
-
-      canonicalHead = canonicalName(resolved.stdout);
-    }
+    const canonicalHead =
+      headRepository === repository
+        ? canonicalBase
+        : await resolveName(headRepository);
 
     const [headOwner, headRepo] = canonicalHead.split("/");
-    const pulls = `repos/${repository}/pulls`;
+    const pulls = `repos/${canonicalBase}/pulls`;
 
     const create = apiCall("POST", pulls, {
       base: form.base,
       body: form.body,
       draft: form.draft,
       head: `${headOwner}:${form.head}`,
-      head_repo: headRepository === repository ? undefined : headRepo,
+      head_repo: canonicalHead === canonicalBase ? undefined : headRepo,
       title: form.title,
     });
 
@@ -360,10 +384,7 @@ export function registerGithubPullRequestCreateRoutes(app: HonoApp): void {
       }
 
       if (error?.status === 403 || error?.status === 404) {
-        throw new NakamaApiError(
-          "Your GitHub account is not allowed to create this pull request.",
-          403
-        );
+        throw new NakamaApiError(CREATE_FORBIDDEN, 403);
       }
 
       throw result.error;
@@ -383,7 +404,7 @@ export function registerGithubPullRequestCreateRoutes(app: HonoApp): void {
     c.set("auditResourceId", `${repository}#${number}`);
     const { assignees, labels, reviewers } = form;
 
-    const update = apiCall("PATCH", `repos/${repository}/issues/${number}`, {
+    const update = apiCall("PATCH", `repos/${canonicalBase}/issues/${number}`, {
       assignees: assignees.length ? assignees : undefined,
       labels: labels.length ? labels : undefined,
     });

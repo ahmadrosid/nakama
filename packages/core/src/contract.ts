@@ -649,6 +649,9 @@ export interface CodePullRequestBranchesResponse {
   ghPath?: string;
   headRepository: string | null;
   heads: CodeBranch[];
+  /** Branches that GitHub has but this reply leaves out. */
+  hiddenBases: number;
+  hiddenHeads: number;
   repository: string | null;
   status: CodePullRequestStatus;
   template: string;

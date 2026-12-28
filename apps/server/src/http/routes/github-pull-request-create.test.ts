@@ -72,6 +72,7 @@ function branchReply(
             { name: "older", target: { committedDate: "2026-06-01" } },
             { name: "newer", target: { committedDate: "2026-07-01" } },
           ],
+          totalCount: 317,
         },
         viewerPermission: headPermission,
       },
@@ -97,6 +98,8 @@ describe.skipIf(process.platform === "win32" || !jq)(
           { name: "newer", updatedAt: "2026-07-01" },
           { name: "older", updatedAt: "2026-06-01" },
         ],
+        hiddenBases: 0,
+        hiddenHeads: 315,
         repository: REPOSITORY,
         template: "Summary",
         viewer: "ana",
@@ -187,7 +190,7 @@ describe.skipIf(process.platform === "win32" || !jq)(
 
     test("returns the number after a reviewer update fails and sends form values as JSON", async () => {
       fork();
-      fakeGh(`case "$2" in repos/acme/billing-api) printf '%s' '{"full_name":"acme/billing-renamed"}'; exit 0 ;; esac
+      fakeGh(`case "$2" in repos/upstream/app) printf '%s' '{"full_name":"upstream/app"}'; exit 0 ;; repos/acme/billing-api) printf '%s' '{"full_name":"acme/billing-renamed"}'; exit 0 ;; esac
 case "$4" in
   */pulls) /bin/cat > '${inputFile()}'; printf '%s' '{"number":42}' ;;
   */issues/42) /bin/cat > '${inputFile()}.issue'; printf '%s' '{"assignees":["Ana"],"labels":["@label"]}' ;;
@@ -251,6 +254,24 @@ esac`);
         failed: ["assignees", "labels"],
         number: 42,
       });
+    });
+
+    test("creates in the current repository after a transfer", async () => {
+      fakeGh(`case "$2" in repos/${REPOSITORY}) printf '%s' '{"full_name":"New-Owner/Billing"}'; exit 0 ;; esac
+case "$4" in
+  repos/new-owner/billing/pulls) /bin/cat > '${inputFile()}'; printf '%s' '{"number":42}' ;;
+  repos/new-owner/billing/issues/42) printf '%s' '{"assignees":["ana"],"labels":[]}' ;;
+  *) printf '%s' '{"message":"Temporary Redirect"}'; exit 1 ;;
+esac`);
+
+      const response = await create({ assignees: ["ana"] });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ failed: [], number: 42 });
+
+      const sent = JSON.parse(readFileSync(inputFile(), "utf8"));
+      expect(sent.head).toBe("new-owner:topic/#100%");
+      expect(sent).not.toHaveProperty("head_repo");
     });
 
     const POLL_MS = 10;

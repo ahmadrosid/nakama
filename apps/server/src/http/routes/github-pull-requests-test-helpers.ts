@@ -486,7 +486,8 @@ export function act(
 
 export function fakeGhWrite(script = "") {
   fakeGh(
-    `case "$*" in *--input*) /bin/cat > '${inputFile()}';; esac\n${script}`
+    `case "$2" in repos/${REPOSITORY}) printf '%s' '{"full_name":"${REPOSITORY}"}'; exit 0 ;; esac
+case "$*" in *--input*) /bin/cat > '${inputFile()}';; esac\n${script}`
   );
 }
 
