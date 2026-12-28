@@ -21,6 +21,8 @@ interface ComposerSuggestion {
 export interface ComposerState {
   cursorVisible: boolean;
   imageCount?: number;
+  /** Marked row and total, such as `9/16`, when the menu does not show all rows. */
+  menuPosition?: string;
   prefix: string;
   selectedIndex: number;
   suggestions: ComposerSuggestion[];
@@ -150,6 +152,10 @@ function buildComposerLines(
     lines.push(
       selected ? styledLine(content, { color: "cyan" }) : plainLine(content)
     );
+  }
+
+  if (state.composer.menuPosition) {
+    lines.push(styledLine(`  ${state.composer.menuPosition}`, { dim: true }));
   }
 
   return { cursorIndex, lines };
