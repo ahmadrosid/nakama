@@ -1474,7 +1474,13 @@ async function runStickyChat(
       `Resumed "${chatTitle(chat)}". Folder: ${folder}`
     );
 
-    for (const message of history.messages) {
+    for (const [index, message] of history.messages.entries()) {
+      // The steps it covers are still shown, so this summary is only for the
+      // model. A summary at the start stands in for removed messages.
+      if (message.role === "assistant" && message.summary && index > 0) {
+        continue;
+      }
+
       if (message.role === "user") {
         const text = historyUserText(message.content);
 
