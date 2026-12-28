@@ -855,7 +855,6 @@ function QuietToolOutput({ message }: { message: ChatListItem }) {
 const PRESENT_VERBS = new Map([
   ["Deleted", "Deleting"],
   ["Edited", "Editing"],
-  ["Ran", "Running"],
   ["Read", "Reading"],
   ["Searched", "Searching"],
   ["Wrote", "Writing"],
@@ -876,13 +875,20 @@ function currentStepLabel(
   return step && runningToolLabel(step);
 }
 
-/** The running step as its action, e.g. "Writing App.swift". */
+/**
+ * The running step as its action, e.g. "Writing App.swift". A shell command
+ * stays out of the line: the open list shows it.
+ */
 function runningToolLabel(message: ChatListItem): string {
-  const label = formatToolActionLabel(
+  const action = formatToolActionLabel(
     message.tool,
     message.toolInput,
     message.toolResult
   );
+
+  // "Wrote App.swift, then swift build" names the rest of the command.
+  const label =
+    message.tool === "bash" ? action.replace(/, then .*$/s, "") : action;
 
   const split = label.indexOf(" ");
   const present = PRESENT_VERBS.get(split > 0 ? label.slice(0, split) : "");
@@ -1249,24 +1255,23 @@ export function ProfileCreatedCard({
   };
 }) {
   return (
-    <div className="flex w-fit max-w-full items-center gap-3 rounded-xl bg-muted/40 p-3">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <ProfileAvatar profile={profile} size="sm" />
-        <p className="truncate font-medium text-foreground text-sm">
+    <div className="flex max-w-full items-start gap-2.5 pt-2.5">
+      <ProfileAvatar className="size-8" profile={profile} size="sm" />
+      <div className="flex min-w-0 flex-col items-start gap-1.5">
+        <p className="max-w-full truncate font-medium text-[13px] text-muted-foreground leading-[18px]">
           {profile.name}
         </p>
+        <p className="max-w-full break-words rounded-2xl rounded-tl-sm bg-secondary px-4 py-3 text-foreground text-sm leading-[1.55] tracking-[0.01em]">
+          Hi, I’m {profile.name}. What should we work on first?
+        </p>
+        <Link
+          className="flex items-center gap-1 rounded-sm pt-1 font-medium text-[13px] text-primary leading-[18px] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+          to={buildNewChatPath(profile.id)}
+        >
+          Start conversation
+          <ArrowRight01Icon aria-hidden className="size-3.5" />
+        </Link>
       </div>
-      <Button
-        className="min-h-10 shrink-0 rounded-lg transition-transform active:scale-[0.96]"
-        nativeButton={false}
-        render={<Link to={buildNewChatPath(profile.id)} />}
-        size="sm"
-        type="button"
-        variant="outline"
-      >
-        Start conversation
-        <ArrowRight01Icon aria-hidden className="size-4" />
-      </Button>
     </div>
   );
 }

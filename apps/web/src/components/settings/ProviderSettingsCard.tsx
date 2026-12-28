@@ -6,7 +6,7 @@ import {
   type ProviderInstanceSummary,
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@nakama/ui/card";
+import { Card, CardContent } from "@nakama/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -23,10 +23,7 @@ import {
 import { toast } from "@nakama/ui/toast";
 import { Add01Icon, Alert02Icon } from "hugeicons-react";
 import { useState } from "react";
-import {
-  ProviderSetupForm,
-  ProviderSetupFormBody,
-} from "@/components/ProviderSetupForm";
+import { ProviderSetupFormBody } from "@/components/ProviderSetupForm";
 import { useAuth } from "@/context/use-auth";
 import {
   useAddingCodingAgents,
@@ -268,7 +265,7 @@ export function ProviderSettingsCard({
             )}
           </div>
         </section>
-      ) : isConfigured ? (
+      ) : (
         <section aria-labelledby="providers-heading" className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <h2
@@ -279,36 +276,29 @@ export function ProviderSettingsCard({
             </h2>
             {addButton}
           </div>
-          <Table
-            aria-labelledby="providers-heading"
-            className="min-w-xl dark:bg-sidebar"
-          >
-            <TableHeader>
-              <TableRow className="text-xs hover:bg-transparent">
-                <TableHead>Provider</TableHead>
-                <TableHead>Auth</TableHead>
-                <TableHead>Models</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows}
-              {codingAgentRows}
-            </TableBody>
-          </Table>
-        </section>
-      ) : (
-        <Card className="w-full border-border dark:border-border/40 dark:bg-sidebar shadow-none">
-          <CardHeader className="border-border dark:border-border/40 border-b px-4 py-3">
-            <CardTitle className="min-w-0 font-semibold text-sm leading-snug tracking-normal">
-              Connected providers
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="flex items-start gap-3 border-border dark:border-border/40 border-b px-4 py-3">
+          {isConfigured ? (
+            <Table
+              aria-labelledby="providers-heading"
+              className="min-w-xl dark:bg-sidebar"
+            >
+              <TableHeader>
+                <TableRow className="text-xs hover:bg-transparent">
+                  <TableHead>Provider</TableHead>
+                  <TableHead>Auth</TableHead>
+                  <TableHead>Models</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows}
+                {codingAgentRows}
+              </TableBody>
+            </Table>
+          ) : (
+            <div className="flex items-start gap-3 rounded-lg border border-border px-4 py-3 dark:border-border/40 dark:bg-sidebar">
               <Alert02Icon
                 aria-hidden="true"
                 className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-200"
@@ -318,20 +308,12 @@ export function ProviderSettingsCard({
                   No provider connected
                 </p>
                 <p className="text-amber-800 text-xs dark:text-amber-200/90">
-                  Chat is offline until you add a provider below.
+                  Chat is offline until you add a provider.
                 </p>
               </div>
             </div>
-            <div className="px-4 py-4">
-              <ProviderSetupForm
-                onSuccess={() => {
-                  toast("Provider added.");
-                  onFormError(null);
-                }}
-              />
-            </div>
-          </CardContent>
-        </Card>
+          )}
+        </section>
       )}
 
       {[...displayErrors].map((error) => (
