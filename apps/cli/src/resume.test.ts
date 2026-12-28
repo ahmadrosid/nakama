@@ -8,7 +8,9 @@ import {
   type SessionSummary,
 } from "@nakama/core";
 import { runChat } from "./chat";
+import * as cliConfig from "./cli-config";
 import { formatChatAge, resolveSuggestions, resumableChats } from "./commands";
+import * as org from "./org";
 import * as profile from "./profile";
 import { TerminalInput } from "./terminal-input";
 import { TerminalRenderer } from "./terminal-renderer";
@@ -41,9 +43,16 @@ const OLD = chatSummary("old", "2026-01-01T00:00:00.000Z");
 const NEW = chatSummary("new", "2026-01-03T00:00:00.000Z");
 
 /** The sticky chat on a scripted server, with every transcript line recorded. */
-async function openChat() {
+async function openChat(
+  options: { failFirstLoad?: boolean; model?: string } = {}
+) {
   // SAFETY: These fields cover every profile value read by these tests.
-  const selected = { id: "test", model: null, name: "Test" } as ProfileSummary;
+  const selected = {
+    id: "test",
+    model: options.model ?? null,
+    name: "Test",
+  } as ProfileSummary;
+
   const client = new NakamaClient();
   const ready = Promise.withResolvers<(chunk: string) => void>();
   const exit = new AbortController();
@@ -109,15 +118,21 @@ async function openChat() {
     providers: [],
   });
 
+  if (options.failFirstLoad) {
+    profiles.mockRejectedValueOnce(new Error("server unavailable"));
+  }
+
+  const createSession = spyOn(client, "createSession").mockImplementation(
+    async () => openSession("current")
+  );
+
   const spies = [
     list,
     load,
     models,
     profiles,
     spyOn(client, "createChatSession").mockImplementation(openSession),
-    spyOn(client, "createSession").mockImplementation(async () =>
-      openSession("current")
-    ),
+    createSession,
     spyOn(client, "getSessionJobs").mockImplementation(async (id) => ({
       jobs: [],
       pending: false,
@@ -183,7 +198,9 @@ async function openChat() {
         spy.mockRestore();
       }
     },
+    client,
     composer: () => composer,
+    createSession,
     async enter(text: string, done: () => boolean) {
       if (text) {
         emit(text);
@@ -353,27 +370,94 @@ test("chat ages fit the menu's label column", () => {
 });
 
 test.each(["/model", "/profile other"])(
-  "%s shows why its list did not load, and works again after that",
+  "%s shows why its list did not load, and keeps the last list",
   async (command) => {
     await using chat = await openChat();
-    const { profiles } = await chat.profiles();
     const failure = new Error("server unavailable");
+    const failed = () => chat.shown.includes("output: server unavailable");
 
     if (command === "/model") {
-      chat.models.mockRejectedValueOnce(failure);
+      // The chat opens offline, so load the list once before the failure.
+      await chat.enter("/model", () => chat.composer() === "/model ");
+      await chat.enter("model-a", () => chat.shown.length === 1);
+      chat.models.mockRejectedValue(failure);
+      await chat.enter("/model", failed);
+      // The kept list still resolves a model. No load works at this point.
+      await chat.enter("/model model-b", () =>
+        chat.shown.some((line) => line.includes("switched to model-b"))
+      );
     } else {
-      chat.profiles.mockRejectedValueOnce(failure);
+      chat.profiles.mockRejectedValue(failure);
+      await chat.enter("/profile other", failed);
+      await chat.enter("/profile", () =>
+        chat.shown.some((line) => line.includes("Test (current)"))
+      );
+    }
+  }
+);
+
+test("a failed load at startup is shown, and /resume keeps the profile model", async () => {
+  await using chat = await openChat({
+    failFirstLoad: true,
+    model: "mock::model-b",
+  });
+
+  expect(chat.shown).toHaveLength(1);
+  expect(chat.shown[0]).toContain("server unavailable");
+
+  await chat.enter("/resume", () => chat.composer() === "/resume ");
+  await chat.enter("", () => chat.shown.length >= 7);
+  await chat.enter("/model", () => chat.composer() === "/model ");
+
+  expect(chat.menu().map((entry) => entry.includes("(current)"))).toEqual([
+    false,
+    true,
+  ]);
+});
+
+test("a failed /profile switch keeps the current profile and can be tried again", async () => {
+  await using chat = await openChat();
+  using save = spyOn(cliConfig, "saveCliProfileId").mockResolvedValue();
+  const { profiles } = await chat.profiles();
+  // SAFETY: These fields cover every profile value read by this test.
+  const other = { id: "other", model: null, name: "Other" } as ProfileSummary;
+  chat.profiles.mockResolvedValue({ profiles: [...profiles, other] });
+  chat.createSession.mockRejectedValueOnce(new Error("server unavailable"));
+
+  await chat.enter("/profile other", () =>
+    chat.shown.includes("output: server unavailable")
+  );
+  expect(save).not.toHaveBeenCalled();
+
+  await chat.enter("/profile other", () =>
+    chat.shown.some((line) => line.includes("switched to Other"))
+  );
+  expect(save.mock.calls).toEqual([["other"]]);
+  expect(chat.createSession.mock.calls.at(-1)?.[1]?.profileId).toBe("other");
+});
+
+test.each([true, false])(
+  "/org loads models only with a provider: offline %p",
+  async (offline) => {
+    await using chat = await openChat();
+    const { profiles } = await chat.profiles();
+    const [selected] = profiles;
+
+    if (!selected) {
+      throw new Error("The scripted server has no profile.");
     }
 
-    await chat.enter(command, () =>
-      chat.shown.includes("output: server unavailable")
-    );
+    using _switch = spyOn(org, "switchChatOrg").mockResolvedValue({
+      client: chat.client,
+      offline,
+      orgId: "org_next",
+      profile: selected,
+      session: chat.client.createChatSession("next", "cli"),
+    });
 
-    // One failed load does not empty the list that the menu already had.
-    await chat.enter("/profile", () =>
-      chat.shown.some((line) => line.includes(`${profiles[0]?.name} (current)`))
+    await chat.enter("/org next", () =>
+      chat.shown.some((line) => line.includes("Organization switched"))
     );
-    await chat.enter("/model", () => chat.composer() === "/model ");
-    expect(chat.menu()).toHaveLength(2);
+    expect(chat.models).toHaveBeenCalledTimes(offline ? 0 : 1);
   }
 );

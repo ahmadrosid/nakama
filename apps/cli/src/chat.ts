@@ -466,6 +466,7 @@ export async function runChat(options: RunChatOptions): Promise<void> {
   }
 
   await runBlockingChat({
+    currentProfile,
     currentProfileId,
     onSessionChange: (next) => {
       session = next;
@@ -480,8 +481,8 @@ interface ChatCache {
   profiles: ProfileSummary[];
   refreshModels(): Promise<void>;
   refreshProfiles(): Promise<void>;
-  /** Starts empty and loads both. The chat stays open if a load fails. */
-  reload(offline?: boolean): Promise<void>;
+  /** Starts from the open profile and loads both. A failed load only prints. */
+  reload(profile: ProfileSummary, offline?: boolean): Promise<void>;
 }
 
 /**
@@ -490,8 +491,21 @@ interface ChatCache {
  */
 async function loadChatCache(
   client: () => NakamaClient,
+  write: (text: string) => void,
+  profile: ProfileSummary,
   offline?: boolean
 ): Promise<ChatCache> {
+  async function tryLoad(
+    name: string,
+    refresh: () => Promise<void>
+  ): Promise<void> {
+    try {
+      await refresh();
+    } catch (error) {
+      write(`Could not load ${name}: ${formatError(error)}`);
+    }
+  }
+
   const cache: ChatCache = {
     models: null,
     profiles: [],
@@ -501,22 +515,23 @@ async function loadChatCache(
     async refreshProfiles(): Promise<void> {
       cache.profiles = (await client().listProfiles()).profiles;
     },
-    async reload(withoutModels): Promise<void> {
+    async reload(openProfile, withoutModels): Promise<void> {
       cache.models = null;
-      cache.profiles = [];
-      await Promise.allSettled([
-        cache.refreshProfiles(),
-        withoutModels ? undefined : cache.refreshModels(),
+      cache.profiles = [openProfile];
+      await Promise.all([
+        tryLoad("profiles", cache.refreshProfiles),
+        withoutModels ? undefined : tryLoad("models", cache.refreshModels),
       ]);
     },
   };
 
-  await cache.reload(offline);
+  await cache.reload(profile, offline);
 
   return cache;
 }
 
 interface ChatContext {
+  currentProfile: ProfileSummary;
   currentProfileId: string;
   onSessionChange: (session: RemoteChatSession) => void;
   options: RunChatOptions;
@@ -527,7 +542,6 @@ async function runStickyChat(
   context: ChatContext & {
     renderer: TerminalRenderer;
     terminalInput: TerminalInput;
-    currentProfile: ProfileSummary;
     onProfileChange: (profileId: string, profile: ProfileSummary) => void;
   }
 ): Promise<void> {
@@ -558,7 +572,12 @@ async function runStickyChat(
   const chatExit = createChatExitController(options.signal);
   thinkingIndicator.setRenderer(renderer);
 
-  const cache = await loadChatCache(() => options.client, options.offline);
+  const cache = await loadChatCache(
+    () => options.client,
+    writeOutput,
+    currentProfile,
+    options.offline
+  );
 
   let wakeWaiting = false;
 
@@ -1129,7 +1148,7 @@ async function runStickyChat(
           lastUserMessage = null;
           resumeChats = [];
           renderer.clear();
-          await cache.reload();
+          await cache.reload(currentProfile, options.offline);
           writeOutput(
             `Organization switched. Chatting with ${currentProfile.name}.`
           );
@@ -1329,6 +1348,12 @@ async function runStickyChat(
     const profileArg = line.slice("/profile".length).trim();
 
     if (!profileArg) {
+      try {
+        await cache.refreshProfiles();
+      } catch (error) {
+        writeError(error);
+      }
+
       for (const profileLine of formatProfilesLines(
         cache.profiles,
         currentProfileId
@@ -1361,17 +1386,18 @@ async function runStickyChat(
         return "handled";
       }
 
+      // Open the session first, so a failed switch keeps the current profile.
+      session = await options.client.createSession(options.channel, {
+        codingWorkspaceRoot: options.codingWorkspaceRoot,
+        profileId: nextProfile.id,
+      });
       currentProfileId = nextProfile.id;
       currentProfile = nextProfile;
       resumeChats = [];
       context.onProfileChange(currentProfileId, currentProfile);
-      await saveCliProfileId(currentProfileId);
-      session = await options.client.createSession(options.channel, {
-        codingWorkspaceRoot: options.codingWorkspaceRoot,
-        profileId: currentProfileId,
-      });
       context.onSessionChange(session);
       lastUserMessage = null;
+      await saveCliProfileId(currentProfileId);
       writeOutput(
         `Profile switched to ${currentProfile.name}. Chat history reset.`
       );
@@ -1716,7 +1742,12 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
   let processing = false;
   let busyDrops = 0;
 
-  const cache = await loadChatCache(() => options.client, options.offline);
+  const cache = await loadChatCache(
+    () => options.client,
+    printLine,
+    context.currentProfile,
+    options.offline
+  );
 
   const thinkingIndicator = new ThinkingIndicator();
   let lastChunk: string | null = null;
@@ -1950,7 +1981,7 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
             currentProfileId = next.profile.id;
             session = next.session;
             context.onSessionChange(session);
-            await cache.reload();
+            await cache.reload(next.profile, options.offline);
             printLine(
               `Organization switched. Chatting with ${next.profile.name}.`
             );
