@@ -317,3 +317,22 @@ test("off macOS the open desktop sidebar keeps its header and the bar spans the 
     codeSidebar()?.querySelector('[aria-label="Agent mode"]')
   ).not.toBeNull();
 });
+
+test("More holds the pages under it and lights up on them", async () => {
+  await renderApp("/automations", <SidebarColumn />, "Mozilla/5.0");
+  await click(await waitFor(() => button("Expand sidebar")));
+
+  const more = await waitFor(() => button("More"));
+  expect(more.dataset.active).toBe("true");
+  expect(document.querySelector('a[href="/automations"]')).toBeNull();
+
+  await click(more);
+
+  const automations = await waitFor(() =>
+    document.querySelector<HTMLElement>('a[href="/automations"]')
+  );
+
+  expect(automations.getAttribute("aria-current")).toBe("page");
+
+  await click(await waitFor(() => button("Collapse sidebar")));
+});
