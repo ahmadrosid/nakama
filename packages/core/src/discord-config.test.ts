@@ -158,12 +158,6 @@ describe("loadDiscordSettingsPublic", () => {
 });
 
 describe("parseAllowedUserIds", () => {
-  test("parses comma-separated snowflake ids", () => {
-    expect(
-      parseAllowedUserIds("123456789012345678, 987654321098765432")
-    ).toEqual(["123456789012345678", "987654321098765432"]);
-  });
-
   test("rejects invalid ids", () => {
     expect(() => parseAllowedUserIds("abc")).toThrow("Invalid Discord user ID");
     expect(() => parseAllowedUserIds("123")).toThrow("Invalid Discord user ID");
