@@ -73,6 +73,8 @@ const CURRENT_TURN_NOTE =
   "The work above includes finished steps for the user message that follows. Continue from there and do not repeat finished steps.";
 
 export interface CompactionConfig {
+  /** Compact when the prompt fills this percent of the window. */
+  compactAtPercent?: number;
   contextWindow: number;
   maxOutputTokens: number;
 }
@@ -197,7 +199,13 @@ function reservedTokens(maxOutputTokens: number): number {
 }
 
 export function usableContextTokens(compaction: CompactionConfig): number {
-  return compaction.contextWindow - reservedTokens(compaction.maxOutputTokens);
+  const { compactAtPercent = 100, contextWindow, maxOutputTokens } = compaction;
+
+  // The setting can only start compaction earlier. The reply keeps its room.
+  return Math.min(
+    contextWindow - reservedTokens(maxOutputTokens),
+    Math.floor((contextWindow * compactAtPercent) / 100)
+  );
 }
 
 export function isOverflow(

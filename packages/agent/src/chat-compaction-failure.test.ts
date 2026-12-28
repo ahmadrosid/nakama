@@ -140,6 +140,48 @@ describe("chat compaction failure", () => {
     });
   }
 
+  for (const { compactAtPercent, summaries } of [
+    { compactAtPercent: undefined, summaries: 0 },
+    { compactAtPercent: 100, summaries: 0 },
+    { compactAtPercent: 50, summaries: 1 },
+  ]) {
+    test(`a chat at 60% of the window with the limit at ${compactAtPercent ?? "default"}`, async () => {
+      const { getSummaryCalls, provider } = createProvider(() =>
+        reply("summary")
+      );
+
+      const session = createAgentChatSession(
+        { provider },
+        {
+          compaction: { ...compaction, compactAtPercent },
+          enableToolLoop: false,
+          initialHistory: historyOf(3),
+        }
+      );
+
+      await session.sendStream("next", { onChunk: () => undefined });
+      expect(getSummaryCalls()).toBe(summaries);
+    });
+  }
+
+  test("a limit of 100% still leaves room for the reply", async () => {
+    const { getSummaryCalls, provider } = createProvider(() =>
+      reply("summary")
+    );
+
+    const session = createAgentChatSession(
+      { provider },
+      {
+        compaction: { ...compaction, compactAtPercent: 100 },
+        enableToolLoop: false,
+        initialHistory: historyOf(4),
+      }
+    );
+
+    await session.sendStream("next", { onChunk: () => undefined });
+    expect(getSummaryCalls()).toBe(1);
+  });
+
   test("a failed archive keeps the history and the turn continues", async () => {
     const { provider, turnInputs } = createProvider(() => reply("summary"));
     const initialHistory = historyOf(4);

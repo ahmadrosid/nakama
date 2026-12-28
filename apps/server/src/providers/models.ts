@@ -217,6 +217,30 @@ export function resolveModelLimits(
   };
 }
 
+/**
+ * Undefined when the operator did not set it. The minimum keeps a small model
+ * from a limit that the system prompt and tools alone already pass.
+ */
+export function resolveCompactAtPercent(
+  env: NodeJS.ProcessEnv = process.env
+): number | undefined {
+  const raw = env.NAKAMA_COMPACT_AT_PERCENT?.trim();
+
+  if (!raw) {
+    return;
+  }
+
+  const percent = Number(raw);
+
+  if (!Number.isInteger(percent) || percent < 20 || percent > 100) {
+    throw new Error(
+      `Invalid NAKAMA_COMPACT_AT_PERCENT="${raw}". Use a whole number from 20 to 100.`
+    );
+  }
+
+  return percent;
+}
+
 export function getDefaultModel(
   provider: ProviderName,
   customModels?: CustomModelEntry[]
