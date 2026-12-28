@@ -879,7 +879,12 @@ function planEdit(
     throw new Error(`Edit ${index + 1} oldText not found in file.`);
   }
 
-  if (normalizedContent.split(normalizedSearch).length - 1 > 1) {
+  // Start inside the first match to catch overlaps. Whitespace can normalize away.
+  const hasDuplicate = normalizedSearch
+    ? normalizedContent.indexOf(normalizedSearch, fuzzyStart + 1) !== -1
+    : content.indexOf(edit.oldText, exactStart + 1) !== -1;
+
+  if (hasDuplicate) {
     throw new Error(
       `Edit ${index + 1} is ambiguous after normalized matching.`
     );
