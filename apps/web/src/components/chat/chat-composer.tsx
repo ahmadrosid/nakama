@@ -1947,7 +1947,7 @@ function ChatModelPicker({
           ) : null}
         </PopoverTrigger>
         <PopoverContent
-          align="end"
+          align={props.permission ? "end" : "start"}
           className="w-75 min-w-0 max-w-[92vw] overflow-hidden p-0"
         >
           <Command
@@ -2075,17 +2075,27 @@ function ChatComposerFullFooter({
   dictationActive: boolean;
   onDictationActiveChange: (active: boolean) => void;
 }) {
+  const codeChat = props.permission !== undefined;
+  // A code chat has its permission mode on the left, so its model is on the right.
+  const modelOnLeft = !(codeChat || dictationActive);
+
+  const model = (
+    <ChatComposerModel busy={busy} disabled={disabled} props={props} />
+  );
+
   return (
     <>
       <div
         aria-label="Composer options"
-        className="flex shrink-0 items-center"
+        className={cn(
+          "flex items-center",
+          modelOnLeft ? "min-w-0" : "shrink-0"
+        )}
         role="toolbar"
       >
-        <ChatAttachmentButton
-          codeChat={props.permission !== undefined}
-          disabled={disabled}
-        />
+        <ChatAttachmentButton codeChat={codeChat} disabled={disabled} />
+
+        {modelOnLeft ? model : null}
 
         {props.permission && !dictationActive ? (
           <PermissionPicker textOnly {...props.permission} />
@@ -2101,12 +2111,13 @@ function ChatComposerFullFooter({
 
       <div
         aria-label="Composer actions"
-        className="ml-auto flex min-w-0 items-center gap-1"
+        className={cn(
+          "ml-auto flex items-center gap-1",
+          modelOnLeft ? "shrink-0" : "min-w-0"
+        )}
         role="toolbar"
       >
-        {dictationActive ? null : (
-          <ChatComposerModel busy={busy} disabled={disabled} props={props} />
-        )}
+        {codeChat && !dictationActive ? model : null}
 
         {props.contextUsage ? (
           <ChatContextUsageRing
