@@ -44,7 +44,6 @@ apps/platform/discord/src/test-helpers.ts: TS2352
 apps/platform/slack/src/socket.test.ts: TS2352
 apps/platform/slack/src/socket.test.ts: TS2352
 apps/platform/slack/src/socket.test.ts: TS2352
-apps/platform/slack/src/socket.test.ts: TS2352
 apps/platform/slack/src/test-helpers.ts: TS2352
 apps/platform/teams/src/test-helpers.ts: TS2352
 apps/platform/telegram/src/attachments.test.ts: TS2352
