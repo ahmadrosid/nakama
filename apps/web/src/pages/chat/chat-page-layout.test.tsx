@@ -135,3 +135,21 @@ test("agent mode does not ask for a new chat the full history list lacks", async
   expect(container.querySelector("h1")?.textContent).toBe("New chat");
   expect(getSession).not.toHaveBeenCalled();
 });
+
+test("only the dots open the chat menu, not the title", async () => {
+  const { container } = await renderBar(summaryFor(null));
+  const heading = container.querySelector("h1")!;
+
+  expect(heading.closest("button")).toBeNull();
+  await act(async () => heading.click());
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+
+  const dots = container.querySelector<HTMLButtonElement>(
+    'button[aria-haspopup="menu"]'
+  )!;
+
+  await act(async () => dots.click());
+  expect(
+    await waitFor(() => document.querySelector('[role="menu"]'))
+  ).not.toBeNull();
+});

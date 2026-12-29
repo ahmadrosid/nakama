@@ -25,6 +25,7 @@ import { createContext, useState } from "react";
 import { formatSessionRelativeTime } from "@/lib/chat-history";
 import { client } from "@/lib/client";
 import { isMacPlatform, isPrimaryKey } from "@/lib/code-mode";
+import { type DescriptionKind, descriptionFilename } from "@/lib/pasted-text";
 import { queryClient } from "@/lib/query-client";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -261,11 +262,11 @@ export function useListedPullRequest(path: string, number: number) {
 
 /** The description as a file, so a long one does not fill the chat. */
 export function descriptionFile(
-  kind: "Issue" | "Pull request",
+  kind: DescriptionKind,
   { body, number }: { body: string; number: number }
 ) {
   return body.trim()
-    ? { filename: `${kind} ${number} description.md`, text: body }
+    ? { filename: descriptionFilename(kind, number), text: body }
     : null;
 }
 

@@ -51,6 +51,33 @@ export function wordCountFromPastedFilename(filename: string): number | null {
   return Number.parseInt(match[1]!, 10);
 }
 
+const DESCRIPTION_FILENAME_RE = /^(Issue|Pull request) (\d+) description\.md$/;
+
+export type DescriptionKind = "Issue" | "Pull request";
+
+/** Names the file that carries an issue or pull request description. */
+export function descriptionFilename(
+  kind: DescriptionKind,
+  number: number
+): string {
+  return `${kind} ${number} description.md`;
+}
+
+export function descriptionFromFilename(
+  filename: string
+): { kind: DescriptionKind; number: number } | null {
+  const match = filename.match(DESCRIPTION_FILENAME_RE);
+
+  if (!match) {
+    return null;
+  }
+
+  return {
+    kind: match[1] === "Issue" ? "Issue" : "Pull request",
+    number: Number.parseInt(match[2]!, 10),
+  };
+}
+
 export interface DisplayDocument {
   /** Present for persisted `document_ref` parts; fetch content via `/v1/attachments/{id}/content`. */
   attachmentId?: string;

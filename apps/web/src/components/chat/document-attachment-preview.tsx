@@ -3,6 +3,8 @@ import {
   ArrowExpand01Icon,
   ArrowShrink02Icon,
   Download04Icon,
+  GitPullRequestIcon,
+  RecordIcon,
 } from "hugeicons-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { ArtifactAttachmentPanelBody } from "@/components/chat/artifact-attachment-panel-body";
@@ -35,7 +37,10 @@ import {
 } from "@/lib/chat-artifacts";
 import { client, formatError } from "@/lib/client";
 import { createClientId } from "@/lib/client-id";
-import type { DisplayDocument } from "@/lib/pasted-text";
+import {
+  type DisplayDocument,
+  descriptionFromFilename,
+} from "@/lib/pasted-text";
 
 function downloadFile(file: DisplayDocument) {
   const href = file.attachmentId
@@ -329,6 +334,30 @@ function PanelFullscreenToggle({ panelId }: { panelId: string }) {
   );
 }
 
+/** The issue or pull request a session is about, in one line above the message. */
+function DescriptionChip({
+  description: { kind, number },
+  onOpen,
+}: {
+  description: NonNullable<ReturnType<typeof descriptionFromFilename>>;
+  onOpen: () => void;
+}) {
+  const isIssue = kind === "Issue";
+  const Icon = isIssue ? RecordIcon : GitPullRequestIcon;
+
+  return (
+    <Button
+      className="gap-2 self-end pr-3 text-13"
+      onClick={onOpen}
+      variant="outline"
+    >
+      <Icon aria-hidden className="text-muted-foreground" />
+      {isIssue ? "Issue description" : "PR description"}
+      <span className="font-normal text-muted-foreground">#{number}</span>
+    </Button>
+  );
+}
+
 /** Sent uploads use the same file cards and panel as saved artifacts. */
 export function DocumentAttachmentPreview({
   document: file,
@@ -388,6 +417,21 @@ export function DocumentAttachmentPreview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, update, panelId, contentKey]);
 
+  const onOpen = () => {
+    show?.({
+      ...config(),
+      defaultWidth: artifactPanelDefaultWidth(file.filename, mime),
+      fullscreen: false,
+      id: panelId,
+    });
+  };
+
+  const description = descriptionFromFilename(file.filename);
+
+  if (description) {
+    return <DescriptionChip description={description} onOpen={onOpen} />;
+  }
+
   return (
     <CompactFileCard
       artifact={{
@@ -400,14 +444,7 @@ export function DocumentAttachmentPreview({
       className={className}
       isImage={isImageArtifactMimeType(mime)}
       isVideo={isVideoArtifactMimeType(mime)}
-      onOpen={() => {
-        show?.({
-          ...config(),
-          defaultWidth: artifactPanelDefaultWidth(file.filename, mime),
-          fullscreen: false,
-          id: panelId,
-        });
-      }}
+      onOpen={onOpen}
     />
   );
 }
