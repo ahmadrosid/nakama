@@ -311,6 +311,22 @@ describe("Netra Runtime provider", () => {
       expect(fetchMock).toHaveBeenCalledTimes(3);
     });
 
+    test.each(["｜DSML｜ calls>", "/｜DSML｜ calls>\n"])(
+      "is asked for again when it starts inside a tag: %j",
+      async (rest) => {
+        const fetchMock = answerWith(
+          () => netraStream([...text(rest), done]),
+          () => netraStream([event({ tool_calls: [call] }), done])
+        );
+
+        const { result, shown } = await stream();
+
+        expect(result).toMatchObject({ toolCalls: [{ name: "lookup" }] });
+        expect(shown).toBe("");
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      }
+    );
+
     test("is asked for again without streaming", async () => {
       const fetchMock = answerWith(
         () => Response.json({ choices: [{ message: { content: broken } }] }),
