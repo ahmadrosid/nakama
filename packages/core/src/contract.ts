@@ -636,6 +636,21 @@ export interface CodePullRequestFilesResponse {
   status: CodePullRequestStatus;
 }
 
+/** A pull request with more files has no reading order. */
+export const CODE_READING_ORDER_MAX_FILES = 60;
+
+export interface CodePullRequestReadingStep {
+  explanation: string;
+  /** Paths of the changed files to read in this step. */
+  files: string[];
+  title: string;
+}
+
+export interface CodePullRequestReadingOrderResponse {
+  status: CodePullRequestStatus | "no-model";
+  steps: CodePullRequestReadingStep[];
+}
+
 export interface CodeBranch {
   name: string;
   updatedAt: string;
