@@ -56,29 +56,40 @@ export function netraMaxOutputTokens(reported: number | undefined): number {
   return Math.min(reported ?? NETRA_MAX_OUTPUT_TOKENS, NETRA_MAX_OUTPUT_TOKENS);
 }
 
-const DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com";
+// OpenAI-compatible providers. Their clients differ only by display name and
+// default base URL. A null URL uses the core discovery default
+// (DISCOVERY_PROVIDER_BASE_URLS).
+const OPENAI_COMPATIBLE_PROVIDERS = {
+  api_route: null,
+  cheaper_inference: null,
+  deepseek: "https://api.deepseek.com",
+  doubao: "https://ark.cn-beijing.volces.com/api/v3",
+  groq: null,
+  meta: "https://api.meta.ai/v1",
+  minimax: null,
+  minimax_cn: null,
+  mistral: "https://api.mistral.ai/v1",
+  moonshot: null,
+  moonshot_cn: null,
+  perplexity: "https://api.perplexity.ai",
+  qwen: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+  qwen_cn: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+  standardcompute: null,
+  together: "https://api.together.xyz/v1",
+  vercel_ai_gateway: "https://ai-gateway.vercel.sh/v1",
+  xai: "https://api.x.ai/v1",
+  xiaomi: "https://api.xiaomimimo.com/v1",
+  zhipu: null,
+  zhipu_cn: null,
+} as const satisfies Partial<Record<ProviderName, string | null>>;
 
-const DEFAULT_DOUBAO_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
+type OpenAiCompatibleProvider = keyof typeof OPENAI_COMPATIBLE_PROVIDERS;
 
-const DEFAULT_TOGETHER_BASE_URL = "https://api.together.xyz/v1";
-
-const DEFAULT_XIAOMI_BASE_URL = "https://api.xiaomimimo.com/v1";
-
-const DEFAULT_META_BASE_URL = "https://api.meta.ai/v1";
-
-const DEFAULT_VERCEL_AI_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1";
-
-const DEFAULT_MISTRAL_BASE_URL = "https://api.mistral.ai/v1";
-
-const DEFAULT_QWEN_BASE_URL =
-  "https://dashscope-intl.aliyuncs.com/compatible-mode/v1";
-
-const DEFAULT_QWEN_CN_BASE_URL =
-  "https://dashscope.aliyuncs.com/compatible-mode/v1";
-
-const DEFAULT_PERPLEXITY_BASE_URL = "https://api.perplexity.ai";
-
-const DEFAULT_XAI_BASE_URL = "https://api.x.ai/v1";
+function isOpenAiCompatibleProvider(
+  provider: ProviderName
+): provider is OpenAiCompatibleProvider {
+  return Object.hasOwn(OPENAI_COMPATIBLE_PROVIDERS, provider);
+}
 
 interface CreateProviderOptions {
   apiKey: string;
@@ -97,8 +108,23 @@ function createProvider(options: CreateProviderOptions): ProviderClient {
 
   const baseUrlOverride = options.instance?.baseUrl?.trim();
 
-  const discoveryBaseUrl =
-    defaultDiscoveryBaseUrl(options.provider) ?? undefined;
+  if (isOpenAiCompatibleProvider(options.provider)) {
+    const baseUrl =
+      baseUrlOverride ??
+      OPENAI_COMPATIBLE_PROVIDERS[options.provider] ??
+      defaultDiscoveryBaseUrl(options.provider);
+
+    if (!baseUrl) {
+      throw new Error(`No default base URL for ${options.provider}.`);
+    }
+
+    return createOpenAIProvider({
+      apiKey: options.apiKey,
+      baseUrl,
+      model,
+      providerName: options.provider,
+    });
+  }
 
   switch (options.provider) {
     case "openai": {
@@ -148,13 +174,6 @@ function createProvider(options: CreateProviderOptions): ProviderClient {
       return createGeminiProvider(providerOptions);
     }
 
-    case "deepseek":
-      return createOpenAIProvider({
-        apiKey: options.apiKey,
-        baseUrl: baseUrlOverride ?? DEFAULT_DEEPSEEK_BASE_URL,
-        model,
-        providerName: "deepseek",
-      });
     case "netra":
       // Start the one lookup now, so it is usually done by the first request.
       if (
@@ -189,92 +208,6 @@ function createProvider(options: CreateProviderOptions): ProviderClient {
             model,
             options.instance?.customModels
           ),
-      });
-    case "doubao":
-      return createOpenAIProvider({
-        apiKey: options.apiKey,
-        baseUrl: baseUrlOverride ?? DEFAULT_DOUBAO_BASE_URL,
-        model,
-        providerName: "doubao",
-      });
-    case "together":
-      return createOpenAIProvider({
-        apiKey: options.apiKey,
-        baseUrl: baseUrlOverride ?? DEFAULT_TOGETHER_BASE_URL,
-        model,
-        providerName: "together",
-      });
-    case "xiaomi":
-      return createOpenAIProvider({
-        apiKey: options.apiKey,
-        baseUrl: baseUrlOverride ?? DEFAULT_XIAOMI_BASE_URL,
-        model,
-        providerName: "xiaomi",
-      });
-    case "meta":
-      return createOpenAIProvider({
-        apiKey: options.apiKey,
-        baseUrl: baseUrlOverride ?? DEFAULT_META_BASE_URL,
-        model,
-        providerName: "meta",
-      });
-    case "vercel_ai_gateway":
-      return createOpenAIProvider({
-        apiKey: options.apiKey,
-        baseUrl: baseUrlOverride ?? DEFAULT_VERCEL_AI_GATEWAY_BASE_URL,
-        model,
-        providerName: "vercel_ai_gateway",
-      });
-    case "mistral":
-      return createOpenAIProvider({
-        apiKey: options.apiKey,
-        baseUrl: baseUrlOverride ?? DEFAULT_MISTRAL_BASE_URL,
-        model,
-        providerName: "mistral",
-      });
-    case "qwen":
-      return createOpenAIProvider({
-        apiKey: options.apiKey,
-        baseUrl: baseUrlOverride ?? DEFAULT_QWEN_BASE_URL,
-        model,
-        providerName: "qwen",
-      });
-    case "qwen_cn":
-      return createOpenAIProvider({
-        apiKey: options.apiKey,
-        baseUrl: baseUrlOverride ?? DEFAULT_QWEN_CN_BASE_URL,
-        model,
-        providerName: "qwen_cn",
-      });
-    case "perplexity":
-      return createOpenAIProvider({
-        apiKey: options.apiKey,
-        baseUrl: baseUrlOverride ?? DEFAULT_PERPLEXITY_BASE_URL,
-        model,
-        providerName: "perplexity",
-      });
-    case "minimax":
-    case "minimax_cn":
-    case "moonshot":
-    case "moonshot_cn":
-    case "zhipu":
-    case "zhipu_cn":
-    case "groq":
-    case "cheaper_inference":
-    case "standardcompute":
-    case "api_route":
-      return createOpenAIProvider({
-        apiKey: options.apiKey,
-        baseUrl: baseUrlOverride ?? discoveryBaseUrl,
-        model,
-        providerName: options.provider,
-      });
-    case "xai":
-      return createOpenAIProvider({
-        apiKey: options.apiKey,
-        baseUrl: baseUrlOverride ?? DEFAULT_XAI_BASE_URL,
-        model,
-        providerName: "xai",
       });
     case "opencode_go":
       return createOpenCodeGoProvider({
@@ -380,11 +313,11 @@ export function apiKeyCheckRequest(
   }
 
   const defaultBaseUrls: Partial<Record<ProviderInstance["type"], string>> = {
-    deepseek: DEFAULT_DEEPSEEK_BASE_URL,
-    mistral: DEFAULT_MISTRAL_BASE_URL,
+    deepseek: OPENAI_COMPATIBLE_PROVIDERS.deepseek,
+    mistral: OPENAI_COMPATIBLE_PROVIDERS.mistral,
     openai: "https://api.openai.com/v1",
-    together: DEFAULT_TOGETHER_BASE_URL,
-    xai: DEFAULT_XAI_BASE_URL,
+    together: OPENAI_COMPATIBLE_PROVIDERS.together,
+    xai: OPENAI_COMPATIBLE_PROVIDERS.xai,
   };
 
   const defaultBaseUrl =
