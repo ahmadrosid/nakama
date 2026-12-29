@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { client } from "@/lib/client";
+import { isDesktopApp } from "@/lib/code-mode";
 
 const SERVICE_WORKER_URL = "/sw.js";
 
@@ -15,6 +16,40 @@ const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 /** How long Reload waits for the new worker to take over before it reloads anyway. */
 const RELOAD_FALLBACK_MS = 3000;
+
+/** How long the build check may take before the update is offered instead. */
+const BUILD_CHECK_TIMEOUT_MS = 5000;
+
+/**
+ * True when this page already runs the build the server has. Navigations go to
+ * the network first, so after a restart only the worker is still the old one.
+ */
+async function pageRunsServerBuild(): Promise<boolean> {
+  try {
+    const response = await fetch("/", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(BUILD_CHECK_TIMEOUT_MS),
+    });
+
+    if (!response.ok) {
+      return false;
+    }
+
+    const assets = (await response.text()).match(/\/assets\/[^"]+/g) ?? [];
+
+    // No assets means this is not the app's page, such as a login gate.
+    return (
+      assets.length > 0 &&
+      assets.every((url) =>
+        document.querySelector(`[src="${url}"], [href="${url}"]`)
+      )
+    );
+  } catch (error) {
+    console.warn("Could not check the running build:", error);
+
+    return false;
+  }
+}
 
 export interface ServiceWorkerUpdate {
   applyUpdate: () => void;
@@ -40,6 +75,17 @@ export function useServiceWorkerUpdate(): ServiceWorkerUpdate {
   const [version, setVersion] = useState<string | null>(null);
 
   const [applying, setApplying] = useState(false);
+
+  const offerUpdate = useCallback(async (worker: ServiceWorker) => {
+    // Desktop only: in a browser, another tab can still need the old worker.
+    if (isDesktopApp() && (await pageRunsServerBuild())) {
+      worker.postMessage({ type: "SKIP_WAITING" });
+
+      return;
+    }
+
+    setWaiting(worker);
+  }, []);
 
   useEffect(() => {
     if (!(import.meta.env.PROD && "serviceWorker" in navigator)) {
@@ -98,7 +144,7 @@ export function useServiceWorkerUpdate(): ServiceWorkerUpdate {
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     if (registration.waiting && navigator.serviceWorker.controller) {
-      setWaiting(registration.waiting);
+      void offerUpdate(registration.waiting);
     }
 
     handleUpdateFound();
@@ -107,7 +153,7 @@ export function useServiceWorkerUpdate(): ServiceWorkerUpdate {
       registration.removeEventListener("updatefound", handleUpdateFound);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [registration]);
+  }, [offerUpdate, registration]);
 
   useEffect(() => {
     if (!installing) {
@@ -120,7 +166,7 @@ export function useServiceWorkerUpdate(): ServiceWorkerUpdate {
         installing.state === "installed" &&
         navigator.serviceWorker.controller
       ) {
-        setWaiting(installing);
+        void offerUpdate(installing);
       }
     };
 
@@ -129,7 +175,7 @@ export function useServiceWorkerUpdate(): ServiceWorkerUpdate {
 
     return () =>
       installing.removeEventListener("statechange", handleStateChange);
-  }, [installing]);
+  }, [installing, offerUpdate]);
 
   useEffect(() => {
     if (!waiting) {
