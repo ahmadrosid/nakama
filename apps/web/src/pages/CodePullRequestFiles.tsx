@@ -501,7 +501,7 @@ export function PullRequestFileViewer({
     <div
       className={cn(
         "grid items-start gap-5",
-        files.length > 0 && "@4xl:grid-cols-[14.5rem_minmax(0,1fr)]"
+        files.length > 0 && "@3xl:grid-cols-[14.5rem_minmax(0,1fr)]"
       )}
     >
       {files.length > 0 ? (
