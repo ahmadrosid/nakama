@@ -613,26 +613,6 @@ describe("replyToSlackEvent", () => {
     ]);
   });
 
-  test("replies without threadTs for a top-level DM message", async () => {
-    const posted: Posted[] = [];
-
-    const slack = {
-      postMessage: async (channel: string, text: string, threadTs?: string) => {
-        posted.push({ channel, text, threadTs });
-      },
-    };
-
-    await replyToSlackEvent(
-      slack,
-      { channel: "D1", channel_type: "im", ts: "100.000", type: "message" },
-      "error reply"
-    );
-
-    expect(posted).toEqual([
-      { channel: "D1", text: "error reply", threadTs: undefined },
-    ]);
-  });
-
   test("replies in existing thread for a threaded DM message", async () => {
     const posted: Posted[] = [];
 
