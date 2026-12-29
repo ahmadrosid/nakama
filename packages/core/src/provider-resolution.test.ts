@@ -98,6 +98,48 @@ test("CLI setup keeps the type of a discovery provider", async () => {
   });
 });
 
+test("CLI setup keeps discovered OpenCode Go model metadata", async () => {
+  const answers = ["opencode_go", "oc-test", "opencode-go/deepseek-v4.1-flash"];
+
+  const config = await promptForProviderConfig({
+    discoverModels: async () => [
+      {
+        contextWindow: 1_000_000,
+        id: "opencode-go/deepseek-v4.1-flash",
+        inputPerMillionUsd: 0.15,
+        maxOutputTokens: 384_000,
+        name: "DeepSeek V4.1 Flash",
+        outputPerMillionUsd: 0.6,
+        provider: "opencode_go",
+        supportsThinking: true,
+        supportsVision: true,
+      },
+    ],
+    getDefaultModel: () => "gpt-5.4",
+    getModelById: () => undefined,
+    getModelsForProvider: () => [],
+    question: async () => answers.shift()!,
+    writeLine: () => {},
+  });
+
+  expect(config.providers[0]).toMatchObject({
+    apiKey: "oc-test",
+    customModels: [
+      {
+        contextWindow: 1_000_000,
+        default: true,
+        id: "opencode-go/deepseek-v4.1-flash",
+        inputPerMillionUsd: 0.15,
+        maxOutputTokens: 384_000,
+        outputPerMillionUsd: 0.6,
+        supportsThinking: true,
+        supportsVision: true,
+      },
+    ],
+    type: "opencode_go",
+  });
+});
+
 describe("resolveProvider", () => {
   test("each registered API key selects its provider when it is the only key", () => {
     for (const provider of USER_PROVIDER_NAMES) {

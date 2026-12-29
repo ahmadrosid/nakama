@@ -553,7 +553,7 @@ export function ProviderCompatibleEditDialog({
   editBaseUrl: string;
   manageModels: ModelListRow[];
   apiKey?: string;
-  remoteProvider?: "ollama" | "openai_compatible" | "netra";
+  remoteProvider?: "ollama" | "openai_compatible" | "netra" | "opencode_go";
   hideIdentity?: boolean;
   providerInstanceId?: string;
   hostMode?: "local" | "cloud";

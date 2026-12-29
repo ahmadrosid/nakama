@@ -25,11 +25,16 @@ import {
   type UserProviderName,
 } from "./user-config";
 
+export type DiscoveredSetupModel = ProviderModelOption & {
+  cachedInputPerMillionUsd?: number;
+  recommendedApi?: CustomModelEntry["recommendedApi"];
+};
+
 export interface ProviderSetupPromptOptions {
   discoverModels?: (
     provider: UserProviderName,
     apiKey: string
-  ) => Promise<ProviderModelOption[]>;
+  ) => Promise<DiscoveredSetupModel[]>;
   getDefaultModel: (provider: UserProviderName) => string;
   getModelById: (modelId: string) => ProviderModelOption | undefined;
   getModelsForProvider: (provider: UserProviderName) => ProviderModelOption[];
@@ -125,7 +130,7 @@ export async function promptForProviderConfig(
     }
 
     if (provider !== "netra" && isDiscoveryModelProvider(provider)) {
-      let models: ProviderModelOption[] = [];
+      let models: DiscoveredSetupModel[] = [];
 
       try {
         models = (await options.discoverModels?.(provider, apiKey)) ?? [];
@@ -161,10 +166,45 @@ export async function promptForProviderConfig(
         }
       }
 
+      const chosen = models.find((model) => model.id === modelId);
+      const customModel: CustomModelEntry = { default: true, id: modelId };
+
+      if (chosen?.contextWindow !== undefined) {
+        customModel.contextWindow = chosen.contextWindow;
+      }
+
+      if (chosen?.maxOutputTokens !== undefined) {
+        customModel.maxOutputTokens = chosen.maxOutputTokens;
+      }
+
+      if (chosen?.supportsThinking !== undefined) {
+        customModel.supportsThinking = chosen.supportsThinking;
+      }
+
+      if (chosen?.supportsVision !== undefined) {
+        customModel.supportsVision = chosen.supportsVision;
+      }
+
+      if (chosen?.inputPerMillionUsd !== undefined) {
+        customModel.inputPerMillionUsd = chosen.inputPerMillionUsd;
+      }
+
+      if (chosen?.outputPerMillionUsd !== undefined) {
+        customModel.outputPerMillionUsd = chosen.outputPerMillionUsd;
+      }
+
+      if (chosen?.cachedInputPerMillionUsd !== undefined) {
+        customModel.cachedInputPerMillionUsd = chosen.cachedInputPerMillionUsd;
+      }
+
+      if (chosen?.recommendedApi !== undefined) {
+        customModel.recommendedApi = chosen.recommendedApi;
+      }
+
       return buildUserConfigFromInstance({
         apiKey,
         createdAt: new Date().toISOString(),
-        customModels: [{ default: true, id: modelId }],
+        customModels: [customModel],
         id: createProviderInstanceId(),
         label: defaultProviderLabel(provider, []),
         type: provider,

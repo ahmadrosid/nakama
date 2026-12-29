@@ -5,13 +5,12 @@ import type { ModelListRow } from "@/components/ModelListEditor";
 import type { SelectedProvider } from "@/lib/models";
 
 // Catalog providers pick from a model list, as Manage does. Sign-in plans
-// and OpenCode Go keep their own model step.
+// keep their own model step.
 function usesCatalogModelList(provider: SelectedProvider): boolean {
   return (
     isCatalogShortlistProvider(provider) &&
     provider !== "chatgpt" &&
-    provider !== "xai_oauth" &&
-    provider !== "opencode_go"
+    provider !== "xai_oauth"
   );
 }
 

@@ -171,6 +171,57 @@ describe("estimateUsageCostUsd", () => {
     ).toEqual({ inputPerMillionUsd: 0.293, outputPerMillionUsd: 2.253 });
   });
 
+  test("prices a saved OpenCode Go list and keeps catalog prices as fallback", () => {
+    const providerInstance = {
+      apiKey: "test",
+      createdAt: "2026-12-28T00:00:00.000Z",
+      customModels: [
+        { id: "opencode-go/kimi-k2.7-code" },
+        {
+          cachedInputPerMillionUsd: 0.3,
+          id: "opencode-go/kimi-k3",
+          inputPerMillionUsd: 3,
+          outputPerMillionUsd: 15,
+        },
+      ],
+      id: "oc-1",
+      label: "OpenCode Go",
+      type: "opencode_go" as const,
+    };
+
+    expect(
+      getModelPricing("opencode-go/kimi-k3", {
+        provider: "opencode_go",
+        providerInstance,
+      })
+    ).toEqual({
+      cachedInputPerMillionUsd: 0.3,
+      inputPerMillionUsd: 3,
+      outputPerMillionUsd: 15,
+    });
+    // A saved built-in id without rates keeps its catalog price.
+    expect(
+      getModelPricing("opencode-go/kimi-k2.7-code", {
+        provider: "opencode_go",
+        providerInstance,
+      })
+    ).toEqual({ inputPerMillionUsd: 0.95, outputPerMillionUsd: 4 });
+    // A new id without rates stays unknown instead of using house pricing.
+    expect(
+      getModelPricing("opencode-go/unknown", {
+        provider: "opencode_go",
+        providerInstance,
+      })
+    ).toBeNull();
+    // Without a saved list, the built-in catalog still prices its models.
+    expect(
+      getModelPricing("opencode-go/kimi-k2.7-code", {
+        provider: "opencode_go",
+        providerInstance: { ...providerInstance, customModels: undefined },
+      })
+    ).toEqual({ inputPerMillionUsd: 0.95, outputPerMillionUsd: 4 });
+  });
+
   test("prices gpt-image-2 with Images token rates", () => {
     const pricing = getModelPricing("gpt-image-2");
     expect(pricing).toEqual({

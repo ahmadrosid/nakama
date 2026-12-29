@@ -498,7 +498,8 @@ export class SystemClient extends CodeClient {
       | "openai_compatible"
       | "fireworks"
       | "netra"
-      | "cloudflare";
+      | "cloudflare"
+      | "opencode_go";
     hostMode?: "local" | "cloud";
   }): Promise<ModelsResponse> {
     return this.request<ModelsResponse>("/v1/models/discover", {

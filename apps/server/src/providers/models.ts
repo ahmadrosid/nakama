@@ -58,7 +58,6 @@ const CUSTOM_SHORTLIST_PROVIDERS: ReadonlySet<ProviderName> = new Set([
   "qwen",
   "qwen_cn",
   "perplexity",
-  "opencode_go",
 ]);
 
 // Providers that accept any model id, even one missing from the catalog.
@@ -66,7 +65,6 @@ const PASSTHROUGH_MODEL_PROVIDERS: ReadonlySet<ProviderName> = new Set([
   "openai",
   "anthropic",
   "gemini",
-  "opencode_go",
   "chatgpt",
   "xai_oauth",
 ]);
@@ -164,17 +162,6 @@ export function validateCloudflareCustomModels(
   );
 }
 
-export function validateOpenCodeGoCustomModels(
-  entries: CustomModelEntry[]
-): CustomModelEntry[] {
-  return requireModelIdFormat(
-    entries,
-    (id) => id.trim().startsWith("opencode-go/"),
-    (id) =>
-      `Invalid OpenCode Go model id "${id}". Use opencode-go/model format.`
-  );
-}
-
 export function getModelById(modelId: string): ProviderModelOption | undefined {
   return AVAILABLE_MODELS.find((model) => model.id === modelId);
 }
@@ -251,7 +238,11 @@ export function getDefaultModel(
       : NETRA_AGENT_MODEL_ID;
   }
 
-  if (isDiscoveryModelProvider(provider) || provider === "xai_oauth") {
+  if (provider === "opencode_go") {
+    if (customModels?.length) {
+      return resolveCompatibleDefaultModel(customModels);
+    }
+  } else if (isDiscoveryModelProvider(provider) || provider === "xai_oauth") {
     // Discovery providers and Grok subscription fetch model lists live
     // and store them as instance custom models — no hardcoded catalog.
     return resolveCompatibleDefaultModel(customModels);
@@ -296,6 +287,12 @@ export function resolveModel(
 
   if (provider === "openrouter" && isOpenRouterModelSlug(trimmed)) {
     return trimmed;
+  }
+
+  if (provider === "opencode_go") {
+    return customModels?.length
+      ? resolveCompatibleDefaultModel(customModels, trimmed)
+      : trimmed;
   }
 
   // Each resolver returns `trimmed` when it is a saved model, else the default.
@@ -369,11 +366,7 @@ export function modelSupportsVision(
     return commandCodeModelSupportsVision(modelId);
   }
 
-  if (
-    isDiscoveryModelProvider(provider) ||
-    provider === "opencode_go" ||
-    provider === "deepseek"
-  ) {
+  if (isDiscoveryModelProvider(provider) || provider === "deepseek") {
     return false;
   }
 

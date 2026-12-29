@@ -93,9 +93,10 @@ const USER_PRICED_PROVIDERS = new Set<ProviderName>([
 function isUserPriced(context: PricingContext): boolean {
   const provider = context.provider ?? context.providerInstance?.type ?? null;
 
-  // A saved Cloudflare list replaces the catalog and carries the rates the
-  // search API published; without one, the built-in catalog prices apply.
-  if (provider === "cloudflare") {
+  // A saved Cloudflare or OpenCode Go list replaces the catalog and carries
+  // the rates the endpoint published; without one, the built-in catalog prices
+  // apply.
+  if (provider === "cloudflare" || provider === "opencode_go") {
     return Boolean(context.providerInstance?.customModels?.length);
   }
 
@@ -118,9 +119,9 @@ export function getExplicitModelPricing(
   if (isUserPriced(context)) {
     const custom = getCustomModelPricing(modelId, context);
 
-    // A saved Cloudflare entry without rates falls through to the catalog, so
-    // a built-in id keeps its published price.
-    if (custom || provider !== "cloudflare") {
+    // A saved Cloudflare or OpenCode Go entry without rates falls through to
+    // the catalog, so a built-in id keeps its published price.
+    if (custom || (provider !== "cloudflare" && provider !== "opencode_go")) {
       // A gateway serving gpt-image-2 under that exact id bills its own rates,
       // not OpenAI's list price.
       return custom ?? imagePricing;

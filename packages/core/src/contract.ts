@@ -3293,6 +3293,8 @@ export interface CustomModelEntry {
   maxOutputTokens?: number;
   name?: string;
   outputPerMillionUsd?: number;
+  /** Upstream wire protocol reported by model discovery, when a provider mixes protocols. */
+  recommendedApi?: "chat-completions" | "messages" | "responses";
   supportsThinking?: boolean;
   supportsVision?: boolean;
 }
@@ -3413,7 +3415,8 @@ export interface DiscoverModelsRequest {
     | "openai_compatible"
     | "fireworks"
     | "netra"
-    | "cloudflare";
+    | "cloudflare"
+    | "opencode_go";
   providerId?: string;
 }
 

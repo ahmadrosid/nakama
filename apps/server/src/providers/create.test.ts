@@ -357,7 +357,9 @@ describe("createProviderForInstance routing", () => {
       });
 
       expect(client?.name).toBe("opencode_go");
-      expect(seenUrl).toBe("https://opencode.ai/zen/go/v1/chat/completions");
+      expect(seenUrl).toBe(
+        "https://opencode.ai/inference/go/openai/v1/chat/completions"
+      );
       expect(seenSession).toBe("ses_session_456");
     } finally {
       globalThis.fetch = originalFetch;

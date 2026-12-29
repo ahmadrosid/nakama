@@ -91,9 +91,9 @@ test("switching to a provider with no models does not save the last provider's m
     catalog: [
       {
         default: true,
-        id: "opencode-go/kimi-k2.7-code",
-        name: "Kimi",
-        provider: "opencode_go",
+        id: "gpt-6-luna",
+        name: "Luna",
+        provider: "openai",
       },
     ],
   });
@@ -136,8 +136,8 @@ test("switching to a provider with no models does not save the last provider's m
     )
   );
 
-  await act(async () => form?.handleProviderSelect("opencode_go"));
-  expect(form?.selectedModel).toBe("opencode-go/kimi-k2.7-code");
+  await act(async () => form?.handleProviderSelect("openai"));
+  expect(form?.selectedModel).toBe("gpt-6-luna");
 
   await act(async () => form?.handleProviderSelect("minimax"));
   await act(async () => form?.handleApiKeyChange("test-key"));
@@ -166,71 +166,82 @@ test("switching to a provider with no models does not save the last provider's m
   queryClient.clear();
 });
 
-test("setup lists a discovery provider's models with the typed key", async () => {
-  const discover = spyOn(client, "discoverModels").mockResolvedValue(
-    /* SAFETY: The browse list reads only customModels from the response. */
-    { customModels: [{ id: "llama-4-scout" }] } as never
-  );
+test.each([
+  ["groq", "gsk_test", "https://api.groq.com/openai/v1", "openai_compatible"],
+  [
+    "opencode_go",
+    "oc_test",
+    "https://opencode.ai/inference/go/v1",
+    "opencode_go",
+  ],
+] as const)(
+  "setup lists a discovery provider's models with the typed key (%s)",
+  async (provider, apiKey, baseUrl, remoteProvider) => {
+    const discover = spyOn(client, "discoverModels").mockResolvedValue(
+      /* SAFETY: The browse list reads only customModels from the response. */
+      { customModels: [{ id: `${remoteProvider}-model` }] } as never
+    );
 
-  let form!: ReturnType<typeof useProviderSetupForm>;
+    let form!: ReturnType<typeof useProviderSetupForm>;
 
-  function Harness() {
-    form = useProviderSetupForm();
+    function Harness() {
+      form = useProviderSetupForm();
 
-    return <ProviderSetupFormBody form={form} showModelPicker={false} />;
-  }
+      return <ProviderSetupFormBody form={form} showModelPicker={false} />;
+    }
 
-  await act(async () =>
-    root.render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        <AuthContext.Provider
-          value={
-            /* SAFETY: The form reads only isAuthenticated before anything is submitted. */
-            { isAuthenticated: false } as AuthContextValue
+    await act(async () =>
+      root.render(
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
           }
         >
-          <AppContext.Provider
+          <AuthContext.Provider
             value={
-              /* SAFETY: createProvider is only called on submit, which this test never does. */
-              {
-                createProvider: () => Promise.reject(new Error("unused")),
-              } as never
+              /* SAFETY: The form reads only isAuthenticated before anything is submitted. */
+              { isAuthenticated: false } as AuthContextValue
             }
           >
-            <Harness />
-          </AppContext.Provider>
-        </AuthContext.Provider>
-      </QueryClientProvider>
-    )
-  );
-
-  try {
-    await act(async () => form.handleProviderSelect("groq"));
-    await act(async () => form.handleApiKeyChange("gsk_test"));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-
-    expect(container.querySelector('label[for="provider-models"]')).not.toBe(
-      null
+            <AppContext.Provider
+              value={
+                /* SAFETY: createProvider is only called on submit, which this test never does. */
+                {
+                  createProvider: () => Promise.reject(new Error("unused")),
+                } as never
+              }
+            >
+              <Harness />
+            </AppContext.Provider>
+          </AuthContext.Provider>
+        </QueryClientProvider>
+      )
     );
-    expect(discover.mock.calls).toEqual([
-      [
-        {
-          apiKey: "gsk_test",
-          baseUrl: "https://api.groq.com/openai/v1",
-          provider: "openai_compatible",
-        },
-      ],
-    ]);
-  } finally {
-    discover.mockRestore();
+
+    try {
+      await act(async () => form.handleProviderSelect(provider));
+      await act(async () => form.handleApiKeyChange(apiKey));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      expect(container.querySelector('label[for="provider-models"]')).not.toBe(
+        null
+      );
+      expect(discover.mock.calls).toEqual([
+        [
+          {
+            apiKey,
+            baseUrl,
+            provider: remoteProvider,
+          },
+        ],
+      ]);
+    } finally {
+      discover.mockRestore();
+    }
   }
-});
+);
 
 test("the provider picker lists only providers", async () => {
   await act(async () =>

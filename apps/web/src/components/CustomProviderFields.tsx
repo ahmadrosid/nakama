@@ -39,7 +39,7 @@ interface CustomProviderFieldsProps {
   /** Omitted for endpoints that are known to speak chat/completions, like Ollama. */
   onWireApiChange?: (value: WireApi) => void;
   providerInstanceId?: string;
-  remoteProvider?: "ollama" | "openai_compatible" | "netra";
+  remoteProvider?: "ollama" | "openai_compatible" | "netra" | "opencode_go";
   showModelsEditor?: boolean;
   wireApi?: WireApi;
 }
@@ -49,6 +49,10 @@ function defaultBrowseLabel(
 ): string {
   if (remoteProvider === "ollama") {
     return "Ollama";
+  }
+
+  if (remoteProvider === "opencode_go") {
+    return "OpenCode Go";
   }
 
   return remoteProvider === "netra" ? "Netra" : "endpoint";
