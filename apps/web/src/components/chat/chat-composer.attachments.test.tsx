@@ -269,3 +269,57 @@ test("a Code chat's + menu has no Add folder or MCP servers", async () => {
   expect(has(codeChat, "Add folder")).toBe(false);
   expect(has(codeChat, "MCP servers")).toBe(false);
 });
+
+test("each attached file shows its name and can be removed on its own", async () => {
+  const { container, root } = renderComposer();
+  await mount(container, root, false);
+
+  const fileInput =
+    container.querySelector<HTMLInputElement>('input[type="file"]');
+
+  if (!fileInput) {
+    throw new Error("Expected the hidden attachment file input to render.");
+  }
+
+  const names = [
+    "photo.png",
+    "customer-interviews-december.txt",
+    "Pasted text (1420 words).txt",
+  ];
+
+  Object.defineProperty(fileInput, "files", {
+    configurable: true,
+    value: names.map(
+      (name) =>
+        new window.File(["content"], name, {
+          type: name.endsWith(".png") ? "image/png" : "text/plain",
+        })
+    ),
+  });
+
+  const chips = () =>
+    [
+      ...container.querySelectorAll<HTMLElement>(
+        'button[aria-label^="Remove "]'
+      ),
+    ].map((button) => button.parentElement?.textContent);
+
+  await act(async () =>
+    fileInput.dispatchEvent(new window.Event("change", { bubbles: true }))
+  );
+  await waitFor(() => chips().length === 3);
+
+  expect(chips()).toEqual([
+    "photo.png",
+    "customer-intervie…txt",
+    "Pasted text 1,420 words",
+  ]);
+
+  await act(async () =>
+    container
+      .querySelector<HTMLElement>(`button[aria-label="Remove ${names[1]}"]`)
+      ?.click()
+  );
+
+  expect(chips()).toEqual(["photo.png", "Pasted text 1,420 words"]);
+});

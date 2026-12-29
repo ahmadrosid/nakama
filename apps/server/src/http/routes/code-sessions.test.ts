@@ -752,6 +752,31 @@ exit 1
     expect(((await diff.json()) as { diff: string }).diff).toContain("+c");
   });
 
+  test("leaves out a folder that is empty or holds only ignored files", async () => {
+    const { addProject, call, createCodeSession } = await createScenario();
+    const folder = tempRepo();
+    writeFileSync(path.join(folder, ".git", "info", "exclude"), "ignored\n");
+    mkdirSync(path.join(folder, "empty"));
+    mkdirSync(path.join(folder, "leftover", "ignored"), { recursive: true });
+    writeFileSync(path.join(folder, "leftover", "ignored", "a.txt"), "a\n");
+    await addProject(folder);
+    const sessionId = await createCodeSession(folder);
+
+    const readPaths = async () => {
+      const response = await call(`/v1/code/sessions/${sessionId}/changes`);
+      expect(response.status).toBe(200);
+      // SAFETY: the route returns CodeSessionChangesResponse.
+      const body = (await response.json()) as CodeSessionChangesResponse;
+
+      return body.files.map((file) => file.path);
+    };
+
+    expect(await readPaths()).toEqual([]);
+
+    writeFileSync(path.join(folder, "leftover", "new.txt"), "new\n");
+    expect(await readPaths()).toEqual(["leftover/"]);
+  });
+
   describe("the last turn's changes", () => {
     const readTurn = async (
       call: Awaited<ReturnType<typeof createScenario>>["call"],

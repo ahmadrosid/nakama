@@ -17,6 +17,7 @@ import {
 import { ThemeProvider } from "@/context/theme-context";
 import { client } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
+import { LlmProvidersPage } from "@/pages/SettingsPage";
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -93,9 +94,16 @@ async function renderSettings(
   account: GithubAccountResponse,
   providers: ProviderInstanceSummary[] = [DEEPSEEK],
   {
+    agents = AGENT_CATALOG,
     cached = false,
     isPlatformAdmin = false,
-  }: { cached?: boolean; isPlatformAdmin?: boolean } = {}
+    page = <CodeModeSettings />,
+  }: {
+    agents?: ListCodingAgentProvidersResponse;
+    cached?: boolean;
+    isPlatformAdmin?: boolean;
+    page?: ReactNode;
+  } = {}
 ) {
   const accountSpy = spyOn(client, "getGithubAccount").mockResolvedValue(
     account
@@ -117,7 +125,7 @@ async function renderSettings(
   const codingAgentsSpy = spyOn(
     client,
     "listCodingAgentProviders"
-  ).mockResolvedValue(AGENT_CATALOG);
+  ).mockResolvedValue(agents);
 
   const deleteAgentSpy = spyOn(
     client,
@@ -152,7 +160,7 @@ async function renderSettings(
     container.remove();
   });
 
-  const render = (page: ReactNode) =>
+  const render = (content: ReactNode) =>
     root.render(
       <QueryClientProvider client={queryClient}>
         <AuthContext.Provider value={settingsAuth(isPlatformAdmin)}>
@@ -165,14 +173,14 @@ async function renderSettings(
             }
           >
             <ThemeProvider>
-              <MemoryRouter>{page}</MemoryRouter>
+              <MemoryRouter>{content}</MemoryRouter>
             </ThemeProvider>
           </AppContext.Provider>
         </AuthContext.Provider>
       </QueryClientProvider>
     );
 
-  await act(async () => render(<CodeModeSettings />));
+  await act(async () => render(page));
 
   return {
     accountSpy,
@@ -180,7 +188,7 @@ async function renderSettings(
     container,
     deleteAgentSpy,
     leavePage: () => act(async () => render(null)),
-    returnToPage: () => act(async () => render(<CodeModeSettings />)),
+    returnToPage: () => act(async () => render(page)),
     warmSpy,
   };
 }
@@ -330,6 +338,23 @@ test("Add provider offers a platform admin the installed agents not added yet", 
   expect(warmSpy).toHaveBeenCalledTimes(1);
   expect(offered).toContain("Claude Code");
   expect(offered).not.toContain("Codex");
+});
+
+test("the AI providers page offers the installed agents with no provider saved", async () => {
+  const { container } = await renderSettings(
+    { login: "acme-dev", status: "ready" },
+    [],
+    {
+      agents: { installedAgents: ["claude", "codex"], providers: [] },
+      isPlatformAdmin: true,
+      page: <LlmProvidersPage />,
+    }
+  );
+
+  const offered = await addProviderOptions(container);
+
+  expect(offered).toContain("Claude Code");
+  expect(offered).toContain("Codex");
 });
 
 test("the pointer on Add starts the agents before the click", async () => {

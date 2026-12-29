@@ -193,6 +193,13 @@ test("number keys pick models in list order", async () => {
   );
 });
 
+function modelToolbar(container: HTMLElement) {
+  return container
+    .querySelector('[aria-label="Select model and effort"]')
+    ?.closest('[role="toolbar"]')
+    ?.getAttribute("aria-label");
+}
+
 test("a code chat has the permission mode and the model in its box, with the full effort name", async () => {
   const container = await openPicker({
     isPlatformAdmin: false,
@@ -209,6 +216,7 @@ test("a code chat has the permission mode and the model in its box, with the ful
   expect(
     box?.querySelector('[aria-label="Select model and effort"]')?.textContent
   ).toBe("ModelMedium");
+  expect(modelToolbar(container)).toBe("Composer actions");
 });
 
 test.each([
@@ -244,13 +252,14 @@ test.each([
   expect(onChange.mock.calls).toEqual(canAsk ? [["ask"]] : []);
 });
 
-test("an agent chat has no permission mode", async () => {
+test("an agent chat has no permission mode, and its model is next to the + button", async () => {
   const container = await openPicker({
     isPlatformAdmin: false,
     onThinkingEffortChange: () => undefined,
   });
 
   expect(container.querySelector('[aria-label^="Permissions"]')).toBeNull();
+  expect(modelToolbar(container)).toBe("Composer options");
 });
 
 test("the Switch model menu marks the failed model and gives the one picked", async () => {
