@@ -50,6 +50,7 @@ import {
   type WhatsAppSettingsResponse,
 } from "@nakama/core";
 import { ChannelConfigBusyError } from "@nakama/core/channel-config-shared";
+import { DISCOVER_MODELS_PROVIDERS } from "@nakama/core/discovery-providers";
 import { USER_PROVIDER_NAMES } from "@nakama/core/provider-resolution";
 import {
   checkSlackTokensMatch,
@@ -478,16 +479,7 @@ export function registerModelRoutes(
       apiKey: z.string().optional(),
       baseUrl: z.string().optional(),
       hostMode: z.enum(["local", "cloud"]).optional(),
-      provider: z
-        .enum([
-          "ollama",
-          "openai_compatible",
-          "fireworks",
-          "netra",
-          "cloudflare",
-          "opencode_go",
-        ])
-        .optional(),
+      provider: z.enum(DISCOVER_MODELS_PROVIDERS).optional(),
       providerId: z.string().optional(),
     })
     .openapi("DiscoverModelsRequest");
