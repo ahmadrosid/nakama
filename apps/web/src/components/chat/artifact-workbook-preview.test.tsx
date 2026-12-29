@@ -10,6 +10,7 @@ import {
   ChatAttachmentPanelContext,
 } from "@/context/chat-attachment-panel-context-shared";
 import { ThemeProvider } from "@/context/theme-context";
+import { descriptionFile } from "@/pages/code-pull-request.shared";
 import { FilePreviewCard } from "./artifact-attachment-preview";
 import { WorkbookGrid } from "./artifact-workbook-preview";
 import { clampAttachmentPanelWidth } from "./attachment-panel-width";
@@ -483,3 +484,58 @@ test("an upload panel stays open and toggles fullscreen after its card unmounts"
     uuid.mockRestore();
   }
 });
+
+test.each(["Issue", "Pull request"] as const)(
+  "an attached %s description opens from a chip with its number",
+  async (kind) => {
+    const { filename, text } = descriptionFile(kind, {
+      body: "Steps to repeat",
+      number: 2703,
+    })!;
+
+    const element = document.createElement("div");
+    const root = createRoot(element);
+    const opened: ChatAttachmentPanelConfig[] = [];
+
+    try {
+      await act(async () =>
+        root.render(
+          // SAFETY: This fixture supplies the only auth field read by the preview, activeOrg.
+          <AuthContext.Provider
+            value={{ activeOrg: { id: "org-preview" } } as AuthContextValue}
+          >
+            <ChatAttachmentPanelContext.Provider
+              value={{
+                activeId: null,
+                hide: () => undefined,
+                isFullscreen: false,
+                isOpen: false,
+                requestRestore: () => () => undefined,
+                show: (next) => opened.push(next),
+                update: () => undefined,
+              }}
+            >
+              <DocumentAttachmentPreview
+                document={{
+                  filename,
+                  mediaType: "text/markdown",
+                  url: `data:text/markdown;base64,${btoa(text)}`,
+                }}
+              />
+            </ChatAttachmentPanelContext.Provider>
+          </AuthContext.Provider>
+        )
+      );
+
+      const buttons = element.querySelectorAll("button");
+      expect(buttons.length).toBe(1);
+      expect(buttons[0]!.textContent).toContain("#2703");
+      expect(element.textContent).not.toContain(filename);
+
+      await act(async () => buttons[0]!.click());
+      expect(opened.map((panel) => panel.title)).toEqual([filename]);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  }
+);
