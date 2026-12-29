@@ -275,18 +275,20 @@ export type CodeRequestBody = Record<
 export async function codeRequest(
   pathname: string,
   {
+    agent,
     body,
     databaseAdapter = createInMemoryDatabaseAdapter(),
     member = false,
     signal,
   }: {
+    agent?: object;
     body?: CodeRequestBody;
     databaseAdapter?: ReturnType<typeof createInMemoryDatabaseAdapter>;
     member?: boolean;
     signal?: AbortSignal;
   } = {}
 ) {
-  const { app } = createMinimalHonoApp({ databaseAdapter });
+  const { app } = createMinimalHonoApp({ agent, databaseAdapter });
 
   const admin = await setupFreshInstallSession(
     app,

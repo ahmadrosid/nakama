@@ -7140,12 +7140,12 @@ export class AgentService {
 
   /**
    * The provider for one Nakama Desktop model call: this install's provider
-   * for the model, billed to the org and member, with the org's quota hold
+   * for the model, or its default model when none is named, billed to the org and member, with the org's quota hold
    * and a recorder that counts each call against the org's monthly limits.
    * Null when no provider is set up; a 404 when the model is not here.
    */
   async desktopModelHarness(input: {
-    model: string;
+    model?: string;
     orgId: string;
     userId: string;
   }): Promise<{
@@ -7169,6 +7169,7 @@ export class AgentService {
 
     if (
       resolved &&
+      input.model &&
       !(
         (!requested || requested.providerId === resolved.instance.id) &&
         modelExistsOnInstance(
