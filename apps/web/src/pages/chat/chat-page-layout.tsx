@@ -367,7 +367,7 @@ export function ChatWelcome({
 }
 
 /**
- * Top bar of an open chat: its title, with rename, pin and delete behind it.
+ * Top bar of an open chat: its title, then a menu with rename, pin and delete.
  * Desktop only, because on a phone the app header already shows the title.
  * Same height and rule as the attachment panel header, so the two line up.
  */
@@ -411,57 +411,57 @@ export function ChatSessionBar({
         {cognito ? (
           <h1 className="truncate px-2.5 font-medium text-sm">Cognito chat</h1>
         ) : (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  className="min-w-0 max-w-full justify-start"
-                  size="sm"
-                  variant="ghost"
-                />
-              }
-            >
-              <h1 className="truncate font-semibold text-[15px] tracking-tight">
-                {title}
-              </h1>
-              <MoreHorizontalIcon
-                aria-hidden="true"
-                className="size-4 text-muted-foreground"
-              />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuItem
-                onClick={() => setRenameTarget({ id: sessionId, title })}
-              >
-                <PencilEdit02Icon aria-hidden="true" className="size-4" />
-                Rename
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() =>
-                  updateSession.mutate({
-                    input: { pinned: !pinned },
-                    profileId,
-                    sessionId,
-                  })
+          <div className="flex min-w-0 items-center gap-1 pl-2.5">
+            <h1 className="truncate font-semibold text-[15px] tracking-tight">
+              {title}
+            </h1>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    aria-label="More chat actions"
+                    className="text-muted-foreground"
+                    size="icon-xs"
+                    variant="ghost"
+                  />
                 }
               >
-                {pinned ? (
-                  <PinOffIcon aria-hidden="true" className="size-4" />
-                ) : (
-                  <PinIcon aria-hidden="true" className="size-4" />
-                )}
-                {pinned ? "Unpin" : "Pin"}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                className="text-destructive"
-                onClick={() => setDeleteTarget({ id: sessionId, title })}
-              >
-                <Delete02Icon aria-hidden="true" className="size-4" />
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <MoreHorizontalIcon aria-hidden="true" className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem
+                  onClick={() => setRenameTarget({ id: sessionId, title })}
+                >
+                  <PencilEdit02Icon aria-hidden="true" className="size-4" />
+                  Rename
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() =>
+                    updateSession.mutate({
+                      input: { pinned: !pinned },
+                      profileId,
+                      sessionId,
+                    })
+                  }
+                >
+                  {pinned ? (
+                    <PinOffIcon aria-hidden="true" className="size-4" />
+                  ) : (
+                    <PinIcon aria-hidden="true" className="size-4" />
+                  )}
+                  {pinned ? "Unpin" : "Pin"}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="text-destructive"
+                  onClick={() => setDeleteTarget({ id: sessionId, title })}
+                >
+                  <Delete02Icon aria-hidden="true" className="size-4" />
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         )}
       </div>
       {actions ? (
