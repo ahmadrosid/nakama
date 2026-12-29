@@ -13,6 +13,9 @@ const TOOL_MARKUP = /[｜|]DSML[｜|]/;
 
 const ENDS_IN_TOOL_MARKUP = /<\/\s*[｜|]DSML[｜|]\s*\w+>\s*$/;
 
+/** The whole reply is one tag without its `</`, which ended the reply before it. */
+const ONLY_THE_REST_OF_A_TAG = /^\s*\/?\s*[｜|]DSML[｜|]\s*\w+>\s*$/;
+
 /** Text held back at the start of a reply, and the most held once it has the markup in it. */
 const HELD_CHARS = 64;
 
@@ -52,7 +55,9 @@ export async function retryBrokenToolCalls<Result>(
 
 /** The whole reply is only the end of a tool call. */
 export function isBrokenToolCall(content: string) {
-  return ENDS_IN_TOOL_MARKUP.test(content);
+  return (
+    ENDS_IN_TOOL_MARKUP.test(content) || ONLY_THE_REST_OF_A_TAG.test(content)
+  );
 }
 
 /** True while the text can still turn out to be a broken tool call. */
