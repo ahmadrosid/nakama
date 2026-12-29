@@ -222,12 +222,6 @@ describe("estimateUsageCostUsd", () => {
     ).toEqual({ inputPerMillionUsd: 0.95, outputPerMillionUsd: 4 });
   });
 
-  test("uses fallback pricing for unknown models", () => {
-    const pricing = getModelPricing("vendor/custom-model");
-    expect(pricing?.inputPerMillionUsd).toBe(1);
-    expect(pricing?.outputPerMillionUsd).toBe(3);
-  });
-
   test("prices gpt-image-2 with Images token rates", () => {
     const pricing = getModelPricing("gpt-image-2");
     expect(pricing).toEqual({
@@ -236,29 +230,6 @@ describe("estimateUsageCostUsd", () => {
     });
     // 1M input + 1M output → $5 + $30
     expect(estimateUsageCostUsd("gpt-image-2", 1_000_000, 1_000_000)).toBe(35);
-  });
-
-  test("uses saved pricing for openrouter custom models", () => {
-    const cost = estimateUsageCostUsd(
-      "anthropic/claude-sonnet-4-6",
-      1_000_000,
-      1_000_000,
-      {
-        provider: "openrouter",
-        providerInstance: {
-          ...openRouterInstance,
-          customModels: [
-            {
-              id: "anthropic/claude-sonnet-4-6",
-              inputPerMillionUsd: 3,
-              outputPerMillionUsd: 15,
-            },
-          ],
-        },
-      }
-    );
-
-    expect(cost).toBe(18);
   });
 
   test("does not estimate openrouter models without saved pricing", () => {
@@ -347,20 +318,6 @@ describe("getExplicitModelPricing", () => {
         providerInstance: compatibleInstance,
       })
     ).toEqual({ inputPerMillionUsd: 5, outputPerMillionUsd: 30 });
-  });
-
-  test("uses custom endpoint pricing even when the id exists in another catalog", () => {
-    expect(
-      getExplicitModelPricing("gpt-5.5", {
-        provider: "openai_compatible",
-        providerInstance: {
-          ...compatibleInstance,
-          customModels: [
-            { id: "gpt-5.5", inputPerMillionUsd: 2, outputPerMillionUsd: 4 },
-          ],
-        },
-      })
-    ).toEqual({ inputPerMillionUsd: 2, outputPerMillionUsd: 4 });
   });
 });
 

@@ -1,5 +1,6 @@
 import { formatClientError } from "./api-error";
 import type {
+  CompactionResponse,
   HealthResponse,
   ModelsResponse,
   ProfileSummary,
@@ -215,4 +216,19 @@ export async function describeChannelStatus(
   }
 
   return lines.join("\n");
+}
+
+/** The reply to `/compact` in the CLI and the channels. */
+export function formatCompactionResult(result: CompactionResponse): string {
+  const text = `Compacted (${result.action}). Messages: ${result.messagesAfter}.`;
+
+  if (result.tokensBefore === undefined || result.tokensAfter === undefined) {
+    return text;
+  }
+
+  const [before, after] = [result.tokensBefore, result.tokensAfter].map(
+    (tokens) => tokens.toLocaleString("en-US")
+  );
+
+  return `${text} Tokens: about ${before} before, ${after} after.`;
 }

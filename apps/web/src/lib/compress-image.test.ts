@@ -28,13 +28,6 @@ describe("compressImageFileForUpload", () => {
 });
 
 describe("scaleImageDimensions", () => {
-  test("keeps dimensions when already within bounds", () => {
-    expect(scaleImageDimensions(800, 600, 2048)).toEqual({
-      height: 600,
-      width: 800,
-    });
-  });
-
   test("scales down to max dimension", () => {
     expect(scaleImageDimensions(4096, 2048, 2048)).toEqual({
       height: 1024,

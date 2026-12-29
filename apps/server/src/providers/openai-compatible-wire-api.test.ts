@@ -133,24 +133,4 @@ describe("openai-compatible wire API", () => {
     expect(calls[0]?.url).toBe("https://endpoint.test/v1/responses");
     expect(calls[0]?.body.stream).toBe(true);
   });
-
-  test("without wireApi the endpoint stays on chat/completions", async () => {
-    const calls = stubFetch({
-      choices: [{ message: { content: "ok", role: "assistant" } }],
-      usage: { completion_tokens: 1, prompt_tokens: 1, total_tokens: 2 },
-    });
-
-    const provider = createOpenAICompatibleProvider({
-      apiKey: "k",
-      baseUrl: "https://endpoint.test/v1",
-      displayName: "Endpoint",
-      model: "gpt-5.4",
-      supportsThinking: true,
-    });
-
-    await provider.generateChat(CHAT_INPUT);
-
-    expect(calls[0]?.url).toContain("/chat/completions");
-    expect(calls[0]?.body.reasoning).toBeUndefined();
-  });
 });

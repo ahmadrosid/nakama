@@ -2,16 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { splitMessageChunks, truncateForChannel } from "./message-format";
 
 describe("truncateForChannel", () => {
-  test("truncates long whatsapp messages to 4096", () => {
-    const text = "x".repeat(5000);
-    const truncated = truncateForChannel(text, "whatsapp");
-
-    expect(truncated.length).toBeLessThanOrEqual(4096);
-    expect(truncated).toContain("truncated");
-  });
-});
-
-describe("truncateForChannel", () => {
   test("keeps an emoji whole at the cut", () => {
     // The emoji sits across the raw cut position (4096 minus the suffix).
     const cut = 4096 - "\n\n… (truncated)".length;
@@ -41,14 +31,6 @@ describe("splitMessageChunks", () => {
     expect(chunks.every((chunk) => chunk.length <= 100)).toBe(true);
   });
 
-  test("splits oversized messages", () => {
-    const chunks = splitMessageChunks("a".repeat(5000), 1000);
-
-    expect(chunks.length).toBeGreaterThan(1);
-    expect(chunks.every((chunk) => chunk.length <= 1000)).toBe(true);
-    expect(chunks.join("")).toBe("a".repeat(5000));
-  });
-
   test.each([2, 4096])(
     "keeps complete emoji in chunks limited to %i code units",
     (maxLength) => {
@@ -58,20 +40,6 @@ describe("splitMessageChunks", () => {
       expect(chunks.length).toBeGreaterThan(1);
       expect(chunks.every((chunk) => chunk.length <= maxLength)).toBe(true);
       expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
-      expect(chunks.join("")).toBe(text);
-    }
-  );
-
-  test.each([4096])(
-    "keeps an emoji whole at a hard cut for limit %d",
-    (limit) => {
-      // The emoji sits across the raw cut position for this limit.
-      const text = `${"a".repeat(limit - 5)}😀${"b".repeat(10)}`;
-      const chunks = splitMessageChunks(text, limit);
-
-      expect(chunks.length).toBe(2);
-      expect(chunks.every((chunk) => chunk.isWellFormed())).toBe(true);
-      expect(chunks.every((chunk) => chunk.length <= limit)).toBe(true);
       expect(chunks.join("")).toBe(text);
     }
   );

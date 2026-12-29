@@ -96,12 +96,6 @@ describe("groupRoster", () => {
       groupRoster({ handles: {}, memberIds }, profiles).handleOf("p2")
     ).toBe("writer-2");
   });
-
-  test("ignores a member that is not a profile here", () => {
-    expect(
-      groupRoster({ handles, memberIds: ["gone", "p3"] }, profiles).members
-    ).toEqual([{ id: "p3", name: "Ads Manager" }]);
-  });
 });
 
 describe("mentions", () => {

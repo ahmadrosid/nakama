@@ -65,8 +65,44 @@ export const queryKeys = {
   codeProjects: ["codeProjects"] as const,
   codePullRequest: (path: string, number: number) =>
     ["codePullRequest", path, number] as const,
+  codePullRequestBranches: (path: string, search: string) =>
+    ["codePullRequestBranches", path, search] as const,
+  codePullRequestCompare: (
+    path: string,
+    base: string,
+    head: string,
+    repository: string | null,
+    headRepository: string | null
+  ) =>
+    [
+      "codePullRequestCompare",
+      path,
+      base,
+      head,
+      repository,
+      headRepository,
+    ] as const,
+  codePullRequestConflicts: (
+    path: string,
+    base: string,
+    head: string,
+    repository: string | null,
+    headRepository: string | null,
+    version: string
+  ) =>
+    [
+      "codePullRequestConflicts",
+      path,
+      base,
+      head,
+      repository,
+      headRepository,
+      version,
+    ] as const,
   codePullRequestConversation: (path: string, number: number) =>
     ["codePullRequestConversation", path, number] as const,
+  codePullRequestCreate: (path: string) =>
+    ["codePullRequestCreate", path] as const,
   codePullRequestFiles: (path: string, number: number, headSha: string) =>
     ["codePullRequestFiles", path, number, headSha] as const,
   codePullRequestReload: (path: string, number: number) =>

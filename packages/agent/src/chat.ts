@@ -48,6 +48,7 @@ import {
   partitionTools,
   toLlmToolDefinitions,
 } from "@nakama/core";
+import { formatCompactionResult } from "@nakama/core/channel-commands";
 import {
   buildChatSystemPrompt,
   buildWebSearchUnavailableGuidance,
@@ -413,13 +414,11 @@ export function createAgentChatSession(
 
     const breakdown = currentTokenBreakdown();
 
-    return buildContextUsage(
-      breakdown.systemPrompt +
-        breakdown.conversation +
-        breakdown.toolDefinitions,
-      "estimate",
-      breakdown
-    );
+    return buildContextUsage(sumTokens(breakdown), "estimate", breakdown);
+  }
+
+  function estimateCurrentTokens(): number {
+    return sumTokens(currentTokenBreakdown());
   }
 
   function historyChangedSince(
@@ -451,6 +450,8 @@ export function createAgentChatSession(
       options.enableToolLoop !== false && localTools.length > 0
         ? toLlmToolDefinitions(localTools)
         : undefined;
+
+    const tokensBefore = estimateCurrentTokens();
 
     // Compaction is copy-on-write; do not discard anything until archival succeeds.
     const original = [...history];
@@ -507,7 +508,7 @@ export function createAgentChatSession(
       bumpHistoryRevision();
     }
 
-    return result;
+    return { ...result, tokensAfter: estimateCurrentTokens(), tokensBefore };
   }
 
   /** Returns false when compaction failed and the turn can still continue. */
@@ -516,7 +517,13 @@ export function createAgentChatSession(
     const revision = historyRevision;
 
     try {
-      await runCompaction(false, signal);
+      const result = await runCompaction(false, signal);
+
+      if (result.action !== "none") {
+        console.info(formatCompactionResult(result), {
+          sessionId: options.toolContext?.sessionId,
+        });
+      }
 
       return true;
     } catch (error) {
@@ -981,6 +988,12 @@ async function sendMessage(
 
     throw error;
   }
+}
+
+function sumTokens(breakdown: HistoryTokenBreakdown): number {
+  return (
+    breakdown.systemPrompt + breakdown.conversation + breakdown.toolDefinitions
+  );
 }
 
 function contextTooLongError(): NakamaApiError {

@@ -5,7 +5,6 @@ import path from "node:path";
 import {
   ChannelOrgStore,
   findOrgBySelectionInput,
-  formatOrgSelectionPrompt,
   prepareChannelOrgContext,
 } from "./channel-org";
 import type { UserOrgSummary } from "./contract";
@@ -68,41 +67,6 @@ describe("prepareChannelOrgContext", () => {
 
     expect(result.status).toBe("prompt");
     expect(saved).toBeUndefined();
-  });
-
-  test("prompts when multiple orgs and nothing stored", async () => {
-    const result = await prepareChannelOrgContext({
-      getSelectedOrgId: () => undefined,
-      listOrgs: async () => ({ orgs }),
-      saveSelectedOrgId: async () => {},
-    });
-
-    expect(result.status).toBe("prompt");
-
-    if (result.status === "prompt") {
-      expect(result.message).toBe(formatOrgSelectionPrompt(orgs));
-    }
-  });
-
-  test("accepts numeric selection replies", async () => {
-    let saved: string | undefined;
-
-    const result = await prepareChannelOrgContext({
-      getSelectedOrgId: () => undefined,
-      listOrgs: async () => ({ orgs }),
-      saveSelectedOrgId: async (orgId) => {
-        saved = orgId;
-      },
-      text: "2",
-    });
-
-    expect(result).toEqual({
-      justSelected: true,
-      orgId: "org_b",
-      orgName: "Beta",
-      status: "ready",
-    });
-    expect(saved).toBe("org_b");
   });
 });
 

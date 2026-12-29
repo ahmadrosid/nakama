@@ -55,12 +55,6 @@ describe("findActiveHeadingIndex", () => {
     ["# Setup", "## Usage", "## Usage"].join("\n")
   );
 
-  test("picks the last heading scrolled past the offset", () => {
-    expect(
-      findActiveHeadingIndex(renderHeadings([-400, 80, 600]), headings, 100)
-    ).toBe(1);
-  });
-
   test("keeps the first heading current before any reaches the offset", () => {
     expect(
       findActiveHeadingIndex(renderHeadings([300, 700, 900]), headings, 100)

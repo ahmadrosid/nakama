@@ -27,6 +27,7 @@ import {
   type UserContextStatusResponse,
 } from "@nakama/core";
 import { isAbortError } from "@nakama/core/channel-active-stream";
+import { formatCompactionResult } from "@nakama/core/channel-commands";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { loadSavedCliOrgId, saveCliProfileId } from "./cli-config";
 import {
@@ -51,9 +52,9 @@ import {
   resolveStartupProfile,
 } from "./profile";
 import {
+  createLineReader,
   PromptCancelledError,
   type PromptLineResult,
-  promptLine,
 } from "./prompt";
 import { styledLine } from "./styled-text";
 import { TerminalInput } from "./terminal-input";
@@ -170,9 +171,14 @@ export function formatToolCall(
 interface RunChatOptions {
   channel: AgentChannel;
   client: NakamaClient;
+  /** Folder of the chats this CLI opens. `runChat` sets it. */
   codingWorkspaceRoot?: string;
+  /** Open the newest chat of the profile instead of a new one. */
+  continueLast?: boolean;
   offline?: boolean;
   profileId?: CliProfileOptions["profileId"];
+  /** Picks the folder of a new chat. An earlier chat keeps its own. */
+  resolveWorkFolder?: () => Promise<string | undefined>;
   signal?: AbortSignal;
   /** When true, /soul prints absolute filesystem paths. */
   verbose?: boolean;
@@ -223,6 +229,8 @@ export function createChatExitController(signal?: AbortSignal) {
 
 const JOB_POLL_MS = 3000;
 
+const REPLY_POLL_MS = 1000;
+
 /** Longest the CLI waits on exit for the server to stop its jobs. */
 const JOB_STOP_TIMEOUT_MS = 2000;
 
@@ -237,6 +245,7 @@ export function createJobFollower(options: {
   onWake: () => void;
 }) {
   let tracked = options.current();
+  let resumed = false;
   let running = 0;
   let pending = false;
   let wakeups = 0;
@@ -249,7 +258,9 @@ export function createJobFollower(options: {
   };
 
   const stopTracked = async () => {
-    if (running === 0) {
+    // Another terminal may have a resumed chat open, with its jobs. The server
+    // stops them once no CLI asks.
+    if (running === 0 || resumed) {
       return;
     }
 
@@ -263,9 +274,14 @@ export function createJobFollower(options: {
   };
 
   // The old chat is gone from the screen, and its jobs with it.
-  const follow = (next: typeof tracked, seenWakeups: number) => {
+  const follow = (
+    next: typeof tracked,
+    seenWakeups: number,
+    isResumed = false
+  ) => {
     void stopTracked();
     tracked = next;
+    resumed = isResumed;
     pending = false;
     wakeups = seenWakeups;
     setJobs([]);
@@ -324,7 +340,7 @@ export function createJobFollower(options: {
     },
     /** Follows a resumed chat, whose earlier wake-up replies are in its history. */
     resume(seenWakeups: number): void {
-      follow(options.current(), seenWakeups);
+      follow(options.current(), seenWakeups, true);
       void check();
     },
     async stop(): Promise<void> {
@@ -397,6 +413,58 @@ function formatBusyDropLine(dropCount: number): string {
   return "[busy]";
 }
 
+interface EarlierChat {
+  chat: SessionSummary;
+  history: SessionMessagesResponse;
+  /** Wake-up replies that are already in the history. */
+  wakeups: number;
+}
+
+async function loadEarlierChat(
+  client: NakamaClient,
+  chat: SessionSummary
+): Promise<EarlierChat> {
+  // Read before the history, so a wake-up reply between the two still shows.
+  const { wakeups } = await client.getSessionJobs(chat.id);
+  const history = await client.getSessionMessages(chat.id);
+
+  return { chat, history, wakeups };
+}
+
+/** Waits for a reply that runs in the chat, such as from another terminal. */
+async function waitForRunningReply(
+  client: NakamaClient,
+  chatId: string,
+  signal?: AbortSignal
+): Promise<void> {
+  console.log(" Waiting for the reply that runs in this chat.");
+
+  while (!signal?.aborted && (await client.getSessionStatus(chatId)).active) {
+    await Bun.sleep(REPLY_POLL_MS);
+  }
+}
+
+async function listEarlierChats(
+  client: NakamaClient,
+  profileId: string,
+  channel: AgentChannel,
+  currentSessionId?: string
+): Promise<SessionSummary[]> {
+  const { sessions } = await client.listSessions(profileId, channel, {
+    limit: RESUME_PAGE_SIZE,
+  });
+
+  return resumableChats(sessions, currentSessionId);
+}
+
+function formatResumedLine({ chat, history }: EarlierChat): string {
+  const folder = history.codingWorkspaceRoot
+    ? formatCliDisplayPath(history.codingWorkspaceRoot)
+    : "agent's own folder";
+
+  return `Resumed "${chatTitle(chat)}". Folder: ${folder}`;
+}
+
 export async function runChat(options: RunChatOptions): Promise<void> {
   const startup = await resolveStartupProfile(options.client, {
     profileId: options.profileId,
@@ -405,19 +473,50 @@ export async function runChat(options: RunChatOptions): Promise<void> {
   let currentProfileId = startup.profileId;
   let currentProfile = startup.profile;
 
-  let session = await options.client.createSession(options.channel, {
-    codingWorkspaceRoot: options.codingWorkspaceRoot,
-    profileId: currentProfileId,
-  });
+  const [lastChat] = options.continueLast
+    ? await listEarlierChats(options.client, currentProfileId, options.channel)
+    : [];
+
+  if (lastChat?.active) {
+    await waitForRunningReply(options.client, lastChat.id, options.signal);
+  }
+
+  const earlier = lastChat && (await loadEarlierChat(options.client, lastChat));
+
+  if (earlier?.history.model) {
+    currentProfile = { ...currentProfile, model: earlier.history.model };
+  }
+
+  // Commands that reset the chat, such as /model, stay in this folder.
+  options.codingWorkspaceRoot = earlier
+    ? (earlier.history.codingWorkspaceRoot ?? undefined)
+    : await options.resolveWorkFolder?.();
+
+  let session = earlier
+    ? options.client.createChatSession(earlier.chat.id, options.channel)
+    : await options.client.createSession(options.channel, {
+        codingWorkspaceRoot: options.codingWorkspaceRoot,
+        profileId: currentProfileId,
+      });
 
   const terminalInput = new TerminalInput();
   const renderer = new TerminalRenderer(terminalInput);
   const useStickyInput = renderer.apply();
 
   printLine(` Profile: ${currentProfile.name} (${currentProfile.id})`);
-  printLine(
-    ` Folder: ${options.codingWorkspaceRoot ? formatCliDisplayPath(options.codingWorkspaceRoot) : "agent's own folder"}`
-  );
+
+  if (!earlier) {
+    printLine(
+      ` Folder: ${options.codingWorkspaceRoot ? formatCliDisplayPath(options.codingWorkspaceRoot) : "agent's own folder"}`
+    );
+
+    if (options.continueLast) {
+      printLine(" No earlier chats for this profile. This is a new chat.");
+    }
+  } else if (!useStickyInput) {
+    printLine(` ${formatResumedLine(earlier)}`);
+  }
+
   console.log("");
 
   if (options.offline) {
@@ -449,6 +548,7 @@ export async function runChat(options: RunChatOptions): Promise<void> {
     await runStickyChat({
       currentProfile,
       currentProfileId,
+      earlier,
       onProfileChange: (profileId, profile) => {
         currentProfileId = profileId;
         currentProfile = profile;
@@ -459,6 +559,7 @@ export async function runChat(options: RunChatOptions): Promise<void> {
       options,
       renderer,
       session,
+      startupProfile: startup.profile,
       terminalInput,
     });
 
@@ -467,11 +568,13 @@ export async function runChat(options: RunChatOptions): Promise<void> {
 
   await runBlockingChat({
     currentProfileId,
+    earlier,
     onSessionChange: (next) => {
       session = next;
     },
     options,
     session,
+    startupProfile: startup.profile,
   });
 }
 
@@ -480,49 +583,64 @@ interface ChatCache {
   profiles: ProfileSummary[];
   refreshModels(): Promise<void>;
   refreshProfiles(): Promise<void>;
+  /** Starts from the open profile and loads both. A failed load only prints. */
+  reload(profile: ProfileSummary, offline?: boolean): Promise<void>;
 }
 
 /**
- * Models and profiles the chat reads between turns. A failed load leaves them
- * empty. `client` is read on each refresh, since /org swaps it.
+ * Models and profiles the chat reads between turns. A failed refresh throws and
+ * keeps the last list. `client` is read on each refresh, since /org swaps it.
  */
 async function loadChatCache(
   client: () => NakamaClient,
+  write: (text: string) => void,
+  profile: ProfileSummary,
   offline?: boolean
 ): Promise<ChatCache> {
+  async function tryLoad(
+    name: string,
+    refresh: () => Promise<void>
+  ): Promise<void> {
+    try {
+      await refresh();
+    } catch (error) {
+      write(`Could not load ${name}: ${formatError(error)}`);
+    }
+  }
+
   const cache: ChatCache = {
     models: null,
     profiles: [],
     async refreshModels(): Promise<void> {
-      try {
-        cache.models = await client().getModels();
-      } catch {
-        cache.models = null;
-      }
+      cache.models = await client().getModels();
     },
     async refreshProfiles(): Promise<void> {
-      try {
-        cache.profiles = (await client().listProfiles()).profiles;
-      } catch {
-        cache.profiles = [];
-      }
+      cache.profiles = (await client().listProfiles()).profiles;
+    },
+    async reload(openProfile, withoutModels): Promise<void> {
+      cache.models = null;
+      cache.profiles = [openProfile];
+      await Promise.all([
+        tryLoad("profiles", cache.refreshProfiles),
+        withoutModels ? undefined : tryLoad("models", cache.refreshModels),
+      ]);
     },
   };
 
-  await cache.refreshProfiles();
-
-  if (!offline) {
-    await cache.refreshModels();
-  }
+  await cache.reload(profile, offline);
 
   return cache;
 }
 
 interface ChatContext {
   currentProfileId: string;
+  /** The chat that `--continue` opened. */
+  earlier?: EarlierChat;
   onSessionChange: (session: RemoteChatSession) => void;
   options: RunChatOptions;
   session: RemoteChatSession;
+  /** With its own model, not the model of the chat that `--continue` opened. */
+  startupProfile: ProfileSummary;
 }
 
 async function runStickyChat(
@@ -560,7 +678,12 @@ async function runStickyChat(
   const chatExit = createChatExitController(options.signal);
   thinkingIndicator.setRenderer(renderer);
 
-  const cache = await loadChatCache(() => options.client, options.offline);
+  const cache = await loadChatCache(
+    () => options.client,
+    writeOutput,
+    context.startupProfile,
+    options.offline
+  );
 
   let wakeWaiting = false;
 
@@ -1017,9 +1140,7 @@ async function runStickyChat(
 
       try {
         const result = await session.compact({ force: true });
-        writeOutput(
-          `Compacted (${result.action}). Messages: ${result.messagesAfter}`
-        );
+        writeOutput(formatCompactionResult(result));
       } catch (error) {
         writeError(error);
       }
@@ -1129,12 +1250,9 @@ async function runStickyChat(
           context.onProfileChange(currentProfileId, currentProfile);
           context.onSessionChange(session);
           lastUserMessage = null;
-          cache.models = null;
-          cache.profiles = [];
           resumeChats = [];
           renderer.clear();
-          await cache.refreshProfiles();
-          await cache.refreshModels();
+          await cache.reload(currentProfile, options.offline);
           writeOutput(
             `Organization switched. Chatting with ${currentProfile.name}.`
           );
@@ -1274,7 +1392,13 @@ async function runStickyChat(
     }
 
     if (!modelArg) {
-      await cache.refreshModels();
+      try {
+        await cache.refreshModels();
+      } catch (error) {
+        writeError(error);
+
+        return "handled";
+      }
 
       if (!cache.models?.models.length) {
         writeOutput("No models available.");
@@ -1328,6 +1452,12 @@ async function runStickyChat(
     const profileArg = line.slice("/profile".length).trim();
 
     if (!profileArg) {
+      try {
+        await cache.refreshProfiles();
+      } catch (error) {
+        writeError(error);
+      }
+
       for (const profileLine of formatProfilesLines(
         cache.profiles,
         currentProfileId
@@ -1360,17 +1490,18 @@ async function runStickyChat(
         return "handled";
       }
 
+      // Open the session first, so a failed switch keeps the current profile.
+      session = await options.client.createSession(options.channel, {
+        codingWorkspaceRoot: options.codingWorkspaceRoot,
+        profileId: nextProfile.id,
+      });
       currentProfileId = nextProfile.id;
       currentProfile = nextProfile;
       resumeChats = [];
       context.onProfileChange(currentProfileId, currentProfile);
-      await saveCliProfileId(currentProfileId);
-      session = await options.client.createSession(options.channel, {
-        codingWorkspaceRoot: options.codingWorkspaceRoot,
-        profileId: currentProfileId,
-      });
       context.onSessionChange(session);
       lastUserMessage = null;
+      await saveCliProfileId(currentProfileId);
       writeOutput(
         `Profile switched to ${currentProfile.name}. Chat history reset.`
       );
@@ -1392,13 +1523,12 @@ async function runStickyChat(
 
     if (!chatId) {
       try {
-        const { sessions } = await options.client.listSessions(
+        resumeChats = await listEarlierChats(
+          options.client,
           currentProfileId,
           options.channel,
-          { limit: RESUME_PAGE_SIZE }
+          session.id
         );
-
-        resumeChats = resumableChats(sessions, session.id);
       } catch (error) {
         writeOutput(`Could not list earlier chats: ${formatError(error)}`);
 
@@ -1427,9 +1557,8 @@ async function runStickyChat(
     switchingChat = true;
 
     try {
-      // Read before the history, so a wake-up reply between the two still shows.
-      const { wakeups } = await options.client.getSessionJobs(chat.id);
-      const history = await options.client.getSessionMessages(chat.id);
+      const earlier = await loadEarlierChat(options.client, chat);
+      const { history } = earlier;
 
       // A background job of the open chat can start a reply during the load.
       if (isStreaming) {
@@ -1440,7 +1569,7 @@ async function runStickyChat(
 
       session = options.client.createChatSession(chat.id, options.channel);
       context.onSessionChange(session);
-      jobs.resume(wakeups);
+      jobs.resume(earlier.wakeups);
       resumeChats = [];
       lastUserMessage = null;
 
@@ -1452,7 +1581,7 @@ async function runStickyChat(
         ...currentProfile,
         model: history.model ?? profileModel ?? null,
       };
-      showResumedChat(chat, history);
+      showResumedChat(earlier);
     } catch (error) {
       writeOutput(`Could not load that chat: ${formatError(error)}`);
     } finally {
@@ -1462,19 +1591,10 @@ async function runStickyChat(
     return "handled";
   }
 
-  function showResumedChat(
-    chat: SessionSummary,
-    history: SessionMessagesResponse
-  ): void {
-    const folder = history.codingWorkspaceRoot
-      ? formatCliDisplayPath(history.codingWorkspaceRoot)
-      : "agent's own folder";
+  function showResumedChat(earlier: EarlierChat): void {
+    renderer.appendResumedLine(formatResumedLine(earlier));
 
-    renderer.appendResumedLine(
-      `Resumed "${chatTitle(chat)}". Folder: ${folder}`
-    );
-
-    for (const [index, message] of history.messages.entries()) {
+    for (const [index, message] of earlier.history.messages.entries()) {
       // The steps it covers are still shown, so this summary is only for the
       // model. A summary at the start stands in for removed messages.
       if (message.role === "assistant" && message.summary && index > 0) {
@@ -1693,6 +1813,11 @@ async function runStickyChat(
     terminalInput,
   });
 
+  if (context.earlier) {
+    jobs.resume(context.earlier.wakeups);
+    showResumedChat(context.earlier);
+  }
+
   syncPendingMessages();
   prompt.start();
 
@@ -1715,7 +1840,12 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
   let processing = false;
   let busyDrops = 0;
 
-  const cache = await loadChatCache(() => options.client, options.offline);
+  const cache = await loadChatCache(
+    () => options.client,
+    printLine,
+    context.startupProfile,
+    options.offline
+  );
 
   const thinkingIndicator = new ThinkingIndicator();
   let lastChunk: string | null = null;
@@ -1789,6 +1919,10 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
     },
   });
 
+  if (context.earlier) {
+    jobs.resume(context.earlier.wakeups);
+  }
+
   /** Prints the reply that the server started because a job ended. */
   async function followWake(): Promise<void> {
     processing = true;
@@ -1861,12 +1995,14 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
     }
   }
 
+  const reader = createLineReader();
+
   try {
     while (true) {
       let promptResult: PromptLineResult;
 
       try {
-        promptResult = await promptLine("> ");
+        promptResult = await reader.next("> ");
       } catch (error) {
         if (error instanceof PromptCancelledError) {
           break;
@@ -1949,8 +2085,7 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
             currentProfileId = next.profile.id;
             session = next.session;
             context.onSessionChange(session);
-            await cache.refreshProfiles();
-            await cache.refreshModels();
+            await cache.reload(next.profile, options.offline);
             printLine(
               `Organization switched. Chatting with ${next.profile.name}.`
             );
@@ -1996,6 +2131,7 @@ async function runBlockingChat(context: ChatContext): Promise<void> {
       busyDrops = 0;
     }
   } finally {
+    reader.close();
     await jobs.stop();
     disableRawModeIfActive(process.stdin);
 

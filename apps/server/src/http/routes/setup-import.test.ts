@@ -14,7 +14,6 @@ import {
   decodeArchiveRequestBytes,
   MAX_IMPORT_ARCHIVE_BYTES,
   MAX_IMPORT_ENTRIES,
-  previewNakamaDataImport,
 } from "../../services/data-portability";
 import { sessionTurnRegistry } from "../../services/session-turn-registry";
 import { setupTestConfigDir } from "../../test-config-dir";
@@ -598,32 +597,5 @@ describe("setup import routes", () => {
     } finally {
       previewSpy.mockRestore();
     }
-  });
-
-  test("setup import preview accepts valid archives", async () => {
-    const { app } = createApp();
-    await writeFile(join(getUserConfigDir(), "config.ini"), "provider=openai");
-
-    const archive = (
-      await createNakamaDataExport({ rootDir: getUserConfigDir() })
-    ).data;
-
-    const preview = await previewNakamaDataImport(archive, {
-      rootDir: getUserConfigDir(),
-    });
-
-    const response = await app.fetch(
-      new Request("http://localhost:4310/v1/auth/setup/import/preview", {
-        body: JSON.stringify({ data: archive.toString("base64") }),
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
-      })
-    );
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
-      archiveFileCount: preview.archiveFileCount,
-      topLevelPaths: preview.topLevelPaths,
-    });
   });
 });

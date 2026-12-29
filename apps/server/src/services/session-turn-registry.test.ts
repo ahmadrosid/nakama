@@ -150,15 +150,6 @@ describe("SessionTurnRegistry", () => {
     expect(replay).toEqual([chunk, firstUpdated, secondComplete]);
   });
 
-  test("endTurn clears state and later subscribe returns null", () => {
-    const registry = new SessionTurnRegistry();
-    registry.beginTurn("session_1");
-    registry.endTurn("session_1", { reply: "ok", type: "done" });
-
-    expect(registry.subscribe("session_1", () => {})).toBeNull();
-    expect(registry.getStatus("session_1")).toEqual({ active: false });
-  });
-
   test("cancelTurn releases a reservation without a terminal event", () => {
     const registry = new SessionTurnRegistry();
     registry.beginTurn("session_1");

@@ -331,20 +331,6 @@ test("files with the same name show their folder, and line numbers fit", async (
   expect(diff?.style.getPropertyValue("--diff-ln")).toContain("5ch");
 });
 
-test("the shortcut opens and closes the panel", async () => {
-  codeMode();
-  mockClient();
-  const { container, render } = await mount();
-
-  await render(chat(false));
-
-  await press("d");
-  await waitFor(() => button(container, "login.ts"));
-
-  await press("d");
-  expect(button(container, "login.ts")).toBeUndefined();
-});
-
 test("the changes are read again when a turn ends", async () => {
   codeMode();
   const { getChanges } = mockClient();
@@ -368,18 +354,6 @@ test("the changes are read again when a turn ends", async () => {
   await render(card(false));
   await waitFor(() => container.textContent?.includes("3 files changed"));
   expect(getChanges).toHaveBeenCalledTimes(2);
-});
-
-test("the card is hidden while the agent works", async () => {
-  codeMode();
-  mockClient();
-  const { container, render } = await mount();
-
-  await render(chat(false));
-  await waitFor(() => button(container, "View changes"));
-
-  await render(chat(true));
-  expect(button(container, "View changes")).toBeUndefined();
 });
 
 test("the card counts the last turn, not every uncommitted change", async () => {

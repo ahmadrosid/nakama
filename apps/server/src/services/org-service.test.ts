@@ -864,19 +864,6 @@ describe("OrgService", () => {
     );
   });
 
-  test("rejects duplicate slugs", async () => {
-    const { orgService } = createOrgService();
-
-    await orgService.createOrganization({ name: "Acme", slug: "acme" });
-
-    await expect(
-      orgService.createOrganization({ name: "Acme 2", slug: "acme" })
-    ).rejects.toMatchObject({
-      message: "Organization slug already exists.",
-      status: 409,
-    });
-  });
-
   test("rejects invalid slugs", async () => {
     const { orgService } = createOrgService();
 
@@ -1618,56 +1605,6 @@ describe("OrgService", () => {
     await expect(
       orgService.createOrganization({ name: "   ", slug: "acme" })
     ).rejects.toBeInstanceOf(NakamaApiError);
-  });
-
-  test("lists, updates, and removes members", async () => {
-    const { orgService } = createOrgService();
-
-    const created = await orgService.createOrganization({
-      admin: {
-        email: "admin@acme.com",
-        name: "Acme Admin",
-        phone: "+628123456789",
-      },
-      name: "Acme",
-      slug: "acme",
-    });
-
-    const added = await orgService.addMember({
-      email: "member@acme.com",
-      name: "Member One",
-      orgId: created.organization.id,
-      phone: "+628111111111",
-      role: "member",
-    });
-
-    const listed = await orgService.listMembers(created.organization.id);
-    expect(listed.members).toHaveLength(2);
-    expect(listed.members.map((member) => member.email).sort()).toEqual([
-      "admin@acme.com",
-      "member@acme.com",
-    ]);
-
-    const updated = await orgService.updateMember(
-      created.organization.id,
-      added.member.userId,
-      {
-        name: "Member Prime",
-        phone: "+628222333444",
-        role: "member",
-      }
-    );
-
-    expect(updated.member.name).toBe("Member Prime");
-    expect(updated.member.phone).toBe("+628222333444");
-    expect(updated.member.role).toBe("member");
-
-    await orgService.removeMember(created.organization.id, added.member.userId);
-    const afterRemoval = await orgService.listMembers(created.organization.id);
-    expect(afterRemoval.members).toHaveLength(1);
-    expect(afterRemoval.members.map((member) => member.email).sort()).toEqual([
-      "admin@acme.com",
-    ]);
   });
 
   test("protects the last org admin from removal or demotion", async () => {

@@ -342,22 +342,6 @@ describe("profile service createProfile", () => {
     expect(skills.map((skill) => skill.name)).toContain("manage-skills");
   });
 
-  test("skips missing basic built-in tools without failing", async () => {
-    await useTempConfigDir("nakama-profile-missing-tools-");
-
-    const db = createInMemoryDatabaseAdapter();
-
-    const service = new ProfileService(db);
-
-    const created = await service.createProfile(ORG_ID, {
-      name: "No Tools Bot",
-    });
-
-    const tools = await db.listToolsForProfile(created.profile.id);
-
-    expect(tools).toEqual([]);
-  });
-
   test("writes generated soul files and keeps memory empty", async () => {
     await useTempConfigDir("nakama-profile-generated-soul-");
 

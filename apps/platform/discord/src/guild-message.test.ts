@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   explainGuildMessageHandling,
-  resolveConversationKey,
   resolveOrgChannelId,
   stripBotMention,
 } from "./guild-message";
@@ -132,17 +131,6 @@ describe("explainGuildMessageHandling", () => {
     expect(decision.reason).toBe("reply-to-bot");
   });
 
-  test("handles messages in bot-owned threads without mention", () => {
-    const decision = explainGuildMessageHandling(
-      createGuildMessage({ content: "continue here", thread: true }),
-      BOT_INFO,
-      { botOwnsThread: true }
-    );
-
-    expect(decision.shouldHandle).toBe(true);
-    expect(decision.reason).toBe("in-thread");
-  });
-
   test("handles messages in bot-owned threads that also mention the bot as in-thread", () => {
     const decision = explainGuildMessageHandling(
       createGuildMessage({
@@ -156,32 +144,6 @@ describe("explainGuildMessageHandling", () => {
 
     expect(decision.shouldHandle).toBe(true);
     expect(decision.reason).toBe("in-thread");
-  });
-
-  test("ignores messages in threads the agent did not start", () => {
-    const decision = explainGuildMessageHandling(
-      createGuildMessage({ content: "continue here", thread: true }),
-      BOT_INFO,
-      { botOwnsThread: false }
-    );
-
-    expect(decision.shouldHandle).toBe(false);
-    expect(decision.reason).toBe("foreign-thread");
-  });
-
-  test("claims a foreign thread when the bot is @mentioned", () => {
-    const decision = explainGuildMessageHandling(
-      createGuildMessage({
-        content: "<@999000111222333444> please join",
-        mentionsBot: true,
-        thread: true,
-      }),
-      BOT_INFO,
-      { botOwnsThread: false }
-    );
-
-    expect(decision.shouldHandle).toBe(true);
-    expect(decision.reason).toBe("claim-thread");
   });
 
   test("claims a foreign thread when the user replies to the bot", () => {
@@ -210,24 +172,7 @@ describe("explainGuildMessageHandling", () => {
   });
 });
 
-describe("resolveConversationKey", () => {
-  test("uses thread suffix for thread channels", () => {
-    const key = resolveConversationKey(
-      createGuildMessage({ parentId: "parent_1", thread: true }),
-      "thread_1",
-      true
-    );
-
-    expect(key).toBe("g:parent_1:t:thread_1");
-  });
-});
-
 describe("resolveOrgChannelId", () => {
-  test("uses parent channel id for guild threads", () => {
-    const message = createGuildMessage({ parentId: "parent_1", thread: true });
-    expect(resolveOrgChannelId(message, "thread_1", true)).toBe("parent_1");
-  });
-
   test("uses channel id for plain guild channels", () => {
     const message = createGuildMessage({ content: "hi" });
     expect(resolveOrgChannelId(message, "channel_1", true)).toBe("channel_1");

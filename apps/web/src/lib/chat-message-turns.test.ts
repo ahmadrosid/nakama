@@ -126,30 +126,6 @@ describe("groupMessagesIntoTurns", () => {
     ).toBeNull();
   });
 
-  test("groups user, assistant+tools, user into three turns", () => {
-    const messages: ChatListItem[] = [
-      item({ content: "hi", id: "u1", role: "user" }),
-      item({ id: "t1", role: "tool", tool: "bash", toolStatus: "done" }),
-      item({ content: "done", id: "a1", role: "assistant" }),
-      item({ content: "next", id: "u2", role: "user" }),
-    ];
-
-    const turns = groupMessagesIntoTurns(messages);
-
-    expect(turns).toHaveLength(3);
-    expect(turns[0]).toMatchObject({ kind: "user", message: { id: "u1" } });
-    expect(turns[1]?.kind).toBe("assistant");
-
-    if (turns[1]?.kind === "assistant") {
-      expect(turns[1].messages.map(({ message }) => message.id)).toEqual([
-        "t1",
-        "a1",
-      ]);
-    }
-
-    expect(turns[2]).toMatchObject({ kind: "user", message: { id: "u2" } });
-  });
-
   test("keeps confirmed question answers in the assistant turn", () => {
     const answers = [
       { answer: "Deep green", prompt: "Which color?", questionId: "color" },

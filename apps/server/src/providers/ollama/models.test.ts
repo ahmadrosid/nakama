@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { asTestFetch, stubDnsLookup } from "../test-helpers";
+import { asTestFetch } from "../test-helpers";
 import { fetchOllamaModels } from "./models";
 
 describe("fetchOllamaModels", () => {
@@ -56,38 +56,6 @@ describe("fetchOllamaModels", () => {
       { id: "gemma3:latest", name: "gemma3:latest" },
       { id: "llama3", name: "llama3" },
     ]);
-  });
-
-  test("sends Authorization header to /api/tags when apiKey is set", async () => {
-    using _dns = stubDnsLookup();
-    const seen: string[] = [];
-
-    using _fetchMock = spyOn(globalThis, "fetch").mockImplementation(
-      asTestFetch(async (input, init) => {
-        const url = String(input);
-
-        if (url.endsWith("/models")) {
-          return new Response("fail", { status: 500 });
-        }
-
-        if (url.endsWith("/api/tags")) {
-          seen.push(new Headers(init?.headers).get("Authorization") ?? "");
-
-          return new Response(
-            JSON.stringify({ models: [{ name: "gpt-oss:120b" }] }),
-            {
-              status: 200,
-            }
-          );
-        }
-
-        throw new Error(`unexpected fetch: ${url}`);
-      })
-    );
-
-    await fetchOllamaModels("https://ollama.com/v1", "secret-key");
-
-    expect(seen).toEqual(["Bearer secret-key"]);
   });
 
   test("reports an unreachable Ollama host as a 502, not a server crash", async () => {

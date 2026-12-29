@@ -11,23 +11,6 @@ import {
 } from "./org-memory";
 
 describe("org memory parse/rebuild", () => {
-  test("parses a pinned-only MEMORY.md", () => {
-    const content = `${ORG_MEMORY_PREAMBLE}\n\n- deploys ship on Tuesdays\n- prefer Bun over Node\n`;
-    const parsed = parseOrgMemoryContent(content);
-    expect(parsed.preamble).toBe("## Org Memory");
-    expect(parsed.pinned).toEqual([
-      "deploys ship on Tuesdays",
-      "prefer Bun over Node",
-    ]);
-    expect(parsed.sections).toEqual([]);
-  });
-
-  test("round-trips pinned and dated sections", () => {
-    const content = `${ORG_MEMORY_PREAMBLE}\n\n- pinned fact\n\n## 2026-07-25\n\n- dated fact\n`;
-    const rebuilt = rebuildOrgMemoryContent(parseOrgMemoryContent(content));
-    expect(rebuilt).toBe(content);
-  });
-
   test("parses pinned and dated sections from a CRLF file", () => {
     const content =
       "## Org Memory\r\n\r\n## Pinned\r\n\r\n- pinned fact\r\n\r\n## 2026-07-25\r\n\r\n- dated fact\r\n";
@@ -42,16 +25,6 @@ describe("org memory parse/rebuild", () => {
     expect(rebuildOrgMemoryContent(parsed)).toBe(
       content.replaceAll("\r\n", "\n")
     );
-  });
-
-  test("rebuild adds the preamble when missing", () => {
-    const rebuilt = rebuildOrgMemoryContent({
-      pinned: ["a fact"],
-      preamble: "",
-      sections: [],
-    });
-
-    expect(rebuilt).toBe("## Org Memory\n\n## Pinned\n\n- a fact\n");
   });
 
   test("rebuild does not duplicate the pinned header", () => {

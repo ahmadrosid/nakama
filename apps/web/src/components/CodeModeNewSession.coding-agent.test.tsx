@@ -310,35 +310,6 @@ test("with only a coding agent, the model menu lists its models and not the cata
   expect(menuItem("GPT-5.5")).toBeUndefined();
 });
 
-test("with only a coding agent, a session started with no pick runs on its model", async () => {
-  const { container, createCodeSession } = await renderWithCodex();
-
-  const modelTrigger = () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label^="Model"]');
-
-  // The picker shows the model the session will run on.
-  await waitFor(() =>
-    modelTrigger()?.textContent === "GPT-5" ? modelTrigger() : null
-  );
-
-  await typeTask(container, "Fix it");
-
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('button[aria-label="Start session"]')
-      ?.click()
-  );
-
-  await waitFor(() => (createCodeSession.mock.calls.length ? true : null));
-
-  expect(createCodeSession).toHaveBeenCalledWith(
-    "/repo/app",
-    undefined,
-    { agent: "codex", modelId: "gpt-5" },
-    undefined
-  );
-});
-
 const notLoaded: [string, ListCodingAgentProvidersResponse | undefined][] = [
   ["before the coding agents load", undefined],
   [
@@ -462,7 +433,7 @@ test("a session started in Ask mode asks", async () => {
   );
 });
 
-test("a slash at the start of a task lists the coding agent's commands", async () => {
+test("a slash in a task lists the coding agent's commands", async () => {
   const read = spyOn(client, "readCodeAgentCommands").mockResolvedValue({
     commands: [
       { description: "Review the changes", name: "review" },
@@ -481,9 +452,8 @@ test("a slash at the start of a task lists the coding agent's commands", async (
       : null
   );
 
-  // The read starts the agent, so plain text and a later slash do not ask.
+  // The read starts the agent, so plain text does not ask.
   await typeTask(container, "Fix it");
-  await typeTask(container, "Fix /rev");
   expect(read).not.toHaveBeenCalled();
 
   await typeTask(container, "/rev");

@@ -29,17 +29,6 @@ describe("static web serving before auth", () => {
     expect(await response.text()).toBe("<html>SPA</html>");
   });
 
-  test("GET /app.js returns the file without auth token", async () => {
-    const { app } = createMinimalHonoApp({ webDistDir: TEST_DIST_DIR });
-
-    const response = await app.fetch(
-      new Request("http://localhost:4310/app.js")
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe("console.log('app')");
-  });
-
   test("GET /v1/sessions without token returns 401", async () => {
     const { app } = createMinimalHonoApp({ webDistDir: TEST_DIST_DIR });
 

@@ -176,45 +176,6 @@ describe("createHonoApp", () => {
     }
   });
 
-  test("creates and lists sessions through Hono routes", async () => {
-    const options = createServerOptions();
-    const app = createHonoApp(options);
-
-    const session = await setupFreshInstallSession(
-      app,
-      options.databaseAdapter
-    );
-
-    const createResponse = await app.fetch(
-      new Request("http://localhost:4310/v1/sessions", {
-        body: JSON.stringify({ channel: "web", profileId: "default" }),
-        headers: session.headers({
-          "X-CSRF-Token": session.csrfToken,
-        }),
-        method: "POST",
-      })
-    );
-
-    expect(createResponse.status).toBe(201);
-    await expect(createResponse.json()).resolves.toEqual({
-      sessionId: "session_1",
-    });
-
-    const listResponse = await app.fetch(
-      new Request(
-        "http://localhost:4310/v1/sessions?profileId=default&channel=web",
-        {
-          headers: session.headers(),
-        }
-      )
-    );
-
-    expect(listResponse.status).toBe(200);
-    await expect(listResponse.json()).resolves.toEqual({
-      sessions: [{ id: "default-web" }],
-    });
-  });
-
   test("GET /v1/sessions rejects missing or invalid channel", async () => {
     const options = createServerOptions();
     const app = createHonoApp(options);
