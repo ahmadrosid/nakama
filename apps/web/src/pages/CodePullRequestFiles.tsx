@@ -7,7 +7,11 @@ import type {
 import { Button } from "@nakama/ui/button";
 import { buttonVariants } from "@nakama/ui/button-variants";
 import { cn } from "@nakama/ui/utils";
-import { useInfiniteQuery, useIsMutating } from "@tanstack/react-query";
+import {
+  type UseInfiniteQueryResult,
+  useInfiniteQuery,
+  useIsMutating,
+} from "@tanstack/react-query";
 import { ArrowDown01Icon, LinkSquare02Icon } from "hugeicons-react";
 import {
   type Dispatch,
@@ -25,6 +29,10 @@ import { queryKeys } from "@/lib/query-keys";
 import { GithubLink } from "@/pages/CodeGithubParts";
 import type { Act } from "@/pages/CodePullRequestActions";
 import { FileList } from "@/pages/CodePullRequestFileList";
+import {
+  type ReadingOrderQuery,
+  ReadingSteps,
+} from "@/pages/CodePullRequestReadingOrder";
 import { Changes, Message } from "@/pages/CodePullRequestsList";
 import {
   TextForm,
@@ -99,6 +107,17 @@ async function readThreads(
   return reply;
 }
 
+function FilesLoading() {
+  return (
+    <div className="space-y-2" role="status">
+      <span className="sr-only">Loading files…</span>
+      {SKELETON_ROWS.map((row) => (
+        <div className="skeleton-shimmer h-10 rounded-xl" key={row} />
+      ))}
+    </div>
+  );
+}
+
 function Placeholder({ height }: { height: number }) {
   return (
     <div className="pb-3" style={{ height }}>
@@ -154,13 +173,76 @@ function useFileThreads(path: string, number: number, reloading: boolean) {
   return { byPath, hiddenThreads, threadQuery };
 }
 
+function FilesInOrder({
+  before,
+  failure,
+  files,
+  headSha,
+  order,
+  query,
+  renderFile,
+}: {
+  before: ReactNode;
+  failure: ReactNode;
+  files: CodePullRequestFile[];
+  headSha: string;
+  order: ReadingOrderQuery;
+  query: UseInfiniteQueryResult;
+  renderFile: (file: CodePullRequestFile) => ReactNode;
+}) {
+  const { fetchNextPage, hasNextPage, isError, isFetching } = query;
+
+  // Each step needs its files, so this order reads all pages.
+  useEffect(() => {
+    if (hasNextPage && !isFetching && !isError) {
+      void fetchNextPage();
+    }
+  }, [fetchNextPage, hasNextPage, isError, isFetching]);
+
+  if (failure && (hasNextPage || files.length === 0)) {
+    return failure;
+  }
+
+  if (order.isError) {
+    return (
+      <Message
+        alert
+        busy={order.isFetching}
+        onRetry={() => void order.refetch()}
+        text={formatError(order.error)}
+      />
+    );
+  }
+
+  if (!order.data || hasNextPage) {
+    return <FilesLoading />;
+  }
+
+  return (
+    <>
+      {before}
+      <ReadingSteps
+        files={files}
+        headSha={headSha}
+        key={headSha}
+        renderFile={renderFile}
+        steps={order.data.steps}
+      />
+      {failure}
+    </>
+  );
+}
+
 export function PullRequestFiles({
   act,
+  order,
   path,
   pullRequest,
   scroller,
 }: {
   act: Act;
+  /** The order to read the files in; null shows them by folder. */
+  order: ReadingOrderQuery | null;
   path: string;
   pullRequest: CodePullRequestDetail;
   scroller: HTMLElement;
@@ -216,13 +298,74 @@ export function PullRequestFiles({
   const files = query.data?.pages.flat() ?? [];
 
   if (query.isPending) {
+    return <FilesLoading />;
+  }
+
+  const before = (
+    <>
+      {hiddenThreads > 0 ? (
+        <a
+          className={cn(
+            buttonVariants({ size: "sm", variant: "outline" }),
+            "mb-3"
+          )}
+          href={`${url}/files`}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          <LinkSquare02Icon aria-hidden />
+          {plural(hiddenThreads, "more thread")} on GitHub
+        </a>
+      ) : null}
+      {threadQuery.isError ? (
+        <div className="mb-3">
+          <Message
+            alert
+            busy={threadQuery.isFetching}
+            onRetry={() =>
+              void (threadQuery.hasNextPage
+                ? threadQuery.fetchNextPage()
+                : threadQuery.refetch())
+            }
+            text={formatError(threadQuery.error)}
+          />
+        </div>
+      ) : null}
+    </>
+  );
+
+  const failure = query.isError ? (
+    <Message
+      alert
+      busy={query.isFetching}
+      onRetry={() =>
+        void (query.hasNextPage ? query.fetchNextPage() : query.refetch())
+      }
+      text={formatError(query.error)}
+    />
+  ) : null;
+
+  const renderFile = (file: CodePullRequestFile) => (
+    <Patch
+      act={act}
+      file={file}
+      pullRequest={pullRequest}
+      threads={byPath.get(file.path) ?? NO_THREADS}
+      tinted={order !== null}
+    />
+  );
+
+  if (order) {
     return (
-      <div className="space-y-2" role="status">
-        <span className="sr-only">Loading files…</span>
-        {SKELETON_ROWS.map((row) => (
-          <div className="skeleton-shimmer h-10 rounded-xl" key={row} />
-        ))}
-      </div>
+      <FilesInOrder
+        before={before}
+        failure={failure}
+        files={files}
+        headSha={headSha}
+        order={order}
+        query={query}
+        renderFile={renderFile}
+      />
     );
   }
 
@@ -250,55 +393,13 @@ export function PullRequestFiles({
               <div className="skeleton-shimmer h-40 rounded-xl" />
             </div>
           ) : null}
-          {query.isError ? (
-            <Message
-              alert
-              busy={query.isFetching}
-              onRetry={() =>
-                void (query.hasNextPage
-                  ? query.fetchNextPage()
-                  : query.refetch())
-              }
-              text={formatError(query.error)}
-            />
-          ) : null}
+          {failure}
           {files.length === 0 && !query.isError ? (
             <Message text="No changed files" />
           ) : null}
         </>
       }
-      before={
-        <>
-          {hiddenThreads > 0 ? (
-            <a
-              className={cn(
-                buttonVariants({ size: "sm", variant: "outline" }),
-                "mb-3"
-              )}
-              href={`${url}/files`}
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              <LinkSquare02Icon aria-hidden />
-              {plural(hiddenThreads, "more thread")} on GitHub
-            </a>
-          ) : null}
-          {threadQuery.isError ? (
-            <div className="mb-3">
-              <Message
-                alert
-                busy={threadQuery.isFetching}
-                onRetry={() =>
-                  void (threadQuery.hasNextPage
-                    ? threadQuery.fetchNextPage()
-                    : threadQuery.refetch())
-                }
-                text={formatError(threadQuery.error)}
-              />
-            </div>
-          ) : null}
-        </>
-      }
+      before={before}
       fileState={fileState}
       files={files}
       more={more}
@@ -313,14 +414,7 @@ export function PullRequestFiles({
           void query.fetchNextPage();
         }
       }}
-      renderFile={(file) => (
-        <Patch
-          act={act}
-          file={file}
-          pullRequest={pullRequest}
-          threads={byPath.get(file.path) ?? NO_THREADS}
-        />
-      )}
+      renderFile={renderFile}
       scroller={scroller}
       threads={byPath}
     />
@@ -597,11 +691,13 @@ function Patch({
   file,
   pullRequest,
   threads,
+  tinted,
 }: {
   act: Act;
   file: CodePullRequestFile;
   pullRequest: CodePullRequestDetail;
   threads: CodePullRequestThread[];
+  tinted: boolean;
 }) {
   const { can, headSha, url } = pullRequest;
 
@@ -648,13 +744,15 @@ function Patch({
   return (
     <>
       {hunks?.map(({ header, parts }) => (
-        <PullRequestDiffHunk header={header} key={header}>
+        <PullRequestDiffHunk header={header} key={header} tinted={tinted}>
           {parts.flatMap(({ rows, target, threads: here }) => [
             <FileDiff
               key={`${rows[0]?.old}:${rows[0]?.cur}`}
               newFile={file.status === "added"}
               onComment={can.comment ? openLine : undefined}
               rows={rows}
+              variant={tinted ? "tinted" : "stripe"}
+              wrap={tinted}
             />,
             ...here.map(renderThread),
             target ? (
@@ -691,13 +789,22 @@ function Patch({
 export function PullRequestDiffHunk({
   children,
   header,
+  tinted = false,
 }: {
   children: ReactNode;
   header: string;
+  tinted?: boolean;
 }) {
   return (
     <div>
-      <p className="truncate bg-muted px-4 py-1 font-mono text-muted-foreground text-xs sm:pl-20">
+      <p
+        className={cn(
+          "truncate px-4 py-1 font-mono text-xs sm:pl-20",
+          tinted
+            ? "bg-diff-hunk-bg text-diff-hunk"
+            : "bg-muted text-muted-foreground"
+        )}
+      >
         {header}
       </p>
       {children}

@@ -190,6 +190,7 @@ const MEMBER_ROUTES = new Set([
   "POST /v1/automations/:automationId/webhook-secret",
   "POST /v1/automations/draft",
   "POST /v1/client-errors",
+  "POST /v1/code/github/pull-requests/:number/reading-order",
   "POST /v1/code/sessions/:sessionId/simulator-grant",
   "POST /v1/composio/toolkits/:toolkitSlug/connect",
   "POST /v1/composio/toolkits/:toolkitSlug/disconnect",

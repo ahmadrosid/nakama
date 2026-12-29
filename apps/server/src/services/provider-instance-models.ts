@@ -72,14 +72,6 @@ export function modelExistsOnInstance(
     return isCompatibleModelId(trimmed, instance.customModels);
   }
 
-  if (instance.type === "opencode_go" && trimmed.startsWith("opencode-go/")) {
-    if (instance.customModels?.length) {
-      return findCustomModel(instance.customModels, trimmed) !== undefined;
-    }
-
-    return true;
-  }
-
   if (
     (instance.type === "openai" ||
       instance.type === "chatgpt" ||

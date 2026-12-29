@@ -286,6 +286,7 @@ import {
   fetchNetraModelLimits,
   fetchNetraModels,
   fetchOllamaModels,
+  fetchOpenCodeGoModels,
   fetchRemoteOpenAIModels,
   getModelsForProviderInstance,
   isCostEstimated,
@@ -4804,6 +4805,22 @@ export class AgentService {
       );
     }
 
+    if (request.provider === "opencode_go") {
+      const baseUrl = defaultDiscoveryBaseUrl("opencode_go")!;
+
+      const entries = await fetchOpenCodeGoModels(apiKey);
+
+      return discoveredModels(
+        "opencode_go",
+        entries,
+        probeModels("opencode_go", "OpenCode Go", entries, {
+          apiKey,
+          baseUrl,
+        }),
+        { baseUrl }
+      );
+    }
+
     const isNetra = request.provider === "netra";
 
     const baseUrl = isNetra
@@ -4918,17 +4935,19 @@ export class AgentService {
       const fetchedEntries =
         instance.type === "ollama"
           ? await fetchOllamaModels(baseUrl, apiKey)
-          : instance.type === "netra"
-            ? (await fetchNetraModels(apiKey, instance.baseUrl)).map(
-                (entry) => ({
-                  ...entry,
-                  ...instance.customModels?.find(
-                    (saved) => saved.id === entry.id
-                  ),
-                  name: entry.name,
-                })
-              )
-            : await fetchRemoteOpenAIModels(baseUrl, apiKey);
+          : instance.type === "opencode_go"
+            ? await fetchOpenCodeGoModels(apiKey)
+            : instance.type === "netra"
+              ? (await fetchNetraModels(apiKey, instance.baseUrl)).map(
+                  (entry) => ({
+                    ...entry,
+                    ...instance.customModels?.find(
+                      (saved) => saved.id === entry.id
+                    ),
+                    name: entry.name,
+                  })
+                )
+              : await fetchRemoteOpenAIModels(baseUrl, apiKey);
 
       const entries =
         instance.type === "command_code"
@@ -7140,12 +7159,12 @@ export class AgentService {
 
   /**
    * The provider for one Nakama Desktop model call: this install's provider
-   * for the model, billed to the org and member, with the org's quota hold
+   * for the model, or its default model when none is named, billed to the org and member, with the org's quota hold
    * and a recorder that counts each call against the org's monthly limits.
    * Null when no provider is set up; a 404 when the model is not here.
    */
   async desktopModelHarness(input: {
-    model: string;
+    model?: string;
     orgId: string;
     userId: string;
   }): Promise<{
@@ -7169,6 +7188,7 @@ export class AgentService {
 
     if (
       resolved &&
+      input.model &&
       !(
         (!requested || requested.providerId === resolved.instance.id) &&
         modelExistsOnInstance(

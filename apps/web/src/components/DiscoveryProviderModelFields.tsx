@@ -18,6 +18,7 @@ export function DiscoveryProviderModelFields({
   form: ReturnType<typeof useProviderSetupForm>;
 }) {
   const netra = form.selectedProvider === "netra";
+  const openCodeGo = form.selectedProvider === "opencode_go";
 
   return (
     <CustomProviderFields
@@ -38,7 +39,7 @@ export function DiscoveryProviderModelFields({
       onBaseUrlChange={form.handleBaseUrlChange}
       onCustomModelsChange={form.handleCustomModelsChange}
       onDisplayNameChange={form.handleDisplayNameChange}
-      remoteProvider={netra ? "netra" : undefined}
+      remoteProvider={netra ? "netra" : openCodeGo ? "opencode_go" : undefined}
       showModelsEditor={canConnect}
     />
   );

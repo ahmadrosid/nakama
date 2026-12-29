@@ -1,15 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { CatalogModelsBrowseList } from "@/components/CatalogModelsBrowseList";
+import type { ModelListRow } from "@/components/ModelListEditor";
 import { client } from "@/lib/client";
 import { validateBaseUrlInput } from "@/lib/models";
 import { queryKeys } from "@/lib/query-keys";
 
-export interface RemoteModelRow {
+export interface RemoteModelRow extends ModelListRow {
   id: string;
   name: string;
-  supportsThinking?: boolean;
-  supportsVision?: boolean;
 }
 
 type RemoteBrowseSelectHandler = (row: RemoteModelRow) => void;
@@ -28,7 +27,7 @@ interface RemoteModelsBrowseListProps {
   multiSelect?: boolean;
   onAddMany?: (rows: RemoteModelRow[]) => void;
   onSelect: RemoteBrowseSelectHandler;
-  provider?: "ollama" | "openai_compatible" | "netra";
+  provider?: "ollama" | "openai_compatible" | "netra" | "opencode_go";
   providerId?: string;
 }
 
@@ -141,12 +140,43 @@ export function RemoteModelsBrowseList({
           name: entry.name?.trim() || entry.id,
         };
 
+        if (entry.default !== undefined) {
+          row.default = entry.default;
+        }
+
+        if (entry.contextWindow !== undefined) {
+          row.contextWindow = entry.contextWindow;
+        }
+
+        if (entry.maxOutputTokens !== undefined) {
+          row.maxOutputTokens = entry.maxOutputTokens;
+        }
+
         if (entry.supportsThinking !== undefined) {
           row.supportsThinking = entry.supportsThinking;
         }
 
         if (entry.supportsVision !== undefined) {
           row.supportsVision = entry.supportsVision;
+        }
+
+        if (entry.inputPerMillionUsd !== undefined) {
+          row.inputPerMillionUsd = entry.inputPerMillionUsd;
+        }
+
+        if (entry.outputPerMillionUsd !== undefined) {
+          row.outputPerMillionUsd = entry.outputPerMillionUsd;
+        }
+
+        if (
+          "cachedInputPerMillionUsd" in entry &&
+          entry.cachedInputPerMillionUsd !== undefined
+        ) {
+          row.cachedInputPerMillionUsd = entry.cachedInputPerMillionUsd;
+        }
+
+        if ("recommendedApi" in entry && entry.recommendedApi !== undefined) {
+          row.recommendedApi = entry.recommendedApi;
         }
 
         return row;

@@ -25,7 +25,6 @@ import {
   validateBaseUrlInput,
   validateCustomModelsInput,
   validateDisplayNameInput,
-  validateOpenCodeGoModelsInput,
   validateOpenRouterModelsInput,
   validateShortlistCapabilityModelsInput,
 } from "@/lib/models";
@@ -288,7 +287,9 @@ export function useProviderInstanceCard({
       providerType === "netra" ? null : validateDisplayNameInput(editLabel);
 
     const baseUrlError =
-      providerType === "netra" ? null : validateBaseUrlInput(editBaseUrl);
+      providerType === "netra" || providerType === "opencode_go"
+        ? null
+        : validateBaseUrlInput(editBaseUrl);
 
     const modelsError = validateCustomModelsInput(manageModels);
 
@@ -327,9 +328,7 @@ export function useProviderInstanceCard({
       ? validateOpenRouterModelsInput(manageModels)
       : isShortlistBrowse
         ? validateShortlistCapabilityModelsInput(manageModels)
-        : providerType === "opencode_go"
-          ? validateOpenCodeGoModelsInput(manageModels)
-          : validateCustomModelsInput(manageModels);
+        : validateCustomModelsInput(manageModels);
 
     if (modelsError) {
       setDialogError(modelsError);

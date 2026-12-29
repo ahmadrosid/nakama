@@ -193,6 +193,16 @@ export function validateCustomModels<Entries>(
       model.outputPerMillionUsd = outputPerMillionUsd;
     }
 
+    const recommendedApi = record.recommendedApi;
+
+    if (
+      recommendedApi === "chat-completions" ||
+      recommendedApi === "messages" ||
+      recommendedApi === "responses"
+    ) {
+      model.recommendedApi = recommendedApi;
+    }
+
     result.push(model);
   }
 

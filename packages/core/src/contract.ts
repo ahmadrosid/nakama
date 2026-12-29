@@ -636,6 +636,21 @@ export interface CodePullRequestFilesResponse {
   status: CodePullRequestStatus;
 }
 
+/** A pull request with more files has no reading order. */
+export const CODE_READING_ORDER_MAX_FILES = 60;
+
+export interface CodePullRequestReadingStep {
+  explanation: string;
+  /** Paths of the changed files to read in this step. */
+  files: string[];
+  title: string;
+}
+
+export interface CodePullRequestReadingOrderResponse {
+  status: CodePullRequestStatus | "no-model";
+  steps: CodePullRequestReadingStep[];
+}
+
 export interface CodeBranch {
   name: string;
   updatedAt: string;
@@ -3278,6 +3293,8 @@ export interface CustomModelEntry {
   maxOutputTokens?: number;
   name?: string;
   outputPerMillionUsd?: number;
+  /** Upstream wire protocol reported by model discovery, when a provider mixes protocols. */
+  recommendedApi?: "chat-completions" | "messages" | "responses";
   supportsThinking?: boolean;
   supportsVision?: boolean;
 }
@@ -3398,7 +3415,8 @@ export interface DiscoverModelsRequest {
     | "openai_compatible"
     | "fireworks"
     | "netra"
-    | "cloudflare";
+    | "cloudflare"
+    | "opencode_go";
   providerId?: string;
 }
 

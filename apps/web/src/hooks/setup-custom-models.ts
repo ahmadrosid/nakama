@@ -3,7 +3,6 @@ import { isDiscoveryModelProvider } from "@nakama/core/discovery-providers";
 import type { ModelListRow } from "@/components/ModelListEditor";
 import { normalizeModelListRows } from "@/components/model-list-editor.shared";
 import {
-  getModelDisplayName,
   isShortlistCapabilityProvider,
   type SelectedProvider,
 } from "@/lib/models";
@@ -51,13 +50,5 @@ export function setupCustomModels({
           ? normalizeModelListRows(openRouterModels)
           : isShortlistCapabilityProvider(selectedProvider)
             ? normalizeModelListRows(shortlistModels)
-            : selectedProvider === "opencode_go" && modelToSave
-              ? normalizeModelListRows([
-                  {
-                    default: true,
-                    id: modelToSave,
-                    name: getModelDisplayName(filteredModels, modelToSave),
-                  },
-                ])
-              : undefined;
+            : undefined;
 }

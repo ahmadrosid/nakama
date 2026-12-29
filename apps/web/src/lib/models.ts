@@ -432,42 +432,6 @@ export function defaultOllamaSetupBaseUrl(hostMode: OllamaHostMode): string {
     : OLLAMA_LOCAL_DEFAULT_BASE_URL;
 }
 
-const OPENCODE_GO_MODEL_ID_PATTERN = /^opencode-go\/[\w.-]+$/;
-
-function validateOpenCodeGoModelId(model: string): string | null {
-  const trimmed = model.trim();
-
-  if (!trimmed) {
-    return null;
-  }
-
-  if (!OPENCODE_GO_MODEL_ID_PATTERN.test(trimmed)) {
-    return "Use opencode-go/model format, e.g. opencode-go/kimi-k2.7-code";
-  }
-
-  return null;
-}
-
-export function validateOpenCodeGoModelsInput(
-  models: Array<{ id: string }>
-): string | null {
-  const listError = validateCustomModelsInput(models);
-
-  if (listError) {
-    return listError;
-  }
-
-  for (const row of models) {
-    const idError = validateOpenCodeGoModelId(row.id);
-
-    if (idError) {
-      return idError;
-    }
-  }
-
-  return null;
-}
-
 export type ShortlistCapabilityProvider = Extract<
   SelectedProvider,
   "cerebras" | "cloudflare" | "fireworks"
@@ -626,7 +590,6 @@ export function buildCreateProviderRequest(options: {
       "cloudflare",
       "fireworks",
       "ollama",
-      "opencode_go",
       // Catalog providers keep a list the user changed in Add.
       "openai",
       "anthropic",

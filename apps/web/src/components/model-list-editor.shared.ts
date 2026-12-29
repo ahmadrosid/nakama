@@ -67,6 +67,10 @@ export function normalizeModelListRows(
       entry.maxOutputTokens = row.maxOutputTokens;
     }
 
+    if (row.recommendedApi !== undefined) {
+      entry.recommendedApi = row.recommendedApi;
+    }
+
     return [entry];
   });
 }

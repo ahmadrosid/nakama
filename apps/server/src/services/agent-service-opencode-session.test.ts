@@ -73,7 +73,9 @@ describe("AgentService OpenCode Go session routing", () => {
 
     expect(fetchMock).toHaveBeenCalled();
     expect(
-      seenUrls.some((url) => url.startsWith("https://opencode.ai/zen/go/"))
+      seenUrls.some((url) =>
+        url.startsWith("https://opencode.ai/inference/go/")
+      )
     ).toBe(true);
     // Every call in the turn carries the chat's own ID, not a fresh random one
     // per harness build (title generation included).

@@ -44,7 +44,6 @@ apps/platform/discord/src/test-helpers.ts: TS2352
 apps/platform/slack/src/socket.test.ts: TS2352
 apps/platform/slack/src/socket.test.ts: TS2352
 apps/platform/slack/src/socket.test.ts: TS2352
-apps/platform/slack/src/socket.test.ts: TS2352
 apps/platform/slack/src/test-helpers.ts: TS2352
 apps/platform/teams/src/test-helpers.ts: TS2352
 apps/platform/telegram/src/attachments.test.ts: TS2352
@@ -113,7 +112,6 @@ apps/server/src/providers/nakama-cloud/sign-in.test.ts: TS2741
 apps/server/src/providers/openai-compatible/index.llm.test.ts: TS2322
 apps/server/src/providers/openai-compatible/index.test.ts: TS2739
 apps/server/src/providers/openai/stream.test.ts: TS2345
-apps/server/src/providers/opencode-go/index.test.ts: TS2769
 apps/server/src/providers/opencode-go/index.test.ts: TS2769
 apps/server/src/services/agent-group-store.test.ts: TS2769
 apps/server/src/services/agent-service-regression-rerun.test.ts: TS2322

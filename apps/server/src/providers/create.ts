@@ -279,6 +279,7 @@ function createProvider(options: CreateProviderOptions): ProviderClient {
     case "opencode_go":
       return createOpenCodeGoProvider({
         apiKey: options.apiKey,
+        customModels: options.instance?.customModels,
         model,
         sessionId: options.sessionId,
       });

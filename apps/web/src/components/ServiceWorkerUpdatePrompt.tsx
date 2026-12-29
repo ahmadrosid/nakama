@@ -42,7 +42,7 @@ function updateLabel(version: string | null): string {
   return version ? `Nakama ${version} is ready.` : "A new version is ready.";
 }
 
-/** Sits above the account menu in the profile rail. */
+/** Sits by the account menu, in the profile rail and the Code mode sidebar. */
 export function ServiceWorkerUpdateRailButton() {
   const { applyUpdate, updateReady, version } = useServiceWorkerUpdateState();
 

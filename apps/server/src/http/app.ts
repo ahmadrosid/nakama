@@ -45,6 +45,7 @@ import { registerGithubPullRequestCompareRoutes } from "./routes/github-pull-req
 import { registerGithubPullRequestConflictRoutes } from "./routes/github-pull-request-conflicts";
 import { registerGithubPullRequestCreateRoutes } from "./routes/github-pull-request-create";
 import { registerGithubPullRequestDetailRoutes } from "./routes/github-pull-request-detail";
+import { registerGithubPullRequestReadingOrderRoutes } from "./routes/github-pull-request-reading-order";
 import { registerGithubPullRequestRoutes } from "./routes/github-pull-requests";
 import { registerGithubRepositoryRoutes } from "./routes/github-repositories";
 import { registerInternalAutomationRoutes } from "./routes/internal-automations";
@@ -524,6 +525,7 @@ export function createHonoApp(options: ServerOptions) {
   registerGithubPullRequestConflictRoutes(app);
   registerGithubPullRequestCreateRoutes(app);
   registerGithubPullRequestDetailRoutes(app);
+  registerGithubPullRequestReadingOrderRoutes(app, options);
   registerGithubIssueRoutes(app);
   registerComposioRoutes(app, options);
   registerPlatformOrgRoutes(app, options);

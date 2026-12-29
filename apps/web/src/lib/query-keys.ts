@@ -105,6 +105,11 @@ export const queryKeys = {
     ["codePullRequestCreate", path] as const,
   codePullRequestFiles: (path: string, number: number, headSha: string) =>
     ["codePullRequestFiles", path, number, headSha] as const,
+  codePullRequestReadingOrder: (
+    path: string,
+    number: number,
+    headSha: string
+  ) => ["codePullRequestReadingOrder", path, number, headSha] as const,
   codePullRequestReload: (path: string, number: number) =>
     ["codePullRequestReload", path, number] as const,
   codePullRequestThreads: (path: string, number: number) =>

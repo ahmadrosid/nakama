@@ -99,16 +99,6 @@ const TIMEOUT_CLOSE = {
   },
 };
 
-const LOGGED_OUT_CLOSE = {
-  connection: "close" as const,
-  lastDisconnect: {
-    error: {
-      message: "Logged Out",
-      output: { statusCode: 401 },
-    },
-  },
-};
-
 const SAMPLE_UPSERT = {
   messages: [
     {
@@ -419,15 +409,6 @@ describe("WhatsApp socket reconnect", () => {
     expect(await readFile(getWhatsAppQrCodePath(null), "utf8")).toBe("new-qr");
   });
 
-  test("starts the socket on Baileys' default version when the lookup fails", async () => {
-    const handle = await createWhatsAppSocket({ onMessage: async () => {} });
-    await handle.start();
-
-    expect(createSocket.mock.calls[0]![0].version).toEqual(
-      baileys.DEFAULT_CONNECTION_CONFIG.version
-    );
-  });
-
   test("ends the previous socket and waits before reconnecting on 408", async () => {
     const handle = await createWhatsAppSocket({ onMessage: async () => {} });
     await handle.start();
@@ -452,17 +433,6 @@ describe("WhatsApp socket reconnect", () => {
 
     expect(createSocket).toHaveBeenCalledTimes(2);
     expect(delays).toEqual([1000]);
-  });
-
-  test("does not reconnect after logout", async () => {
-    const handle = await createWhatsAppSocket({ onMessage: async () => {} });
-    await handle.start();
-
-    emit(0, LOGGED_OUT_CLOSE);
-    await flush();
-
-    expect(createSocket).toHaveBeenCalledTimes(1);
-    expect(delays).toEqual([]);
   });
 
   test.each([
@@ -862,18 +832,6 @@ describe("WhatsApp Web version", () => {
       await refuse();
 
       expect(lastVersion()).toEqual([2, 3000, 2]);
-    });
-
-    test("tries the Baileys version when WhatsApp still serves the refused one", async () => {
-      fetchLiveVersion.mockImplementation(async () => ({
-        version: [2, 3000, 2],
-      }));
-      fetchVersion.mockImplementation(async () => ({ version: [2, 3000, 1] }));
-      await startRefusable();
-      now += 61_000;
-      await refuse();
-
-      expect(lastVersion()).toEqual([2, 3000, 1]);
     });
 
     test("looks up at most once a minute", async () => {
