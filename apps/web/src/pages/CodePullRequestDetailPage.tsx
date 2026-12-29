@@ -471,7 +471,7 @@ function PullRequest({ number, path }: { number: number; path: string }) {
         title={`${repository} · #${number}`}
       >
         <div className="shrink-0 px-4 pt-5 sm:px-6">
-          <div className="mx-auto max-w-3xl">
+          <div className="mx-auto max-w-6xl">
             {query.isError ? (
               <p className="mb-3 text-destructive text-sm" role="alert">
                 {formatError(query.error)}

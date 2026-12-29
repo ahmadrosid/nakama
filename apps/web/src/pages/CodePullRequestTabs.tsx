@@ -161,25 +161,17 @@ export function TabBody({
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const { order } = useReadingOrder(path, pullRequest, tab === "files");
 
-  // Files by folder takes the full width and hides the task box.
-  const column = tab !== "files" || order !== null;
+  // Files by folder hides the task box, to give the diff the height.
+  const showTaskBox = tab !== "files" || order !== null;
 
   return (
     <>
       <div
-        className={cn(
-          "min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-4 [container-type:size] sm:px-6",
-          // A gutter on each side keeps the column in line with the title.
-          column && "[scrollbar-gutter:stable_both-edges]"
-        )}
+        // A gutter on each side keeps the tabs in the middle, like the title.
+        className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-4 [container-type:size] [scrollbar-gutter:stable_both-edges] sm:px-6"
         ref={setScroller}
       >
-        <div
-          className={cn(
-            "grid items-start gap-y-6",
-            column && "mx-auto max-w-3xl"
-          )}
-        >
+        <div className="mx-auto grid max-w-6xl items-start gap-y-6">
           <div className="min-w-0">
             {tab === "conversation" && scroller ? (
               <PullRequestConversation
@@ -222,15 +214,15 @@ export function TabBody({
         </div>
       </div>
       {isLight ? null : (
-        <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6" hidden={!column}>
-          <div className="mx-auto max-w-3xl">
+        <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6" hidden={!showTaskBox}>
+          <div className="mx-auto max-w-6xl">
             <SessionComposer
               context={`Pull request: ${pullRequest.url}`}
               contextFile={descriptionFile("Pull request", pullRequest)}
               placeholder="Ask about this pull request…"
               projectPath={path}
               prompts={order ? NO_PROMPTS : SESSION_PROMPTS}
-              shortcuts={column}
+              shortcuts={showTaskBox}
             />
           </div>
         </div>

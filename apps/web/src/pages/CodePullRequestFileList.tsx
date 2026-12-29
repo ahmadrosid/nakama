@@ -60,10 +60,10 @@ export function FileList({
   );
 
   return (
-    <div className="min-w-0 @4xl:sticky @4xl:top-0">
+    <div className="min-w-0 @3xl:sticky @3xl:top-0">
       <Button
         aria-expanded={shown}
-        className="@4xl:hidden"
+        className="@3xl:hidden"
         onClick={() => setShown(!shown)}
         size="sm"
         type="button"
@@ -75,7 +75,7 @@ export function FileList({
       <nav
         aria-label="Changed files"
         className={cn(
-          "space-y-2 text-sm @4xl:mt-0 @4xl:block",
+          "space-y-2 text-sm @3xl:mt-0 @3xl:block",
           shown ? "mt-3" : "hidden"
         )}
       >
@@ -85,7 +85,7 @@ export function FileList({
           placeholder="Filter files"
           value={filter}
         />
-        <div className="space-y-2 @4xl:max-h-[calc(100cqh-5.5rem)] @4xl:overflow-y-auto">
+        <div className="space-y-2 @3xl:max-h-[calc(100cqh-5.5rem)] @3xl:overflow-y-auto">
           {[...folders].map(([folder, rows]) => (
             <details className="group" key={folder} open>
               <summary
