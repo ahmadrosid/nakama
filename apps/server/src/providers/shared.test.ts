@@ -5,7 +5,11 @@ import type {
   LlmToolDefinition,
   ToolCall,
 } from "@nakama/core";
-import { NakamaApiError, ProviderStreamInterruptedError } from "@nakama/core";
+import {
+  NakamaApiError,
+  PROVIDER_UNAVAILABLE_CODE,
+  ProviderStreamInterruptedError,
+} from "@nakama/core";
 import {
   buildProviderHttpError,
   dropEmptyToolEnumMembers,
@@ -18,9 +22,9 @@ import {
   type ProviderJsonRecord,
   parseJsonRecord,
   readRecord,
-  readSseEvents,
   sanitizeToolCallHistory,
 } from "./shared";
+import { readSseEvents } from "./sse";
 import { streamFromChunks } from "./test-helpers";
 
 describe("provider shared helpers", () => {
@@ -273,6 +277,10 @@ describe("buildProviderHttpError", () => {
     expect(buildProviderHttpError("OpenAI", 403, "").status).toBe(400);
     expect(buildProviderHttpError("OpenAI", 429, "").status).toBe(502);
     expect(buildProviderHttpError("OpenAI", 500, "").status).toBe(502);
+    expect(buildProviderHttpError("OpenAI", 503, "").code).toBe(
+      PROVIDER_UNAVAILABLE_CODE
+    );
+    expect(buildProviderHttpError("OpenAI", 429, "").code).toBeUndefined();
   });
 
   test("maps an account refusal sent with another status to 400", () => {

@@ -23,6 +23,7 @@ import {
   isValidTimezone,
   MODEL_CONNECTION_CLOSED_MESSAGE,
   NakamaApiError,
+  ProviderStalledError,
   ProviderStreamInterruptedError,
 } from "@nakama/core";
 import { z } from "zod";
@@ -152,6 +153,8 @@ const TRUNCATED_TOOL_CALL_ERROR =
 
 interface StreamHandlers {
   onChunk: (delta: string) => void;
+  /** The provider failed or stayed silent, and the same request runs again. */
+  onProviderRetry?: () => void;
   onSubAgentActivity?: (event: {
     parentToolCallId: string;
     label: string;
@@ -1186,12 +1189,15 @@ async function runConversation(
       if (
         ((error instanceof NakamaApiError &&
           error.status >= 500 &&
-          !(error instanceof ProviderStreamInterruptedError)) ||
+          !(error instanceof ProviderStreamInterruptedError) &&
+          // The adapter already sent it a second time.
+          !(error instanceof ProviderStalledError)) ||
           isTransientConnectionError(error)) &&
         !transientRetried &&
         !signal?.aborted
       ) {
         transientRetried = true;
+        handlers?.onProviderRetry?.();
         await new Promise((resolve) =>
           setTimeout(resolve, PROVIDER_RETRY_DELAY_MS)
         );
@@ -1673,6 +1679,7 @@ async function generateReply(
 
           handlers.onChunk(delta);
         },
+        onRetry: () => handlers.onProviderRetry?.(),
         onThinking: (delta) => {
           if (signal?.aborted) {
             return;

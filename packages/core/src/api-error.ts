@@ -41,6 +41,9 @@ export class NakamaApiError extends Error {
  */
 export const CHATGPT_SIGN_IN_EXPIRED_CODE = "chatgpt_sign_in_expired";
 
+/** The model provider is down or silent. The same message can work later. */
+export const PROVIDER_UNAVAILABLE_CODE = "provider_unavailable";
+
 export const CHAT_RETRY_PROMPT_UNAVAILABLE_CODE =
   "chat_retry_prompt_unavailable";
 
@@ -61,6 +64,16 @@ export class ProviderStreamInterruptedError extends NakamaApiError {
   constructor(message: string) {
     super(message, 502);
     this.name = "ProviderStreamInterruptedError";
+  }
+}
+
+/** The provider sent nothing before its deadline, also after a retry. */
+export class ProviderStalledError extends NakamaApiError {
+  constructor(message: string) {
+    super(message, 504, undefined, undefined, {
+      code: PROVIDER_UNAVAILABLE_CODE,
+    });
+    this.name = "ProviderStalledError";
   }
 }
 

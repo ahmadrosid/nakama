@@ -90,6 +90,7 @@ import {
   isAwaitingModelResponse,
   parseGroupCreatedResult,
   parseProfileCreatedResult,
+  silentTurnMessage,
 } from "@/lib/chat-stream";
 import {
   buildGenerateImageToolState,
@@ -781,6 +782,7 @@ function AssistantTurn({
       {showAwaiting && !segments.some((segment) => segment.kind === "work") ? (
         <TurnAwaitingElapsed startedAt={turnStartedAt} />
       ) : null}
+      <SilentModelNotice active={workStreamActive} messages={turnMessages} />
       <TurnQuestionnaire
         actionsDisabled={actionsDisabled}
         answers={questionnaireAnswers}
@@ -1335,6 +1337,47 @@ function TurnAwaitingElapsed({ startedAt }: { startedAt?: string | null }) {
     >
       {formatElapsedSeconds(elapsedSeconds)}
     </span>
+  );
+}
+
+const SLOW_REPLY_MS = 15_000;
+
+function SilentModelNotice({
+  active,
+  messages,
+}: {
+  active: boolean;
+  messages: ChatListItem[];
+}) {
+  const silent = active ? silentTurnMessage(messages) : null;
+
+  // The key restarts the wait for each model request.
+  return silent ? (
+    <SlowReplyNotice
+      key={silent.id}
+      retrying={silent.providerRetrying === true}
+    />
+  ) : null;
+}
+
+/** Says a silent model is slow, or that its request runs again. */
+function SlowReplyNotice({ retrying }: { retrying: boolean }) {
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), SLOW_REPLY_MS);
+
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  return (
+    <p className="text-[13px] text-muted-foreground empty:hidden" role="status">
+      {retrying
+        ? "No response yet. Trying again…"
+        : slow
+          ? "The AI is taking longer than usual…"
+          : null}
+    </p>
   );
 }
 

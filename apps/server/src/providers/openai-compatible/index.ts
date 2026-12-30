@@ -15,6 +15,7 @@ import {
   fetchWithoutIdleTimeout,
   normalizeBaseUrl,
   ProviderStreamInterruptedError,
+  resolveChatFirstTokenTimeoutMs,
 } from "@nakama/core";
 import OpenAI from "openai";
 import {
@@ -38,8 +39,8 @@ import {
   type ProviderJsonRecord,
   readProviderString,
   readRecord,
-  readSseEvents,
 } from "../shared";
+import { readSseEvents } from "../sse";
 import {
   BrokenToolCallError,
   canBreakToolCalls,
@@ -47,6 +48,7 @@ import {
   mustHoldText,
   retryBrokenToolCalls,
 } from "./broken-tool-call";
+import { retrySilentRequest, silenceLimits } from "./silent-request";
 
 /** The upstream reason inside a stream `error` payload, when it names one. */
 function readStreamErrorMessage(error: ProviderJsonRecord | string): string {
@@ -65,6 +67,8 @@ export interface OpenAICompatibleProviderOptions {
   /** Gives the `max_tokens` sent on each chat request. Unset, or a result of
    * undefined, leaves the provider default. */
   resolveMaxOutputTokens?: () => Promise<number | undefined>;
+  /** Netra only: the silence allowed on each try, in milliseconds. */
+  silenceLimitsMs?: number[];
   supportsThinking: boolean;
   /** `responses` targets `/responses`; anything else stays on `/chat/completions`. */
   wireApi?: WireApi;
@@ -195,24 +199,41 @@ export function createOpenAICompatibleProvider(
         });
       }
 
+      const isNetra = options.providerName === "netra";
+
       return retryBrokenToolCalls(() =>
-        streamChatCompletion({
-          apiKey,
-          baseUrl,
-          handlers,
-          label,
-          messages: input.messages,
-          model,
-          netra: options.providerName === "netra",
-          provider: options.providerName ?? "openai_compatible",
-          resolveMaxOutputTokens: options.resolveMaxOutputTokens,
-          signal: input.signal,
-          system: input.system,
-          thinking: options.supportsThinking
-            ? input.providerOptions?.thinking
-            : undefined,
-          tools: input.tools,
-        })
+        retrySilentRequest(
+          (signal, onData) =>
+            streamChatCompletion({
+              apiKey,
+              baseUrl,
+              handlers,
+              label,
+              messages: input.messages,
+              model,
+              netra: isNetra,
+              onData,
+              provider: options.providerName ?? "openai_compatible",
+              resolveMaxOutputTokens: options.resolveMaxOutputTokens,
+              signal,
+              system: input.system,
+              thinking: options.supportsThinking
+                ? input.providerOptions?.thinking
+                : undefined,
+              tools: input.tools,
+            }),
+          {
+            label,
+            // Other endpoints can be a local model, which reads a long prompt
+            // for minutes before it sends anything.
+            limitsMs: isNetra
+              ? (options.silenceLimitsMs ??
+                silenceLimits(resolveChatFirstTokenTimeoutMs()))
+              : [],
+            onRetry: handlers.onRetry,
+            signal: input.signal,
+          }
+        )
       );
     },
   };
@@ -470,6 +491,8 @@ async function streamChatCompletion(options: {
   netra?: boolean;
   provider: string;
   handlers: StreamChatHandlers;
+  /** Called on each stream event, also one that shows nothing. */
+  onData: () => void;
   signal?: AbortSignal;
 }): Promise<ChatCompletionResult> {
   const requestBody: OpenAI.Chat.ChatCompletionCreateParamsStreaming = {
@@ -557,6 +580,8 @@ async function streamChatCompletion(options: {
   };
 
   const ended = await readSseEvents(response.body, ({ data, event }) => {
+    options.onData();
+
     // SAFETY: The upstream payload is validated or constructed by the provider adapter before this conversion.
     const payload = JSON.parse(data) as {
       error?: ProviderJsonRecord | string;
