@@ -276,6 +276,7 @@ export interface StoredSessionSummaryRecord {
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;
+  worktree: { project: string; root: string } | null;
 }
 
 export interface StoredLlmUsageStatsRecord {
@@ -1580,6 +1581,21 @@ export interface DatabaseAdapter {
 
   listSessions(): Promise<StoredSessionRecord[]>;
   listSessionsForUser(userId: string): Promise<StoredSessionRecord[]>;
+  listSessionsInFolder(
+    folder: string
+  ): Promise<
+    Pick<
+      StoredSessionRecord,
+      | "branchMessageIndex"
+      | "channel"
+      | "codingProjectRoot"
+      | "codingWorkspaceRoot"
+      | "id"
+      | "orgId"
+      | "parentSessionId"
+      | "userId"
+    >[]
+  >;
 
   listSkillProposals(
     orgId: string,

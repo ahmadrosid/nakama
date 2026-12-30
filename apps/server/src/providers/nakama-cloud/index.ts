@@ -131,8 +131,13 @@ const streamEventSchema = z.discriminatedUnion("type", [
     type: z.literal("toolEnd"),
   }),
   z.object({ data: resultSchema, type: z.literal("result") }),
+  z.object({ type: z.literal("retry") }),
   z.object({
-    data: z.object({ message: z.string(), status: z.number() }),
+    data: z.object({
+      code: z.string().optional(),
+      message: z.string(),
+      status: z.number(),
+    }),
     type: z.literal("error"),
   }),
 ]);
@@ -165,6 +170,12 @@ function replay(event: LlmStreamEvent, handlers: StreamChatHandlers): void {
   switch (event.type) {
     case "chunk": {
       handlers.onChunk(event.data);
+
+      return;
+    }
+
+    case "retry": {
+      handlers.onRetry?.();
 
       return;
     }
@@ -272,7 +283,7 @@ export function createNakamaCloudProvider(
 
     const response = await post(
       "/v1/llm/chat",
-      JSON.stringify({ ...rest, model: options.model }),
+      JSON.stringify({ ...rest, model: options.model, retryEvents: true }),
       signal
     );
 
@@ -308,7 +319,13 @@ export function createNakamaCloudProvider(
 
         if (event?.type === "error") {
           void reader.cancel();
-          throw new NakamaApiError(event.data.message, event.data.status);
+          throw new NakamaApiError(
+            event.data.message,
+            event.data.status,
+            undefined,
+            undefined,
+            { code: event.data.code }
+          );
         }
 
         if (event) {

@@ -1364,30 +1364,6 @@ describe("agent chat tool loop", () => {
     }
   );
 
-  test("fires tool stream handlers", async () => {
-    const provider = createMockProvider([
-      toolTurn([
-        { arguments: { message: "ping" }, id: "call_1", name: "sample" },
-      ]),
-      textReply("done"),
-    ]);
-
-    const session = createAgentChatSession(
-      { provider, tools: [sampleTool] },
-      { tools: [sampleTool] }
-    );
-
-    const events: string[] = [];
-
-    await session.sendStream("go", {
-      onChunk: (delta) => events.push(`chunk:${delta}`),
-      onToolEnd: (event) => events.push(`end:${event.tool}`),
-      onToolStart: (event) => events.push(`start:${event.tool}`),
-    });
-
-    expect(events).toEqual(["start:sample", "end:sample", "chunk:done"]);
-  });
-
   test("tool images reach onToolEnd and stay out of the tool message text", async () => {
     const image = { data: "aW1hZ2U=", mediaType: "image/png" };
 

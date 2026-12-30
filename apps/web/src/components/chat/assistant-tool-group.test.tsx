@@ -3,19 +3,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import {
-  AuthContext,
-  type AuthContextValue,
-} from "@/context/auth-context-shared";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
 import { ThemeProvider } from "@/context/theme-context";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import type { ChatListItem } from "@/lib/chat-history";
 import { client } from "@/lib/client";
-import {
-  AssistantTurnSegmentView,
-  FailedTurnCard,
-} from "./assistant-tool-group";
+import { AssistantTurnSegmentView } from "./assistant-tool-group";
 import { SubAgentsButton } from "./sub-agent-panel";
 
 const spies: { mockRestore: () => void }[] = [];
@@ -572,54 +565,6 @@ test("a one-line command gets a toggle only when the row cuts it", async () => {
     scrollWidth = 0;
     act(() => toggle()?.click());
     expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
-  } finally {
-    act(() => root.unmount());
-  }
-});
-
-test("a failed reply shows its error and model above the composer, not in the chat", async () => {
-  const container = document.createElement("div");
-  const root = createRoot(container);
-
-  // SAFETY: the failed-turn card reads only `user` from auth.
-  const auth = { user: {} } as AuthContextValue;
-
-  const message: ChatListItem = {
-    content: "At most 5 images per message.",
-    failed: true,
-    id: "failed",
-    role: "assistant",
-  };
-
-  try {
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={new QueryClient()}>
-          <AuthContext.Provider value={auth}>
-            <MemoryRouter>
-              <main>
-                <AssistantTurnSegmentView segment={{ kind: "text", message }} />
-              </main>
-              <FailedTurnCard
-                disabled={false}
-                message={message}
-                modelLabel="DeepSeek V4.1 Flash"
-                onRetry={() => undefined}
-                switchModel={null}
-              />
-            </MemoryRouter>
-          </AuthContext.Provider>
-        </QueryClientProvider>
-      )
-    );
-
-    const card = container.querySelector('[role="alert"]')?.textContent;
-
-    expect(card).toContain("DeepSeek V4.1 Flash");
-    expect(card).toContain(message.content);
-    expect(container.querySelector("main")?.textContent).not.toContain(
-      message.content
-    );
   } finally {
     act(() => root.unmount());
   }

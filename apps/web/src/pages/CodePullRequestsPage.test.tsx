@@ -250,8 +250,9 @@ test("rows show before their checks, and the checks come with the full reply", a
       ?.closest("tr")
   );
 
-  const [, checks, , changes] = row.querySelectorAll("td");
+  const [title, checks, , changes] = row.querySelectorAll("td");
 
+  expect(title?.textContent).toContain(pullRequest(9, null).author);
   expect(checks?.textContent).toBe("");
   expect(changes?.textContent).toBe("");
 

@@ -10,7 +10,12 @@ import { Link } from "react-router-dom";
 import { ProviderSettingsCard } from "@/components/settings/ProviderSettingsCard";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { client } from "@/lib/client";
-import { setCodeWorktree, useCodeWorktree } from "@/lib/code-mode";
+import {
+  setCodeGroups,
+  setCodeWorktree,
+  useCodeGroups,
+  useCodeWorktree,
+} from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -118,6 +123,7 @@ export function CodeModeSettings() {
   const [formError, setFormError] = useState<string | null>(null);
   const [addProviderOpen, setAddProviderOpen] = useState(false);
   const worktree = useCodeWorktree();
+  const grouped = useCodeGroups();
 
   return (
     <div className="mx-auto max-w-150 space-y-6 py-1">
@@ -168,6 +174,13 @@ export function CodeModeSettings() {
             aria-label="Worktree for each session"
             checked={worktree}
             onCheckedChange={setCodeWorktree}
+          />
+        </SettingRow>
+        <SettingRow label="Group sessions by worktree">
+          <Switch
+            aria-label="Group sessions by worktree"
+            checked={grouped}
+            onCheckedChange={setCodeGroups}
           />
         </SettingRow>
       </SettingsGroup>

@@ -13,6 +13,11 @@ import {
 } from "@nakama/core";
 import { unzipSync, zipSync } from "fflate";
 import {
+  acpMcpServerFor,
+  clearAcpToolAccess,
+  setAcpToolAccess,
+} from "../../providers/acp/acp-mcp-tools";
+import {
   createNakamaDataExport,
   MAX_IMPORT_ARCHIVE_BYTES,
   MAX_IMPORT_ENTRIES,
@@ -1099,6 +1104,58 @@ describe("data portability routes", () => {
 
     expect(response.status).toBe(200);
     expect(calls).toEqual(["release:changed", "reopen"]);
+  });
+
+  test("a restore does not wait for an ACP agent's open tools request", async () => {
+    const { app, session } = await createAdminApp();
+    await writeFile(join(getUserConfigDir(), "config.ini"), "original");
+
+    const archive = (
+      await createNakamaDataExport({ rootDir: getUserConfigDir() })
+    ).data;
+
+    const chat = "org_test:restore-chat";
+    setAcpToolAccess(chat, [], {});
+    const url = acpMcpServerFor(chat).env[0]?.value ?? "";
+
+    const ask = async (method: string, params = {}) => {
+      const response = await app.fetch(
+        new Request(url, {
+          body: JSON.stringify({ id: 1, jsonrpc: "2.0", method, params }),
+          headers: { "Content-Type": "application/json" },
+          method: "POST",
+        })
+      );
+
+      return response.json();
+    };
+
+    try {
+      const list = await ask("tools/list");
+
+      const wait = ask("nakama/tools_change", {
+        listed: list.result._meta.toolsMark,
+      });
+
+      const response = await app.fetch(
+        new Request("http://localhost:4310/v1/platform/data/import/restore", {
+          body: JSON.stringify({
+            confirm: true,
+            data: archive.toString("base64"),
+          }),
+          headers: session.headers({
+            "Content-Type": "application/json",
+            "X-CSRF-Token": session.csrfToken,
+          }),
+          method: "POST",
+        })
+      );
+
+      expect(response.status).toBe(200);
+      expect((await wait).result).toEqual({ changed: null });
+    } finally {
+      clearAcpToolAccess(chat);
+    }
   });
 
   test("platform restore reopens a released database when clearing plugin workers fails", async () => {

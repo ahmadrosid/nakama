@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import {
   type AgentChatSession,
   type AgentDependencies,
@@ -396,6 +396,7 @@ import {
 import { automationRefusal } from "./automation-profile-access";
 import type { AutomationRunner } from "./automation-runner";
 import { BackgroundJobs, withJobsNote } from "./background-jobs";
+import { assertFolderFree, gitRoot, worktreeName } from "./code-folders";
 import { CodeTurnChanges } from "./code-git";
 import { CodePermissions } from "./code-permissions";
 import type { CodeTerminalService } from "./code-terminals";
@@ -4421,6 +4422,10 @@ export class AgentService {
     record: StoredSessionRecord,
     orgId: string
   ): Promise<void> {
+    if (record.codingWorkspaceRoot) {
+      await assertFolderFree(record.codingWorkspaceRoot);
+    }
+
     if (record.closedAt) {
       // No lock: a sub_agent turn already holds its parent's. A user's message
       // to a closed child can race one sub_agent call past the cap, as before.
@@ -4581,15 +4586,27 @@ export class AgentService {
     orgId: string,
     profile: StoredProfileRecord,
     sessionKey: string,
-    { replace }: { replace: boolean }
+    { replace, sessionId }: { replace: boolean; sessionId: string }
   ): Promise<void> {
     if (!replace && hasAcpToolAccess(sessionKey)) {
       return;
     }
 
-    const tools = await this.resolveProfileTools(profile, "acp_draft", {
+    let tools = await this.resolveProfileTools(profile, "acp_draft", {
       userId: null,
     });
+
+    // The chat's own list ends with this tool. Without it here, every chat
+    // that adopts a draft would have a changed list.
+    if (
+      tools.length > 0 &&
+      !platformToolsOff(profile, turnPolicy("acp_draft").tools)
+    ) {
+      tools = [
+        ...tools,
+        createReadSessionHistoryTool(this.db, orgId, sessionId),
+      ];
+    }
 
     // A turn may have built the chat while the tools resolved.
     if (!replace && hasAcpToolAccess(sessionKey)) {
@@ -4650,6 +4667,7 @@ export class AgentService {
 
     await this.registerAcpProfileTools(orgId, profile, sessionKey, {
       replace: false,
+      sessionId,
     });
 
     return acpOptionsForProfile(profile, sessionKey);
@@ -4657,7 +4675,11 @@ export class AgentService {
 
   private async acpDraftOptions(orgId: string, profile: StoredProfileRecord) {
     const key = acpDraftKey(orgId, profile.id);
-    await this.registerAcpProfileTools(orgId, profile, key, { replace: true });
+    // A draft has no session yet. The chat's own tools replace these.
+    await this.registerAcpProfileTools(orgId, profile, key, {
+      replace: true,
+      sessionId: key,
+    });
 
     return acpOptionsForProfile(profile, key);
   }
@@ -7397,9 +7419,24 @@ export class AgentService {
       tools
     );
 
-    return shared || publishedTools
-      ? JSON.stringify([shared, skills, publishedTools])
-      : skills;
+    // A shared agent's servers are part of `shared`.
+    const mcpServers =
+      this.mcpService && !shared
+        ? await this.db.listMcpServersForProfile(profileId)
+        : [];
+
+    // Every open chat keeps this, and the MCP schemas in it can be large.
+    return createHash("sha256")
+      .update(
+        JSON.stringify([
+          shared,
+          skills,
+          publishedTools,
+          tools.map((tool) => tool.id),
+          mcpServers.map((server) => [server.id, server.cachedTools]),
+        ])
+      )
+      .digest("base64url");
   }
 
   private async publishedToolRevisionForRecords(
@@ -7490,6 +7527,23 @@ export class AgentService {
   /** Check access with `getCodeSession` first. */
   getCodeTurnFiles(sessionId: string): Promise<CodeSessionTurnFile[] | null> {
     return this.db.getSessionTurnFiles(sessionId);
+  }
+
+  async isFolderRunning(root: string): Promise<boolean> {
+    for (const sessionId of sessionTurnRegistry.activeSessionIds()) {
+      const folder = (await this.db.getSession(sessionId))?.codingWorkspaceRoot;
+      const real = folder && existsSync(folder) ? await realpath(folder) : "";
+
+      if (real === root) {
+        return true;
+      }
+
+      if (real.startsWith(`${root}${sep}`) && (await gitRoot(real)) === root) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   /** True while any chat works in this folder. */
@@ -9495,6 +9549,12 @@ function toSessionSummary(
     sortPosition: session.sortPosition,
     title: session.title,
     updatedAt: session.updatedAt,
+    worktree: session.worktree
+      ? {
+          name: worktreeName(session.worktree.root, session.worktree.project),
+          path: session.worktree.root,
+        }
+      : null,
   };
 }
 

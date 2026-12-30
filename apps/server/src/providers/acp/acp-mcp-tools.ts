@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type * as acp from "@agentclientprotocol/sdk";
 import { executeToolCall } from "@nakama/agent";
 import {
@@ -10,7 +10,11 @@ import {
 import { DEFAULT_SERVER_PORT } from "@nakama/core/runtime";
 import { z } from "zod";
 import { readRecord } from "../shared";
-import { ACP_MCP_BRIDGE_SOURCE } from "./acp-mcp-bridge";
+import { settlesWithin } from "./acp-agent-process";
+import {
+  ACP_MCP_BRIDGE_SOURCE,
+  ACP_TOOLS_CHANGE_METHOD,
+} from "./acp-mcp-bridge";
 
 /**
  * Nakama tools reach an ACP agent over MCP. The agent starts a small stdio
@@ -27,6 +31,33 @@ interface ToolAccess {
 }
 
 const accessByToken = new Map<string, ToolAccess>();
+
+/** What the agent behind a token knows of its tool list. */
+interface ToolListing {
+  /** The list the agent last read, as its bridge reports it. */
+  listed?: string;
+  /** A list the agent did not read in time. No later turn waits for it. */
+  skipped?: string;
+  /** Each ends one open wait of a bridge. */
+  waits: Set<() => void>;
+  /** Ends a turn's wait for the agent to read the list again. */
+  whenListed?: PromiseWithResolvers<void>;
+}
+
+const listingByToken = new Map<string, ToolListing>();
+
+function listingFor(token: string): ToolListing {
+  const listing = listingByToken.get(token) ?? { waits: new Set() };
+  listingByToken.set(token, listing);
+
+  return listing;
+}
+
+/** The bridge asks again after this, so a dead bridge leaves no wait behind. */
+const TOOLS_CHANGE_WAIT_MS = 2 * 60_000;
+
+/** An agent that ignores the change must not hold the turn for longer. */
+const TOOLS_RELIST_TIMEOUT_MS = 3000;
 
 const tokenBySessionKey = new Map<string, string>();
 
@@ -220,10 +251,122 @@ export function setAcpToolAccess(
   tools: ToolDefinition[],
   context: ToolContext
 ): void {
-  accessByToken.set(tokenFor(sessionKey), {
+  const token = tokenFor(sessionKey);
+
+  accessByToken.set(token, {
     context,
     tools: tools.filter((tool) => !ACP_NATIVE_TOOL_NAMES.has(tool.name)),
   });
+
+  // A running agent reads its list again only when it is told to.
+  endToolsWaits(token);
+}
+
+function endToolsWaits(token: string): void {
+  for (const end of listingByToken.get(token)?.waits ?? []) {
+    end();
+  }
+}
+
+/** A data restore waits for open requests, and a bridge's wait is one of them. */
+export function endAllAcpToolsWaits(): void {
+  for (const token of listingByToken.keys()) {
+    endToolsWaits(token);
+  }
+}
+
+function mcpToolList({ tools }: ToolAccess) {
+  return tools.map((tool) => ({
+    description: tool.description,
+    inputSchema: tool.parameters ?? { properties: {}, type: "object" as const },
+    name: tool.name,
+  }));
+}
+
+function toolListMark(access: ToolAccess): string {
+  return createHash("sha256")
+    .update(JSON.stringify(mcpToolList(access)))
+    .digest("base64url");
+}
+
+const toolsChangeParamsSchema = z.object({
+  listed: z.string(),
+  told: z.string().optional(),
+});
+
+/** The mark of a list the bridge has not passed on yet, or null after a while. */
+async function waitForToolsChange(
+  token: string,
+  { listed, told }: z.infer<typeof toolsChangeParamsSchema>,
+  signal?: AbortSignal
+): Promise<string | null> {
+  const listing = listingFor(token);
+
+  const currentMark = () => {
+    const access = accessByToken.get(token);
+
+    return access ? toolListMark(access) : null;
+  };
+
+  const news = () => {
+    const mark = currentMark();
+
+    return mark === listed || mark === told ? null : mark;
+  };
+
+  listing.listed = listed;
+
+  if (listed === currentMark()) {
+    listing.whenListed?.resolve();
+    listing.whenListed = undefined;
+  }
+
+  if (!(news() || signal?.aborted)) {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const end = () => resolve();
+
+    listing.waits.add(end);
+    signal?.addEventListener("abort", end, { once: true });
+
+    try {
+      await settlesWithin(promise, TOOLS_CHANGE_WAIT_MS);
+    } finally {
+      listing.waits.delete(end);
+      signal?.removeEventListener("abort", end);
+    }
+  }
+
+  return news();
+}
+
+/**
+ * Waits until a running agent has read a changed tool list, so the turn that
+ * follows can use it. Returns at once when the list is the one it knows.
+ */
+export async function acpToolsListed(sessionKey: string): Promise<void> {
+  const token = tokenBySessionKey.get(sessionKey);
+  const access = token ? accessByToken.get(token) : undefined;
+  const listing = token ? listingByToken.get(token) : undefined;
+
+  if (!(access && listing?.listed)) {
+    return;
+  }
+
+  const mark = toolListMark(access);
+
+  if (mark === listing.listed || mark === listing.skipped) {
+    return;
+  }
+
+  listing.whenListed ??= Promise.withResolvers();
+
+  if (
+    !(await settlesWithin(listing.whenListed.promise, TOOLS_RELIST_TIMEOUT_MS))
+  ) {
+    // Not every agent reads the list again. Do not hold its next turns too.
+    listing.skipped = mark;
+    listing.whenListed = undefined;
+  }
 }
 
 /**
@@ -260,6 +403,8 @@ export function clearAcpToolAccess(sessionKey: string): void {
   if (token) {
     accessByToken.delete(token);
     tokenBySessionKey.delete(sessionKey);
+    endToolsWaits(token);
+    listingByToken.delete(token);
   }
 }
 
@@ -288,14 +433,17 @@ export const acpMcpRequestSchema = z.object({
 
 export type AcpMcpRequest = z.infer<typeof acpMcpRequestSchema>;
 
-/** The three result shapes this server returns. Each is an MCP method's reply. */
+/** The result shapes this server returns. Each is one method's reply. */
 type McpResult =
+  | { changed: string | null }
   | {
-      capabilities: { tools: Record<string, never> };
+      capabilities: { tools: { listChanged: true } };
       protocolVersion: string;
       serverInfo: { name: string; version: string };
     }
   | {
+      /** The bridge reports this mark once the agent has the list. */
+      _meta: { toolsMark: string };
       tools: Array<{
         description: string;
         inputSchema: JsonSchema;
@@ -335,7 +483,9 @@ const imageResultSchema = z.looseObject({
 /** Answers one MCP request from the agent for the chat that owns `token`. */
 export async function handleAcpMcpRequest(
   token: string,
-  request: AcpMcpRequest
+  request: AcpMcpRequest,
+  /** Ends an open wait when the bridge goes away. */
+  signal?: AbortSignal
 ): Promise<AcpMcpReply> {
   const access = accessByToken.get(token);
 
@@ -352,24 +502,42 @@ export async function handleAcpMcpRequest(
     case "initialize":
       return {
         body: rpcResult(request.id, {
-          capabilities: { tools: {} },
+          capabilities: { tools: { listChanged: true } },
           protocolVersion: MCP_PROTOCOL_VERSION,
           serverInfo: { name: "nakama", version: "1.0.0" },
         }),
         kind: "reply",
       };
 
-    case "tools/list":
+    case "tools/list": {
+      const toolsMark = toolListMark(access);
+
+      // The first read is part of the agent's start. The bridge reports each
+      // later one, after the agent has it.
+      listingFor(token).listed ??= toolsMark;
+
       return {
         body: rpcResult(request.id, {
-          tools: access.tools.map((tool) => ({
-            description: tool.description,
-            inputSchema: tool.parameters ?? { properties: {}, type: "object" },
-            name: tool.name,
-          })),
+          _meta: { toolsMark },
+          tools: mcpToolList(access),
         }),
         kind: "reply",
       };
+    }
+
+    // Only the bridge calls this. It turns the answer into the MCP notification.
+    case ACP_TOOLS_CHANGE_METHOD: {
+      const params = toolsChangeParamsSchema.safeParse(request.params);
+
+      return {
+        body: params.success
+          ? rpcResult(request.id, {
+              changed: await waitForToolsChange(token, params.data, signal),
+            })
+          : rpcError(request.id, -32_602, "The listed mark is missing."),
+        kind: "reply",
+      };
+    }
 
     case "tools/call":
       return {

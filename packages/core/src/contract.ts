@@ -1,4 +1,5 @@
 import type { LoadAttachmentBytes } from "./attachments/content";
+import { cutIndex } from "./channels/message-format";
 import type { DiscoverModelsProvider } from "./discovery-providers";
 import type {
   OrgPluginLifecycleState,
@@ -1068,6 +1069,38 @@ export interface CodeSessionChangesResponse {
   removed: number;
   /** Null when the last turn was not measured, such as in a folder without Git. */
   turn: CodeSessionTurnChanges | null;
+}
+
+export interface CodeSessionFolderResponse {
+  branch: string | null;
+  isGit: boolean;
+  project: string;
+  worktree: string | null;
+}
+
+export type CodeFolderTarget =
+  | { projectPath: string }
+  | { projectPath: string; worktree: string }
+  | { sessionId: string };
+
+export interface CodeLocalBranch {
+  commitsNotInMain: number | null;
+  head: string;
+  name: string;
+  openIn: string | null;
+}
+
+export interface CodeBranchesResponse {
+  branches: CodeLocalBranch[];
+  changedFiles: string[];
+  changedFilesCount: number;
+  current: string | null;
+  main: string | null;
+  running: boolean;
+}
+
+export interface CodeBranchCommitsResponse {
+  titles: string[];
 }
 
 export interface CodeSessionDiffResponse {
@@ -2398,6 +2431,58 @@ export interface SessionSummary {
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;
+  worktree?: CodeSessionWorktree | null;
+}
+
+export function cleanWorktreeName(text: string): string {
+  const [line = ""] = text.trim().split(/[\r\n]/, 1);
+
+  const words =
+    line
+      .normalize("NFC")
+      .toLowerCase()
+      .match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
+
+  const name = words.join("-");
+
+  return name.length > 40
+    ? name.slice(0, cutIndex(name, 40)).replace(/-+$/, "")
+    : name;
+}
+
+export interface CodeWorktree {
+  absolutePath: string;
+  branch: string | null;
+  missing: boolean;
+  name: string;
+  running: boolean;
+  sessionCount: number;
+}
+
+export interface CodeWorktreesResponse {
+  worktrees: CodeWorktree[];
+}
+
+export interface CodeWorktreeStatusResponse {
+  branch: string | null;
+  changedFiles: string[];
+  changedFilesCount: number;
+  commitsOnNoBranch: number;
+  missing: boolean;
+  running: boolean;
+  sessionCount: number;
+  snapshot: string;
+  submodules: boolean;
+}
+
+export interface RemoveCodeWorktreeResponse {
+  /** The chats that went with it. */
+  sessionIds: string[];
+}
+
+export interface CodeSessionWorktree {
+  name: string;
+  path: string;
 }
 
 /**
@@ -2532,6 +2617,8 @@ export type StreamEvent =
       sessionId?: string;
     }
   | { type: "usage"; usage: ChatUsage }
+  /** The provider failed or stayed silent, and the same request runs again. */
+  | { type: "provider_retry" }
   | {
       type: "done";
       reply: string;
@@ -4693,6 +4780,8 @@ export interface GenerateChatInput {
 
 export interface StreamChatHandlers {
   onChunk: (delta: string) => void;
+  /** The provider sent nothing, and the same request runs again. */
+  onRetry?: () => void;
   onThinking?: (delta: string) => void;
   onToolEnd?: (event: {
     toolCallId: string;

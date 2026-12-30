@@ -17,6 +17,7 @@ import {
 } from "./acp-agent-process";
 import { isEditInsideFolder } from "./acp-edit-policy";
 import {
+  acpToolsListed,
   type CodexMcpCalls,
   isClaudeMcpToolPermission,
   isNakamaToolPermission,
@@ -168,6 +169,8 @@ export function createAcpProvider(options: AcpProviderOptions): ProviderClient {
       ]
         .filter(Boolean)
         .join("\n\n");
+
+      await acpToolsListed(live.key);
 
       // A stop until here has no prompt to cancel.
       input.signal?.throwIfAborted();
