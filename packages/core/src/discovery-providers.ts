@@ -64,6 +64,20 @@ export const DISCOVERY_MODEL_PROVIDERS: ReadonlySet<ProviderName> =
     "zhipu_cn",
   ]);
 
+// Provider values accepted by the one-shot POST /v1/models/discover request
+// when no saved instance is given. Different from DISCOVERY_MODEL_PROVIDERS
+// above, which lists stored instance types whose model lists refresh live.
+export const DISCOVER_MODELS_PROVIDERS = [
+  "ollama",
+  "openai_compatible",
+  "fireworks",
+  "netra",
+  "cloudflare",
+  "opencode_go",
+] as const;
+
+export type DiscoverModelsProvider = (typeof DISCOVER_MODELS_PROVIDERS)[number];
+
 // Region-default base URLs. Families with split platforms (intl / CN) list
 // one entry per variant; single-platform providers may omit an entry and
 // declare their URL in the server factory instead.
