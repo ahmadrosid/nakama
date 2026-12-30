@@ -44,7 +44,7 @@ import {
   VideoAiIcon,
 } from "hugeicons-react";
 import type { MouseEvent, ReactNode } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Message,
@@ -195,6 +195,7 @@ function ReconnectChatgptButton({
         className={PRIMARY_ACTION_CLASS}
         nativeButton={false}
         render={<Link to={PAGE_PATHS.providers} />}
+        size="sm"
       >
         Reconnect ChatGPT
       </Button>
@@ -210,6 +211,7 @@ function ReconnectChatgptButton({
           setDialogError(null);
           setOpen(true);
         }}
+        size="sm"
         type="button"
       >
         Reconnect ChatGPT
@@ -260,45 +262,57 @@ function failedTurnTitle(
 function FailedTurnReason({
   canReconnect,
   message,
-  modelLabel,
 }: {
   canReconnect: boolean;
   message: ChatListItem;
-  modelLabel: string | null;
 }) {
   if (message.failedCode === CHATGPT_SIGN_IN_EXPIRED_CODE) {
     return canReconnect ? null : (
-      <p className="text-[13px] text-muted-foreground">
-        Ask an admin to reconnect it.
-      </p>
-    );
-  }
-
-  if (message.failedCode === PROVIDER_UNAVAILABLE_CODE) {
-    return (
-      <div className="text-[13px] text-muted-foreground">
-        <p>
-          This is a temporary problem on the provider's side. Your message is
-          saved.
-        </p>
-        <details>
-          <summary className="w-fit cursor-pointer">Details</summary>
-          <p className="break-words font-mono">
-            {modelLabel ? `${modelLabel}: ` : null}
-            {message.content}
-          </p>
-        </details>
-      </div>
+      <p className="text-muted-foreground">Ask an admin to reconnect it.</p>
     );
   }
 
   return (
     <p
-      className="truncate font-mono text-[13px] text-muted-foreground"
+      className="truncate font-mono text-muted-foreground"
       title={message.content || undefined}
     >
       {message.content || "The model did not respond."}
     </p>
+  );
+}
+
+function FailedTurnActions({
+  canReconnect,
+  disabled,
+  onRetry,
+  switchModel,
+}: {
+  canReconnect: boolean;
+  disabled: boolean;
+  onRetry: () => void;
+  switchModel: ReactNode;
+}) {
+  return (
+    <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+      {switchModel}
+      <Button
+        className={canReconnect ? undefined : PRIMARY_ACTION_CLASS}
+        disabled={disabled}
+        onClick={onRetry}
+        size="sm"
+        type="button"
+        variant={canReconnect ? "outline" : "default"}
+      >
+        <Refresh04Icon aria-hidden />
+        Retry
+      </Button>
+      {canReconnect ? (
+        <ReconnectChatgptButton
+          onReconnected={disabled ? undefined : onRetry}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -323,49 +337,77 @@ export function FailedTurnCard({
   const { user } = useAuth();
   const signInExpired = message.failedCode === CHATGPT_SIGN_IN_EXPIRED_CODE;
   const canReconnect = signInExpired && user?.isPlatformAdmin === true;
+  const unavailable = message.failedCode === PROVIDER_UNAVAILABLE_CODE;
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsId = useId();
 
   const title = failedTurnTitle(message.failedCode, modelLabel);
 
   return (
     <section
       aria-label={title}
-      className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] border border-border bg-background py-3 pr-3 pl-4 shadow-xs"
+      className="mb-2 flex flex-wrap items-center gap-x-2 rounded-xl border border-border bg-background py-1.5 pr-1.5 pl-3 text-[13px]"
     >
-      <div
-        className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5"
-        role="alert"
-      >
-        <p className="flex min-w-0 items-start gap-1.5 font-medium text-foreground text-sm">
-          <Alert02Icon
-            aria-hidden
-            className="mt-0.5 size-4 shrink-0 text-destructive"
-          />
-          <span className="min-w-0 break-words">{title}</span>
-        </p>
-        <FailedTurnReason
-          canReconnect={canReconnect}
-          message={message}
-          modelLabel={modelLabel}
-        />
-      </div>
-      <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-        {switchModel}
-        <Button
-          className={canReconnect ? undefined : PRIMARY_ACTION_CLASS}
-          disabled={disabled}
-          onClick={onRetry}
-          type="button"
-          variant={canReconnect ? "outline" : "default"}
+      <Alert02Icon
+        aria-hidden
+        className="size-4 shrink-0 text-red-700 dark:text-destructive"
+      />
+      <div className="flex min-w-0 flex-1 basis-60 flex-wrap items-center gap-x-2">
+        <div
+          className={cn(
+            "flex min-w-0 gap-x-2",
+            unavailable ? "flex-wrap" : "flex-col"
+          )}
+          role="alert"
         >
-          <Refresh04Icon aria-hidden className="size-3.5" />
-          Retry
-        </Button>
-        {canReconnect ? (
-          <ReconnectChatgptButton
-            onReconnected={disabled ? undefined : onRetry}
-          />
+          <p className="min-w-0 break-words font-medium text-foreground">
+            {title}
+          </p>
+          {unavailable ? (
+            <p className="text-muted-foreground">Your message is saved.</p>
+          ) : (
+            <FailedTurnReason canReconnect={canReconnect} message={message} />
+          )}
+        </div>
+        {unavailable ? (
+          <button
+            aria-controls={detailsOpen ? detailsId : undefined}
+            aria-expanded={detailsOpen}
+            className="flex items-center gap-0.5 text-muted-foreground transition-colors hover:text-foreground aria-expanded:text-foreground"
+            onClick={() => setDetailsOpen(!detailsOpen)}
+            type="button"
+          >
+            Details
+            <ArrowDown01Icon
+              aria-hidden
+              className={cn(
+                "size-3.5 shrink-0 transition-transform duration-200",
+                !detailsOpen && "-rotate-90"
+              )}
+            />
+          </button>
         ) : null}
       </div>
+      <FailedTurnActions
+        canReconnect={canReconnect}
+        disabled={disabled}
+        onRetry={onRetry}
+        switchModel={switchModel}
+      />
+      {unavailable && detailsOpen ? (
+        <div
+          className="flex basis-full flex-col gap-1 pt-1 pr-1.5 pb-1.5 pl-6"
+          id={detailsId}
+        >
+          <p className="text-muted-foreground">
+            This is a temporary problem on the provider's side.
+          </p>
+          <p className="min-w-0 break-words font-mono text-foreground">
+            {modelLabel ? `${modelLabel}: ` : null}
+            {message.content}
+          </p>
+        </div>
+      ) : null}
     </section>
   );
 }
