@@ -275,7 +275,7 @@ function buildCompactionPrompt(previousSummary?: string): string {
   return `${anchor}\n\n${SUMMARY_TEMPLATE}`;
 }
 
-export function selectCompactionRange(
+function selectCompactionRange(
   messages: readonly ChatMessage[],
   tailTurns = TAIL_TURNS
 ): CompactionRange {

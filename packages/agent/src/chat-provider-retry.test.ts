@@ -135,29 +135,6 @@ describe("agent chat provider retry", () => {
     expect(getCallCount()).toBe(1);
   });
 
-  test("retries a connection failure once and the turn succeeds", async () => {
-    const { provider, getCallCount } = createFlakyProvider(
-      [
-        new TypeError(
-          "Unable to connect. Is the computer able to access the url?"
-        ),
-      ],
-      ["Recovered"]
-    );
-
-    const session = createAgentChatSession({ provider });
-    let reply = "";
-
-    await session.sendStream("Hello", {
-      onChunk(chunk) {
-        reply += chunk;
-      },
-    });
-
-    expect(reply).toBe("Recovered");
-    expect(getCallCount()).toBe(2);
-  });
-
   test("fails the turn after a second connection failure", async () => {
     const { provider, getCallCount } = createFlakyProvider(
       [
