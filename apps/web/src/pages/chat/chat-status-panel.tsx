@@ -15,7 +15,9 @@ import {
 } from "hugeicons-react";
 import {
   createContext,
+  lazy,
   type ReactNode,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -26,6 +28,7 @@ import {
 } from "react";
 import { useArtifactAttachmentPreviewPanel } from "@/components/chat/use-artifact-attachment-preview-panel";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
+import { CodeArtifactSessionContext } from "@/context/chat-attachment-panel-context-shared";
 import { useAuth } from "@/context/use-auth";
 import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import { useProfileQuery } from "@/hooks/use-app-queries";
@@ -51,8 +54,14 @@ import { groupMessagesIntoTurns } from "@/lib/chat-message-turns";
 import { isMacPlatform, isPrimaryKey } from "@/lib/code-mode";
 import { canManageAgent } from "@/lib/profiles";
 
+// Only code chats have a pull request, so other chats do not load its code.
+const ChatStatusPullRequest = lazy(async () => ({
+  default: (await import("@/pages/chat/chat-status-pull-request"))
+    .ChatStatusPullRequest,
+}));
+
 /** One card of the status panel. The title toggles the body. */
-function ChatStatusSection({
+export function ChatStatusSection({
   aside,
   children,
   defaultOpen = true,
@@ -90,7 +99,7 @@ function ChatStatusSection({
   );
 }
 
-function ChatStatusRow({
+export function ChatStatusRow({
   children,
   icon,
   trailing,
@@ -559,9 +568,16 @@ function ChatStatusBody() {
   );
 
   const ratio = contextUsage ? contextUsageRatio(contextUsage) : 0;
+  const codeSessionId = useContext(CodeArtifactSessionContext);
 
   return (
     <>
+      {codeSessionId ? (
+        <Suspense fallback={null}>
+          <ChatStatusPullRequest sessionId={codeSessionId} />
+        </Suspense>
+      ) : null}
+
       <ChatStatusSection title="Environment">
         <ChatStatusRow
           icon={profile ? <ProfileAvatar profile={profile} size="xxs" /> : null}

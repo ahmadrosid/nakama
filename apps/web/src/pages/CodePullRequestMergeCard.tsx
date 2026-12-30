@@ -1,5 +1,4 @@
 import type {
-  CodePullRequestCheck,
   CodePullRequestDetail,
   CodePullRequestUpdateMethod,
 } from "@nakama/core/contract";
@@ -19,88 +18,25 @@ import { formatError } from "@/lib/client";
 import type { Act, OpenAction } from "@/pages/CodePullRequestActions";
 import {
   CHECK_STATES,
+  type CheckState,
+  countChecks,
   finishedRuns,
   MERGE_LABELS,
   plural,
   readMergeMethod,
   UPDATE_METHODS,
+  verdict,
 } from "@/pages/code-pull-request.shared";
 
 const MAX_FAILED_ROWS = 3;
-
-type State = CodePullRequestCheck["state"] | "waiting";
 
 const WAITING = { className: "text-muted-foreground", icon: CircleIcon };
 
 interface Line {
   key: string;
   runs?: number[];
-  state: State;
+  state: CheckState;
   text: string;
-}
-
-interface Verdict {
-  ready?: boolean;
-  state: State;
-  text: string;
-}
-
-function countChecks(
-  { checks, hiddenCheckStates }: CodePullRequestDetail,
-  ...states: State[]
-) {
-  return states.reduce(
-    (total, state) =>
-      total +
-      (state === "waiting" ? 0 : (hiddenCheckStates[state] ?? 0)) +
-      checks.filter((check) => check.state === state).length,
-    0
-  );
-}
-
-function verdict(pullRequest: CodePullRequestDetail): Verdict {
-  const { base, isDraft, mergeStatus, reviewers } = pullRequest;
-
-  if (isDraft) {
-    return { state: "skipped", text: "Still a draft" };
-  }
-
-  if (mergeStatus === "conflicts") {
-    return { state: "failure", text: `Conflicts with ${base}` };
-  }
-
-  if (mergeStatus === "unknown") {
-    return { state: "waiting", text: "Checking merge status" };
-  }
-
-  const failed = countChecks(pullRequest, "failure");
-
-  if (failed > 0) {
-    return {
-      state: "failure",
-      text: `${plural(failed, "check")} failed`,
-    };
-  }
-
-  if (reviewers.some(({ state }) => state === "changes-requested")) {
-    return { state: "failure", text: "Changes requested" };
-  }
-
-  if (countChecks(pullRequest, "running", "pending") > 0) {
-    return { state: "running", text: "Checks are running" };
-  }
-
-  if (mergeStatus === "blocked") {
-    return { state: "failure", text: "Merge is blocked" };
-  }
-
-  if (mergeStatus === "behind") {
-    return { state: "failure", text: `Behind ${base}` };
-  }
-
-  return mergeStatus === "unstable"
-    ? { state: "cancelled", text: "Some checks did not pass" }
-    : { ready: true, state: "success", text: "Ready to merge" };
 }
 
 function reviewLines({
@@ -198,7 +134,7 @@ function branchLine({ base, mergeStatus }: CodePullRequestDetail): Line {
   }
 }
 
-function StateIcon({ state }: { state: State }) {
+export function StateIcon({ state }: { state: CheckState }) {
   const { className, icon: Icon } =
     state === "waiting" ? WAITING : CHECK_STATES[state];
 
@@ -236,7 +172,7 @@ function MergeAccordion({
   act: Act;
   pullRequest: CodePullRequestDetail;
   ready: boolean;
-  state: State;
+  state: CheckState;
   text: string;
 }) {
   const [toggled, setToggled] = useState<boolean | null>(null);

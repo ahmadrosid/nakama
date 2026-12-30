@@ -2,7 +2,6 @@ import type {
   CodePullRequestAction,
   CodePullRequestCheck,
   CodePullRequestConversationResponse,
-  CodePullRequestDetail,
   CodePullRequestThreadsResponse,
 } from "@nakama/core/contract";
 import { cn } from "@nakama/ui/utils";
@@ -39,6 +38,7 @@ import { TabBar, TabBody } from "@/pages/CodePullRequestTabs";
 import { KeptProvider } from "@/pages/CodePullRequestThread";
 import {
   type ListedPullRequest,
+  pollInterval,
   RepositoryContext,
   useLightFirst,
   useListedPullRequest,
@@ -69,12 +69,6 @@ function pageOf<T>(
 
   return index >= 0 ? index : pages.length - 1;
 }
-
-const MERGE_STATUS_POLL_MS = 3000;
-
-const MERGE_STATUS_TRIES = 5;
-
-const CHECKS_POLL_MS = 30_000;
 
 const ACTION_POLL_MS = 3000;
 
@@ -147,28 +141,6 @@ function ProjectPullRequest({ number }: { number: number }) {
       />
     </Frame>
   );
-}
-
-function pollInterval(
-  pullRequest: CodePullRequestDetail | null | undefined,
-  updates: number
-) {
-  if (pullRequest?.state !== "open") {
-    return false;
-  }
-
-  if (
-    pullRequest.mergeStatus === "unknown" &&
-    updates % MERGE_STATUS_TRIES !== 0
-  ) {
-    return MERGE_STATUS_POLL_MS;
-  }
-
-  return pullRequest.checks.some(
-    ({ state }) => state === "running" || state === "pending"
-  )
-    ? CHECKS_POLL_MS
-    : false;
 }
 
 interface Rerun {
