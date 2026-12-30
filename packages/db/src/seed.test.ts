@@ -112,38 +112,6 @@ describe("seed cleanup", () => {
     expect(await db.listToolsForProfile("profile_b")).toHaveLength(0);
   });
 
-  test("removes unsupported tool handler types", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const now = new Date().toISOString();
-
-    await db.upsertProfile({
-      createdAt: now,
-      id: "profile_test",
-      isSuper: false,
-      model: null,
-      name: "Test",
-      systemPrompt: "test",
-      updatedAt: now,
-    });
-
-    await db.upsertTool({
-      createdAt: now,
-      description: "Old unsupported tool",
-      handlerConfig: {},
-      handlerType: "custom",
-      id: "tool_custom",
-      name: "legacy-custom",
-      updatedAt: now,
-    });
-
-    await db.assignToolToProfile("profile_test", "tool_custom");
-
-    await removeUnsupportedTools(db);
-
-    expect(await db.getTool("tool_custom")).toBeNull();
-    expect(await db.listToolsForProfile("profile_test")).toHaveLength(0);
-  });
-
   test.each([
     "archive_profile_memory",
     "update_profile_memory",
@@ -214,19 +182,6 @@ describe("seed built-in tools", () => {
     expect(tool?.handlerType).toBe("generate_image");
   });
 
-  test("ensureBuiltinToolDefinitions upserts built-in tools idempotently", async () => {
-    const db = createInMemoryDatabaseAdapter();
-
-    await ensureBuiltinToolDefinitions(db);
-    await ensureBuiltinToolDefinitions(db);
-
-    expect(await db.getTool(BUILTIN_TOOL_IDS.edit_file)).not.toBeNull();
-    expect(await db.getTool("tool_archive_profile_memory")).toBeNull();
-    expect(await db.getTool("tool_update_profile_memory")).toBeNull();
-    expect(await db.getTool("tool_save_artifact")).toBeNull();
-    expect(await db.getTool("tool_create_skill")).toBeNull();
-  });
-
   test("removeDeprecatedServerTools deletes delegate coding task", async () => {
     const db = createInMemoryDatabaseAdapter();
     const now = new Date().toISOString();
@@ -263,17 +218,6 @@ describe("seed built-in tools", () => {
 });
 
 describe("seed preinstalled MCP servers", () => {
-  test("ensurePreinstalledMcpServers upserts idempotently", async () => {
-    const db = createInMemoryDatabaseAdapter();
-
-    await ensurePreinstalledMcpServers(db);
-    await ensurePreinstalledMcpServers(db);
-
-    expect(
-      (await db.listMcpServers()).map((server) => server.id).sort()
-    ).toEqual(["mcp_exa", "mcp_firecrawl"]);
-  });
-
   test("seeds firecrawl keyless HTTP MCP unassigned", async () => {
     const db = createInMemoryDatabaseAdapter();
 

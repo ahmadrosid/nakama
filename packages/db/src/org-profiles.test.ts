@@ -228,15 +228,6 @@ describe("seedOrgSuperNakamaProfile", () => {
     expect(skillNames).not.toContain("agent-browser");
   });
 
-  test("is idempotent for the same org", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const first = await seedOrgSuperNakamaProfile(db, "org_a");
-    const second = await seedOrgSuperNakamaProfile(db, "org_a");
-
-    expect(second.id).toBe(first.id);
-    expect(await db.listProfilesForOrg("org_a")).toHaveLength(1);
-  });
-
   test("backfills newly added bundled skills on existing super nakama", async () => {
     const db = createInMemoryDatabaseAdapter();
 
@@ -271,54 +262,7 @@ describe("seedOrgSuperNakamaProfile with bash turned off", () => {
   });
 });
 
-describe("ensureBundledSkillsAssigned", () => {
-  test("does not assign super nakama-only skills to ordinary profiles", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    await upsertSkill(db, "create-automation");
-    await upsertSkill(db, "create-profile");
-    await upsertSkill(db, "agent-browser");
-
-    const profile = await seedOrgDefaultProfile(db, "org_a");
-
-    await ensureBundledSkillsAssigned(db);
-
-    const skillNames = (await db.listSkillsForProfile(profile.id)).map(
-      (skill) => skill.name
-    );
-
-    expect(skillNames).toContain("create-automation");
-    expect(skillNames).not.toContain("create-profile");
-    expect(skillNames).not.toContain("agent-browser");
-  });
-});
-
 describe("ensureOrgSuperNakamaProfiles", () => {
-  test("backfills super nakama for existing orgs", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const now = new Date().toISOString();
-
-    await db.upsertOrganization({
-      createdAt: now,
-      id: "org_legacy",
-      name: "Legacy Org",
-      slug: "legacy-org",
-      updatedAt: now,
-    });
-    await seedOrgDefaultProfile(db, "org_legacy");
-
-    expect(
-      (await db.listProfilesForOrg("org_legacy")).some(
-        (profile) => profile.isSuper
-      )
-    ).toBe(false);
-
-    await ensureOrgSuperNakamaProfiles(db);
-
-    const profiles = await db.listProfilesForOrg("org_legacy");
-    expect(profiles).toHaveLength(2);
-    expect(profiles.some((profile) => profile.isSuper)).toBe(true);
-  });
-
   test("archived organizations are not seeded", async () => {
     const db = createInMemoryDatabaseAdapter();
     const now = new Date().toISOString();

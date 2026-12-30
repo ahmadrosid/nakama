@@ -1,4 +1,5 @@
 import type { LoadAttachmentBytes } from "./attachments/content";
+import type { DiscoverModelsProvider } from "./discovery-providers";
 import type {
   OrgPluginLifecycleState,
   PluginActionAccess,
@@ -3410,13 +3411,7 @@ export interface DiscoverModelsRequest {
   baseUrl?: string;
   hostMode?: OllamaHostMode;
   /** When set, discovery uses the matching remote fetch path (Ollama includes `/api/tags` fallback). */
-  provider?:
-    | "ollama"
-    | "openai_compatible"
-    | "fireworks"
-    | "netra"
-    | "cloudflare"
-    | "opencode_go";
+  provider?: DiscoverModelsProvider;
   providerId?: string;
 }
 

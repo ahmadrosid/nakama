@@ -16,6 +16,7 @@ import type {
   CreateProviderResponse,
   DataImportPreviewResponse,
   DeleteProviderResponse,
+  DiscoverModelsRequest,
   HealthResponse,
   ListAuditEventsParams,
   ListAuditEventsResponse,
@@ -493,13 +494,7 @@ export class SystemClient extends CodeClient {
     baseUrl?: string;
     apiKey?: string;
     providerId?: string;
-    provider?:
-      | "ollama"
-      | "openai_compatible"
-      | "fireworks"
-      | "netra"
-      | "cloudflare"
-      | "opencode_go";
+    provider?: DiscoverModelsRequest["provider"];
     hostMode?: "local" | "cloud";
   }): Promise<ModelsResponse> {
     return this.request<ModelsResponse>("/v1/models/discover", {

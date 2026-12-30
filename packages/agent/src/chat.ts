@@ -880,7 +880,6 @@ async function sendMessage(
     !multimodalTurn;
 
   const providerOptions = buildProviderOptions(dependencies, {
-    multimodalTurn,
     webSearch: hostedWebSearch,
   });
 
@@ -1626,10 +1625,17 @@ async function generateReply(
           turnStartIndex,
         });
 
+  const thinkingOption = providerOptions?.thinking;
+
+  // A tool can add an image mid-turn. Hosted search stops there; thinking stays.
+  const imageOptions = thinkingOption
+    ? { thinking: thinkingOption }
+    : undefined;
+
   const input = {
     messages,
     providerOptions: messagesIncludeUserImages(messages)
-      ? undefined
+      ? imageOptions
       : providerOptions,
     signal,
     system: `${systemPrompt}\n\n${dateLine}`,
@@ -1777,14 +1783,11 @@ async function generateReply(
 
 function buildProviderOptions(
   dependencies: AgentDependencies,
-  options: { webSearch: boolean; multimodalTurn: boolean }
+  options: { webSearch: boolean }
 ): ProviderChatOptions | undefined {
   const base = dependencies.chatOptions;
 
-  const thinking =
-    options.multimodalTurn || !base?.thinking?.enabled
-      ? undefined
-      : base.thinking;
+  const thinking = base?.thinking?.enabled ? base.thinking : undefined;
 
   const webSearch = options.webSearch ? true : undefined;
 
