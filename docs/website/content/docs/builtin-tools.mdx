@@ -198,10 +198,10 @@ export async function run(input, context) {
 
 The contract:
 
-- Nakama invokes `bun` with a built-in runner that imports your module, calls `run`, and prints one JSON value to stdout.
+- Nakama invokes the Bun that runs the server with a built-in runner that imports your module, calls `run`, and prints one JSON value to stdout.
 - A non-zero exit code or non-JSON stdout is returned to the agent as an error message (stderr is included).
 - Calls time out after 30 seconds.
-- Set `NAKAMA_BUN_BIN` before starting Nakama if `bun` is not the right interpreter to invoke on `PATH`.
+- Set `NAKAMA_BUN_BIN` before starting Nakama to use a different Bun.
 
 Parameters and `parallelSafe` are declared in the tool's `handlerConfig` (`handlerConfig.parameters` as a JSON Schema, `handlerConfig.parallelSafe` as a boolean) — not read from the module, since each call is a fresh process. When `parameters` is omitted, the model sees a permissive open object and can pass any arguments.
 

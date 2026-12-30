@@ -413,6 +413,36 @@ describe("plugin runtime", () => {
     expect(result.input).toEqual({ message: "hello" });
   });
 
+  test("actions run on the server's own Bun, not the bun on PATH", async () => {
+    const db = createInMemoryDatabaseAdapter();
+
+    const service = new PluginService(db, configDir, {
+      onHostRequest: async () => null,
+    });
+
+    await service.installPluginPackage(bundle("echoer", echoJs));
+    await enablePlugin(db, "org_a", "echoer", "1.0.0");
+    const path = process.env.PATH;
+
+    try {
+      // A folder with no bun in it.
+      process.env.PATH = configDir;
+
+      const { result } = await service.invokePluginAction({
+        access: "ui",
+        actionKey: "echo",
+        actor: { id: "user_1", role: "member" },
+        input: { message: "hello" },
+        orgId: "org_a",
+        pluginId: "echoer",
+      });
+
+      expect(result).toMatchObject({ input: { message: "hello" } });
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+
   test("bounded plugin failures leave a second plugin usable", async () => {
     const db = createInMemoryDatabaseAdapter();
     const service = new PluginService(db, configDir);
