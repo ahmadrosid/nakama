@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import type { ChatListItem } from "./chat-history";
 import {
   buildWebSearchToolState,
-  extractWebSearchBlocksFromProviderContent,
   parseWebSearchQuery,
   parseWebSearchSourcesFromResult,
 } from "./chat-stream-web-search";
@@ -84,66 +83,6 @@ describe("chat-stream-web-search", () => {
   test("parseWebSearchSourcesFromResult returns empty for malformed payloads", () => {
     expect(parseWebSearchSourcesFromResult(null)).toEqual([]);
     expect(parseWebSearchSourcesFromResult({ unexpected: true })).toEqual([]);
-  });
-
-  test("extractWebSearchBlocksFromProviderContent pairs Anthropic blocks", () => {
-    const blocks = extractWebSearchBlocksFromProviderContent([
-      {
-        id: "srvtool_1",
-        input: { query: "jwt middleware" },
-        name: "web_search",
-        type: "server_tool_use",
-      },
-      {
-        content: [
-          {
-            title: "JWT middleware",
-            type: "web_search_result",
-            url: "https://example.com/jwt",
-          },
-        ],
-        tool_use_id: "srvtool_1",
-        type: "web_search_tool_result",
-      },
-    ]);
-
-    expect(blocks).toHaveLength(1);
-    expect(blocks[0]).toMatchObject({
-      query: "jwt middleware",
-      toolCallId: "srvtool_1",
-    });
-    expect(parseWebSearchSourcesFromResult(blocks[0]?.result)).toHaveLength(1);
-  });
-
-  test("extractWebSearchBlocksFromProviderContent collects OpenAI web_search_call items", () => {
-    const blocks = extractWebSearchBlocksFromProviderContent([
-      {
-        action: {
-          query: "semaglutide diabetes",
-          sources: [
-            { type: "url", url: "https://pubmed.ncbi.nlm.nih.gov/example" },
-          ],
-          type: "search",
-        },
-        id: "ws_1",
-        status: "completed",
-        type: "web_search_call",
-      },
-    ]);
-
-    expect(blocks).toEqual([
-      {
-        query: "semaglutide diabetes",
-        result: {
-          query: "semaglutide diabetes",
-          sources: [
-            { type: "url", url: "https://pubmed.ncbi.nlm.nih.gov/example" },
-          ],
-          type: "search",
-        },
-        toolCallId: "ws_1",
-      },
-    ]);
   });
 
   test("buildWebSearchToolState combines query, sources, and status", () => {
