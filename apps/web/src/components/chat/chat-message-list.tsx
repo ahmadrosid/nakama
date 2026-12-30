@@ -1469,7 +1469,7 @@ function ChatMessageRow({
 
   return (
     <Message
-      className="mr-0 ml-auto min-w-0 max-w-full items-end justify-end overflow-visible"
+      className="mr-0 ml-auto min-w-0 max-w-full items-end justify-end gap-1.5 overflow-visible"
       from="user"
     >
       <UserMessageAttachments message={message} />
@@ -1726,61 +1726,52 @@ function UserMessageAttachments({ message }: { message: ChatListItem }) {
   }
 
   return (
-    <div className="ml-auto flex w-full max-w-sm flex-col gap-2">
-      {message.imageAttachments?.length ? (
-        <div className="flex w-full min-w-0 flex-col gap-2">
-          {message.imageAttachments.map((image, index) =>
-            image.url ? (
-              <div className="space-y-2" key={image.url}>
-                <DocumentAttachmentPreview
-                  document={{
-                    filename: `Image ${index + 1}`,
-                    mediaType: image.mediaType,
-                    url: image.url,
-                  }}
-                />
-                {image.description?.trim() ? (
-                  <p className="whitespace-pre-wrap text-sm">
-                    {image.description.trim()}
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <ImageAttachmentPreview
-                description={image.description}
-                key={image.description}
-              />
-            )
-          )}
-        </div>
-      ) : null}
-      {message.images?.length ? (
-        <div className="flex w-full min-w-0 flex-col gap-2">
-          {message.images.map((image, index) => (
+    <div className="ml-auto flex max-w-full flex-wrap items-end justify-end gap-1.5">
+      {message.imageAttachments?.map((image, index) =>
+        image.url ? (
+          <div
+            className="flex max-w-sm flex-col items-end gap-1.5"
+            key={image.url}
+          >
             <DocumentAttachmentPreview
               document={{
-                attachmentId: /^\/v1\/attachments\/([^/]+)\/content$/.exec(
-                  image.url
-                )?.[1],
                 filename: `Image ${index + 1}`,
                 mediaType: image.mediaType,
                 url: image.url,
               }}
-              key={image.url}
             />
-          ))}
-        </div>
-      ) : null}
-      {otherDocuments.length ? (
-        <div className="flex w-full min-w-0 flex-col gap-2">
-          {otherDocuments.map((document) => (
-            <DocumentAttachmentPreview
-              document={document}
-              key={document.attachmentId ?? document.url ?? document.filename}
-            />
-          ))}
-        </div>
-      ) : null}
+            {image.description?.trim() ? (
+              <p className="whitespace-pre-wrap text-sm">
+                {image.description.trim()}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <ImageAttachmentPreview
+            description={image.description}
+            key={image.description}
+          />
+        )
+      )}
+      {message.images?.map((image, index) => (
+        <DocumentAttachmentPreview
+          document={{
+            attachmentId: /^\/v1\/attachments\/([^/]+)\/content$/.exec(
+              image.url
+            )?.[1],
+            filename: `Image ${index + 1}`,
+            mediaType: image.mediaType,
+            url: image.url,
+          }}
+          key={image.url}
+        />
+      ))}
+      {otherDocuments.map((document) => (
+        <DocumentAttachmentPreview
+          document={document}
+          key={document.attachmentId ?? document.url ?? document.filename}
+        />
+      ))}
     </div>
   );
 }
