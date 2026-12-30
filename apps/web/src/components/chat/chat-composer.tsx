@@ -1727,6 +1727,7 @@ export function RetryModelMenu({
         render={
           <Button
             disabled={disabled || models.length === 0}
+            size="sm"
             type="button"
             variant="ghost"
           />
