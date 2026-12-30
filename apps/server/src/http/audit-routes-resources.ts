@@ -252,6 +252,10 @@ export const RESOURCES_AUDIT_ROUTES: ReadonlyArray<
   ],
   ["POST /v1/platform/plugins/releases", ["plugin.release_install", "plugin"]],
   [
+    "GET /v1/platform/plugins/releases/:pluginId/:version/export",
+    ["plugin.release_export", "plugin", ":pluginId@:version"],
+  ],
+  [
     "DELETE /v1/platform/plugins/releases/:pluginId/:version",
     ["plugin.release_delete", "plugin", ":pluginId@:version"],
   ],
