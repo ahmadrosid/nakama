@@ -7,6 +7,7 @@ import {
 } from "../shared";
 import { asTestFetch, streamFromChunks } from "../test-helpers";
 import { createOpenAICompatibleProvider } from "./index";
+import { silenceLimit } from "./silent-request";
 
 const originalFetch = globalThis.fetch;
 
@@ -198,6 +199,128 @@ describe("Netra Runtime provider", () => {
         { onChunk: () => {} }
       )
     ).rejects.toThrow("before [DONE]");
+  });
+
+  describe("a silent request", () => {
+    const askWith = (
+      responses: Array<(signal?: AbortSignal | null) => Response>,
+      options: { onRetry?: () => void; signal?: AbortSignal } = {},
+      providerName: "netra" | "openai_compatible" = "netra"
+    ) => {
+      const sent = mock(
+        async (_input: RequestInfo | URL, init?: RequestInit) => {
+          const respond = responses[sent.mock.calls.length - 1];
+
+          if (!respond) {
+            throw new Error("Unexpected request.");
+          }
+
+          return respond(init?.signal);
+        }
+      );
+
+      globalThis.fetch = asTestFetch(sent);
+      const chunks: string[] = [];
+
+      const reply = createOpenAICompatibleProvider({
+        apiKey: "test-key",
+        baseUrl: "https://api.netraruntime.com/v1",
+        displayName: "Netra Runtime",
+        model: "deepseek/deepseek-v4.1-flash",
+        providerName,
+        silenceLimitMs: 20,
+        supportsThinking: true,
+      }).streamChat(
+        {
+          messages: [{ content: "Hi", role: "user" }],
+          signal: options.signal,
+          system: "Help",
+        },
+        { onChunk: (text) => chunks.push(text), onRetry: options.onRetry }
+      );
+
+      return { chunks, reply, sent };
+    };
+
+    /** Accepts the request, then sends only what `first` holds. */
+    const silent =
+      (first = "") =>
+      (signal?: AbortSignal | null) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              if (first) {
+                controller.enqueue(new TextEncoder().encode(first));
+              }
+
+              signal?.addEventListener("abort", () =>
+                controller.error(signal.reason)
+              );
+            },
+          }),
+          { headers: { "Content-Type": "text/event-stream" } }
+        );
+
+    const answer = () =>
+      netraStream([
+        'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
+        "data: [DONE]\n\n",
+      ]);
+
+    test("is sent again and the reply arrives", async () => {
+      const onRetry = mock(() => undefined);
+      // A comment keeps the connection open but proves nothing.
+      const run = askWith([silent(": keep-alive\n\n"), answer], { onRetry });
+
+      expect((await run.reply).content).toBe("Hello");
+      expect(run.chunks).toEqual(["Hello"]);
+      expect(run.sent).toHaveBeenCalledTimes(2);
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    });
+
+    test("leaves a slow second one to the deadlines of the turn", async () => {
+      const run = askWith([silent(), silent()], {
+        signal: AbortSignal.timeout(100),
+      });
+
+      await expect(run.reply).rejects.toMatchObject({ name: "TimeoutError" });
+      expect(run.sent).toHaveBeenCalledTimes(2);
+    });
+
+    test("is sent again before the turn deadline, also a short one", () => {
+      expect(silenceLimit(120_000)).toBe(45_000);
+      expect(silenceLimit(45_000)).toBeLessThan(45_000);
+      expect(silenceLimit(5000)).toBeLessThan(5000);
+      expect(silenceLimit(0)).toBeUndefined();
+    });
+
+    test("is not sent again after data without text", async () => {
+      const run = askWith(
+        [silent('data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n')],
+        { signal: AbortSignal.timeout(60) }
+      );
+
+      await expect(run.reply).rejects.toThrow();
+      expect(run.sent).toHaveBeenCalledTimes(1);
+    });
+
+    test("is not sent again after a cancel", async () => {
+      const run = askWith([silent()], { signal: AbortSignal.timeout(5) });
+
+      await expect(run.reply).rejects.toThrow();
+      expect(run.sent).toHaveBeenCalledTimes(1);
+    });
+
+    test("keeps waiting on another endpoint, such as a local model", async () => {
+      const run = askWith(
+        [silent()],
+        { signal: AbortSignal.timeout(60) },
+        "openai_compatible"
+      );
+
+      await expect(run.reply).rejects.toThrow();
+      expect(run.sent).toHaveBeenCalledTimes(1);
+    });
   });
 
   test("Netra passes max through and lowers xhigh to high", async () => {

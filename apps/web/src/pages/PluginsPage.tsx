@@ -6,7 +6,7 @@ import {
   IntegrationsTabs,
   PLUGIN_ADD_PARAM,
 } from "@/components/IntegrationsTabs";
-import { useAuth } from "@/context/use-auth";
+import { useAuth, useHasOrgPermission } from "@/context/use-auth";
 import {
   isNewerPluginVersion,
   isPluginLifecycleBusy,
@@ -14,7 +14,7 @@ import {
   usePluginAgentAccess,
 } from "@/hooks/use-plugins";
 import { formatError } from "@/lib/client";
-import { canAccessSystemPage, canManagePluginReleases } from "@/lib/navigation";
+import { canManagePluginReleases } from "@/lib/navigation";
 import { LocalPluginInstaller } from "@/pages/plugins/local-plugin-installer";
 import { PluginAgentAccessDialog } from "@/pages/plugins/plugin-agent-access-dialog";
 import { PluginConfirmDialog } from "@/pages/plugins/plugin-confirm-dialog";
@@ -30,7 +30,8 @@ export function PluginsPage() {
   const { pluginId: selectedPluginId } = useParams<{ pluginId: string }>();
   const { user, activeOrg } = useAuth();
   const isPlatformAdmin = user?.isPlatformAdmin === true;
-  const canManage = canAccessSystemPage(isPlatformAdmin, activeOrg?.role);
+
+  const canManage = useHasOrgPermission("integrations.manage");
   const canInstallPackages = canManagePluginReleases(isPlatformAdmin);
   const orgId = activeOrg?.id ?? "";
 

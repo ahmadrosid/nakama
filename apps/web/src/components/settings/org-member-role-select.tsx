@@ -1,49 +1,57 @@
-import type { OrgRole } from "@nakama/core/contract";
+export interface RoleOption {
+  hint: string;
+  id: string;
+  name: string;
+  /** Shown after the name. */
+  source?: string;
+}
 
-const ROLE_LABELS: Record<OrgRole, string> = {
-  admin: "Admin",
-  member: "Member",
-};
-
-const ROLES: OrgRole[] = ["admin", "member"];
-
-const ROLE_HINTS: Record<OrgRole, string> = {
-  admin: "Manages members and settings",
-  member: "Chats and uses agents",
-};
+// oxlint-disable-next-line react-doctor/only-export-components -- The enterprise build imports it from this file.
+export const BUILT_IN_ROLES: readonly RoleOption[] = [
+  { hint: "Manages members and settings", id: "admin", name: "Admin" },
+  { hint: "Chats and uses agents", id: "member", name: "Member" },
+];
 
 export function OrgMemberRoleCards({
+  options,
   value,
   onChange,
 }: {
-  value: OrgRole;
-  onChange: (role: OrgRole) => void;
+  options: readonly RoleOption[];
+  value: string;
+  onChange: (id: string) => void;
 }) {
   return (
-    <div className="space-y-1.5" role="radiogroup">
-      {ROLES.map((role) => (
+    <div className="max-h-80 space-y-1.5 overflow-y-auto" role="radiogroup">
+      {options.map((option) => (
         <label
           className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 ${
-            value === role
+            value === option.id
               ? "border-primary bg-primary/5"
               : "border-border bg-background"
           }`}
-          key={role}
+          key={option.id}
         >
           <input
-            checked={value === role}
-            className="size-3.5 accent-primary"
+            checked={value === option.id}
+            className="size-3.5 shrink-0 accent-primary"
             name="member-role"
-            onChange={() => onChange(role)}
+            onChange={() => onChange(option.id)}
+            required
             type="radio"
-            value={role}
+            value={option.id}
           />
-          <span>
-            <span className="block font-medium text-sm">
-              {ROLE_LABELS[role]}
+          <span className="min-w-0">
+            <span className="block break-words font-medium text-sm">
+              {option.name}
+              {option.source ? (
+                <span className="ml-1.5 font-normal text-muted-foreground">
+                  {option.source}
+                </span>
+              ) : null}
             </span>
             <span className="block text-muted-foreground text-xs">
-              {ROLE_HINTS[role]}
+              {option.hint}
             </span>
           </span>
         </label>

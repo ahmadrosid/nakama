@@ -8,7 +8,7 @@ import type {
 import { NakamaApiError } from "@nakama/core";
 import { NotificationDestinationService } from "../../services/notification-destination-service";
 import type { ServerOptions } from "../context";
-import { requireOrgAdminFromContext } from "../org-guards";
+import { requireOrgPermissionFromContext } from "../org-guards";
 import { errorResponse, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 
@@ -75,7 +75,7 @@ export function registerNotificationDestinationRoutes(
   ]);
 
   app.get("/v1/notification-destinations", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "integrations.manage");
 
     return json<ListNotificationDestinationsResponse>(
       await service.list(auth.activeOrgId!)
@@ -83,7 +83,7 @@ export function registerNotificationDestinationRoutes(
   });
 
   app.post("/v1/notification-destinations", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "integrations.manage");
 
     try {
       const body = await readJson(c.req.raw, createRequestSchema);
@@ -104,7 +104,7 @@ export function registerNotificationDestinationRoutes(
   });
 
   app.put("/v1/notification-destinations/:destinationId", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "integrations.manage");
 
     try {
       const body = await readJson(c.req.raw, updateRequestSchema);
@@ -131,7 +131,7 @@ export function registerNotificationDestinationRoutes(
   app.post(
     "/v1/notification-destinations/:destinationId/rotate-key",
     async (c) => {
-      const auth = requireOrgAdminFromContext(c);
+      const auth = requireOrgPermissionFromContext(c, "integrations.manage");
 
       try {
         return json<RegenerateNotificationDestinationKeyResponse>(
@@ -154,7 +154,7 @@ export function registerNotificationDestinationRoutes(
   );
 
   app.delete("/v1/notification-destinations/:destinationId", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "integrations.manage");
 
     try {
       await service.delete(auth.activeOrgId!, c.req.param("destinationId"));

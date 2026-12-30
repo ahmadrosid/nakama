@@ -64,7 +64,7 @@ const listingSchema = z.object({
 });
 
 export interface MarketplaceInstallActor {
-  isOrgMember: boolean;
+  canCreateAgents: boolean;
   isPlatformAdmin: boolean;
   userId: string;
 }
@@ -316,9 +316,9 @@ async function loadAgentPack(
   return { data, preview };
 }
 
-/** An agent is installed for someone in the org, so only its members install one. */
+/** An agent is installed for someone in the org, so only its members who may create agents install one. */
 function requireAgentInstaller(actor: MarketplaceInstallActor): void {
-  if (!actor.isOrgMember) {
+  if (!actor.canCreateAgents) {
     throw new NakamaApiError("Forbidden", 403);
   }
 }

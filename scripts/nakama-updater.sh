@@ -6,7 +6,9 @@
 # newer, with the data archived when X was left. Progress goes to /updates/status.json.
 set -u
 
-REPO=ghcr.io/ahmadrosid/nakama
+# The compose file names the image, so another build of Nakama updates from its own.
+REPO=${NAKAMA_IMAGE:-ghcr.io/ahmadrosid/nakama}
+REPO=${REPO%:*}
 UPDATES=/updates
 COMPOSE_DIR=/compose
 ENV_FILE="$COMPOSE_DIR/.env"

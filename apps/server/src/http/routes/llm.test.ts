@@ -1,10 +1,19 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { ProviderStalledError } from "@nakama/core";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { z } from "zod";
 import { AuthService } from "../../services/auth-service";
 import { OrgService } from "../../services/org-service";
-import { chatBody, eventSchema, post, setup } from "./llm-test-helpers";
+import {
+  chatBody,
+  eventSchema,
+  events,
+  okResult,
+  post,
+  setup,
+  useStandInProvider,
+} from "./llm-test-helpers";
 
 const vendorRequests: unknown[] = [];
 
@@ -211,6 +220,40 @@ test("a provider request error keeps its status, and never asks the desktop to s
   );
 
   expect(response.status).toBe(400);
+});
+
+test("a retry reaches only a desktop that can read it", async () => {
+  const { agent, app, pass } = await setup();
+
+  useStandInProvider(agent, (_input, handlers) => {
+    handlers.onRetry?.();
+
+    return Promise.resolve(okResult);
+  });
+
+  const typesFor = async (body: typeof chatBody & { retryEvents?: boolean }) =>
+    (
+      await events(await post(app, "/v1/llm/chat", pass, JSON.stringify(body)))
+    ).map((event) => event.type);
+
+  expect(await typesFor({ ...chatBody, retryEvents: true })).toEqual([
+    "retry",
+    "result",
+  ]);
+  expect(await typesFor(chatBody)).toEqual(["result"]);
+});
+
+test("an unavailable provider keeps its code for the desktop", async () => {
+  const { agent, app, pass } = await setup();
+  const error = new ProviderStalledError("The provider sent nothing.");
+
+  useStandInProvider(agent, () => Promise.reject(error));
+
+  const [event] = await events(
+    await post(app, "/v1/llm/chat", pass, JSON.stringify(chatBody))
+  );
+
+  expect(event).toMatchObject({ data: { code: error.code }, type: "error" });
 });
 
 test("a pass whose org is not found is refused", async () => {

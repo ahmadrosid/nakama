@@ -184,6 +184,38 @@ export function useCodeWorktree() {
   return useSyncExternalStore(subscribe, readCodeWorktree);
 }
 
+const CODE_GROUPS_KEY = "nakama-code-group-by-worktree";
+
+let chosenGroups: boolean | null = null;
+
+function readCodeGroups(): boolean {
+  if (chosenGroups !== null) {
+    return chosenGroups;
+  }
+
+  try {
+    return localStorage.getItem(CODE_GROUPS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setCodeGroups(on: boolean) {
+  chosenGroups = on;
+
+  try {
+    localStorage.setItem(CODE_GROUPS_KEY, on ? "1" : "0");
+  } catch (error) {
+    console.error("[code-mode] group setting not saved", error);
+  }
+
+  notify();
+}
+
+export function useCodeGroups() {
+  return useSyncExternalStore(subscribe, readCodeGroups);
+}
+
 const CODE_MODEL_KEY = "nakama-code-model";
 
 // Keeps the pick for this visit when storage is unavailable.

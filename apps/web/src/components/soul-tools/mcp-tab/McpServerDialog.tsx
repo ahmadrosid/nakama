@@ -37,6 +37,7 @@ import { useMcpServersQuery, useProfileQuery } from "@/hooks/use-app-queries";
 import { connectComposioApp, useComposioToolkits } from "@/hooks/use-composio";
 import { formatError } from "@/lib/client";
 import type { McpServerProposal } from "@/lib/mcp-config-import";
+import { hasOrgPermission } from "@/lib/org-roles";
 import { canManageAgent } from "@/lib/profiles";
 import { invalidateQueries } from "@/lib/query-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -215,7 +216,7 @@ function McpCreateBody({
 }) {
   const queryClient = useQueryClient();
   const { activeOrg, user } = useAuth();
-  const isOrgAdmin = activeOrg?.role === "admin";
+  const isOrgAdmin = hasOrgPermission(activeOrg, "integrations.manage");
   const [view, setView] = useState<CreateView>(startCustom ? "custom" : "apps");
   const [query, setQuery] = useState("");
   const [connecting, setConnecting] = useState(false);
@@ -227,7 +228,7 @@ function McpCreateBody({
 
   // A Composio app only works once it is on the agent, so offer it only to
   // someone who can add it there.
-  const canManage = canManageAgent(profile, user, isOrgAdmin);
+  const canManage = canManageAgent(profile, user, activeOrg);
 
   // A member cannot turn a toolkit on, so they see only the ones an admin has.
   const enabledSlugs = new Set(
@@ -237,7 +238,9 @@ function McpCreateBody({
   );
 
   const offered =
-    composio?.configured && canManage
+    composio?.configured &&
+    canManage &&
+    hasOrgPermission(activeOrg, "connections.manage")
       ? composio.catalog.filter(
           (item) => isOrgAdmin || enabledSlugs.has(item.slug)
         )

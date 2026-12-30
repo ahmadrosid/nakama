@@ -19,6 +19,8 @@ export {
   resolveDatabasePath,
 } from "./database-url";
 
+export * from "./enterprise";
+
 export * from "./local-client";
 
 export {

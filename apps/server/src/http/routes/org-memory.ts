@@ -5,11 +5,12 @@ import type {
   OrgMemoryResponse,
   OrgMemorySearchResponse,
 } from "@nakama/core/contract";
+import type { Context } from "hono";
 import type { ServerOptions } from "../context";
 import { errorResponses } from "../openapi";
 import {
-  requireOrgAdminFromContext,
   requireOrgMemberFromContext,
+  requireOrgPermissionFromContext,
   resolvePathOrgId,
 } from "../org-guards";
 import {
@@ -18,7 +19,10 @@ import {
   readJson,
   readOptionalJson,
 } from "../shared";
-import type { HonoApp } from "../types";
+import type { AppEnv, HonoApp } from "../types";
+
+const requireReviewer = (c: Context<AppEnv>) =>
+  requireOrgPermissionFromContext(c, "skills.review");
 
 export function registerOrgMemoryRoutes(
   app: HonoApp,
@@ -131,7 +135,7 @@ export function registerOrgMemoryRoutes(
   );
 
   app.put("/v1/orgs/:orgId/memory", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireReviewer(c);
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const body = await readJson(c.req.raw, updateOrgMemorySchema);
@@ -171,7 +175,7 @@ export function registerOrgMemoryRoutes(
   );
 
   app.post("/v1/orgs/:orgId/memory/facts", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireReviewer(c);
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const body = await readJson(c.req.raw, addOrgMemoryFactSchema);
@@ -251,7 +255,7 @@ export function registerOrgMemoryRoutes(
   );
 
   app.post("/v1/orgs/:orgId/memory/pin", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireReviewer(c);
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const body = await readJson(c.req.raw, pinOrgMemorySchema);
@@ -291,7 +295,7 @@ export function registerOrgMemoryRoutes(
   );
 
   app.post("/v1/orgs/:orgId/memory/unpin", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireReviewer(c);
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const body = await readJson(c.req.raw, unpinOrgMemorySchema);
@@ -333,7 +337,7 @@ export function registerOrgMemoryRoutes(
   );
 
   app.post("/v1/orgs/:orgId/memory/archive", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireReviewer(c);
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const body = await readJson(c.req.raw, archiveOrgMemorySchema);
@@ -387,7 +391,7 @@ export function registerOrgMemoryRoutes(
   );
 
   app.get("/v1/orgs/:orgId/memory/history", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireReviewer(c);
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
 
@@ -424,7 +428,7 @@ export function registerOrgMemoryRoutes(
   );
 
   app.get("/v1/orgs/:orgId/memory/history/:revisionId", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireReviewer(c);
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const revisionId = decodeURIComponent(c.req.param("revisionId"));
     const service = requireService();
@@ -457,7 +461,7 @@ export function registerOrgMemoryRoutes(
   );
 
   app.post("/v1/orgs/:orgId/memory/history/undo", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireReviewer(c);
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
     const content = await service.undoLastChange(orgId, auth.user.id);
@@ -495,7 +499,7 @@ export function registerOrgMemoryRoutes(
   );
 
   app.post("/v1/orgs/:orgId/memory/history/:revisionId/restore", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireReviewer(c);
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const revisionId = decodeURIComponent(c.req.param("revisionId"));
     const service = requireService();
@@ -552,7 +556,7 @@ export function registerOrgMemoryRoutes(
   );
 
   app.get("/v1/orgs/:orgId/memory/proposals", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireReviewer(c);
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const service = requireService();
 
@@ -604,7 +608,7 @@ export function registerOrgMemoryRoutes(
   app.post(
     "/v1/orgs/:orgId/memory/proposals/:proposalId/approve",
     async (c) => {
-      const auth = requireOrgAdminFromContext(c);
+      const auth = requireReviewer(c);
       const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
       const proposalId = decodeURIComponent(c.req.param("proposalId"));
       const service = requireService();
@@ -653,7 +657,7 @@ export function registerOrgMemoryRoutes(
   );
 
   app.post("/v1/orgs/:orgId/memory/proposals/:proposalId/reject", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireReviewer(c);
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const proposalId = decodeURIComponent(c.req.param("proposalId"));
     const service = requireService();

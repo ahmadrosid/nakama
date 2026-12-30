@@ -58,6 +58,7 @@ export function AppSidebar({
   const items = visibleNavGroups({
     isPlatformAdmin: user?.isPlatformAdmin === true,
     orgRole: activeOrg?.role,
+    permissions: activeOrg?.permissions,
   })
     .flatMap((group) => group.items)
     .filter((item) => SIDEBAR_PAGE_IDS.includes(item.id));

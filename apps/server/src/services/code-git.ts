@@ -58,12 +58,14 @@ export async function git(
   {
     env,
     failure,
+    maxOutputBytes = GIT_MAX_OUTPUT_BYTES,
     signal,
     timeoutMs = GIT_TIMEOUT_MS,
   }: {
     env?: Record<string, string>;
     /** The answer for a failure with no text of its own. */
     failure?: string;
+    maxOutputBytes?: number;
     signal?: AbortSignal;
     timeoutMs?: number;
   } = {}
@@ -75,7 +77,7 @@ export async function git(
       {
         cwd,
         env: { ...gitEnv(), GIT_LITERAL_PATHSPECS: "1", ...env },
-        maxBuffer: GIT_MAX_OUTPUT_BYTES,
+        maxBuffer: maxOutputBytes,
         signal,
         // A signal brings its own deadline.
         timeout: signal ? 0 : timeoutMs,

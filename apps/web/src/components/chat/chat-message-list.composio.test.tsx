@@ -253,6 +253,59 @@ test("an image URL keeps its model-generated description visible", async () => {
   expect(card.container.textContent).toContain(description);
 });
 
+test("a sent image shows itself, and its name when it does not load", async () => {
+  const card = await renderCard({
+    messages: [
+      {
+        content: "Check this image",
+        id: "image-user",
+        images: [
+          { mediaType: "image/png", url: "/v1/attachments/att-1/content" },
+        ],
+        role: "user",
+      },
+    ],
+    onAgent: true,
+    role: "admin",
+  });
+
+  const chip = card.container.querySelector('[aria-label="Preview Image 1"]');
+  const image = chip?.querySelector("img");
+  expect(image?.getAttribute("src")).toBe("/v1/attachments/att-1/content");
+
+  await act(async () => image?.dispatchEvent(new window.Event("error")));
+
+  expect(chip?.querySelector("img")).toBeNull();
+  expect(chip?.textContent).toBe("Image 1");
+});
+
+test.each([
+  ["release-check-results-2026-12-30-final.txt", "-final.txt"],
+  ["Pasted text (812 words).txt", "words).txt"],
+  ["a.md", "a.md"],
+  ["Makefile", "kefile"],
+])("a sent file named %s keeps its end visible", async (filename, end) => {
+  const card = await renderCard({
+    messages: [
+      {
+        content: "Read this file",
+        documents: [
+          { attachmentId: "att-2", filename, mediaType: "text/plain" },
+        ],
+        id: "file-user",
+        role: "user",
+      },
+    ],
+    onAgent: true,
+    role: "admin",
+  });
+
+  const name = card.container.querySelector(`[title="${filename}"]`);
+
+  expect(name?.textContent).toBe(filename);
+  expect(name?.lastElementChild?.textContent).toBe(end);
+});
+
 test("a member gets guidance but not the admin setup steps", async () => {
   const container = await clickConnect("member");
   const status = container.querySelector('[role="status"]');

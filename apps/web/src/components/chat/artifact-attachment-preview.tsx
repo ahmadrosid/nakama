@@ -7,12 +7,11 @@ import {
   File01Icon,
   Globe02Icon,
   Image01Icon,
-  LinkSquare02Icon,
   Video01Icon,
   ViewIcon,
   Xls02Icon,
 } from "hugeicons-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useArtifactAttachmentPreviewPanel } from "@/components/chat/use-artifact-attachment-preview-panel";
 import { useAuthenticatedImagePreview } from "@/components/chat/use-artifact-preview-content";
 import { useCodeArtifactSessionId } from "@/context/chat-attachment-panel-context-shared";
@@ -391,21 +390,25 @@ export function FilePreviewCard({
   );
 }
 
-/** A small card with one open button, for files the user sent. */
+/** A small chip that opens a file the user sent. An image shows itself. */
 export function CompactFileCard({
   artifact,
   className,
+  imageUrl,
   isImage,
   isVideo,
   onOpen,
 }: {
   artifact: ChatArtifactRef;
   className?: string;
+  imageUrl?: string;
   isImage: boolean;
   isVideo: boolean;
   onOpen: () => void;
 }) {
-  const { excel, extension, Icon, iconColor, label } = fileCardKind(
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+
+  const { excel, Icon, iconColor, label } = fileCardKind(
     artifact,
     isImage,
     isVideo
@@ -414,53 +417,52 @@ export function CompactFileCard({
   const sheet = excel || label === "CSV" || label === "TSV";
   const FileIcon = label === "CSV" ? Csv02Icon : sheet ? Xls02Icon : Icon;
   const { filename } = artifact;
+  // A long name is cut before its last letters, so the file type stays visible.
+  const nameEnd = filename.match(/.{0,6}(\.\w{1,8})?$/u)?.[0] ?? "";
+  const nameStart = filename.slice(0, filename.length - nameEnd.length);
+  const thumbnail = isImage && imageUrl && imageUrl !== failedUrl;
 
   return (
-    <div
+    <button
+      aria-label={`Preview ${filename}`}
       className={cn(
-        "flex w-full min-w-0 max-w-full items-center gap-3 rounded-2xl border border-border bg-background py-2 pr-1 pl-2 dark:bg-secondary",
+        "flex min-w-0 items-center rounded-xl border border-border bg-background text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring dark:bg-secondary",
+        thumbnail
+          ? "size-16 shrink-0 overflow-hidden"
+          : "h-10 max-w-68.75 gap-2 pr-3 pl-1 hover:bg-muted/50",
         className
       )}
+      onClick={onOpen}
+      type="button"
     >
-      <button
-        aria-label={`Preview ${filename}`}
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        onClick={onOpen}
-        type="button"
-      >
-        <span
-          className={cn(
-            "flex size-10 shrink-0 items-center justify-center rounded-xl",
-            sheet
-              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-              : cn("bg-muted", iconColor)
-          )}
-        >
-          <FileIcon aria-hidden className="size-5" />
-        </span>
-        <span className="min-w-0 flex-1">
+      {thumbnail ? (
+        <img
+          alt=""
+          className="size-full object-cover"
+          onError={() => setFailedUrl(imageUrl)}
+          src={imageUrl}
+        />
+      ) : (
+        <>
           <span
-            className="block truncate font-medium text-foreground text-sm"
+            className={cn(
+              "flex size-8 shrink-0 items-center justify-center rounded-lg",
+              sheet
+                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                : cn("bg-muted dark:bg-foreground/10", iconColor)
+            )}
+          >
+            <FileIcon aria-hidden className="size-4" />
+          </span>
+          <span
+            className="flex min-w-0 whitespace-pre font-medium text-13 text-foreground"
             title={filename}
           >
-            {filename}
+            <span className="overflow-hidden text-ellipsis">{nameStart}</span>
+            <span className="shrink-0">{nameEnd}</span>
           </span>
-          <span className="block text-muted-foreground text-xs">
-            {sheet && extension
-              ? `Spreadsheet · ${extension.toUpperCase()}`
-              : label}
-          </span>
-        </span>
-      </button>
-      <Button
-        aria-label={`Open ${filename}`}
-        className="size-11 shrink-0 text-muted-foreground"
-        onClick={onOpen}
-        size="icon"
-        variant="ghost"
-      >
-        <LinkSquare02Icon aria-hidden className="size-4.5" />
-      </Button>
-    </div>
+        </>
+      )}
+    </button>
   );
 }

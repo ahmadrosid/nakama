@@ -114,6 +114,17 @@ function invalidateOrgMembers(
   ]);
 }
 
+/** A team also lists its parent's people, so a change reloads every org. */
+function invalidateAllOrgMembers(
+  queryClient: ReturnType<typeof useQueryClient>
+) {
+  return invalidateQueries(
+    queryClient,
+    ["orgMembers"],
+    ["organizationOverview"]
+  );
+}
+
 export function useOrgInvites(orgId: string | null) {
   return useQuery({
     enabled: Boolean(orgId),
@@ -182,7 +193,7 @@ export function useUpdateOrgMember(orgId: string) {
       userId: string;
       request: UpdateOrgMemberRequest;
     }) => client.updateOrgMember(orgId, userId, request),
-    onSuccess: () => invalidateOrgMembers(queryClient, orgId),
+    onSuccess: () => invalidateAllOrgMembers(queryClient),
   });
 }
 
@@ -202,6 +213,6 @@ export function useRemoveOrgMember(orgId: string) {
 
   return useMutation({
     mutationFn: (userId: string) => client.removeOrgMember(orgId, userId),
-    onSuccess: () => invalidateOrgMembers(queryClient, orgId),
+    onSuccess: () => invalidateAllOrgMembers(queryClient),
   });
 }

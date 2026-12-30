@@ -16,6 +16,8 @@ import { stopAcpSession } from "../providers/acp/acp-provider";
 import { setupTestConfigDir } from "../test-config-dir";
 import { AgentService } from "./agent-service";
 import { createDefaultProfile } from "./agent-service-test-fixtures";
+import { McpClientManager } from "./mcp-client-manager";
+import { McpService } from "./mcp-service";
 
 const FAKE_AGENT = fileURLToPath(
   new URL("../testing/acp-fake-agent.ts", import.meta.url)
@@ -75,6 +77,15 @@ function listToolsFor(sessionKey: string) {
     jsonrpc: "2.0",
     method: "tools/list",
   });
+}
+
+async function toolNamesFor(sessionKey: string): Promise<string[]> {
+  const reply = await listToolsFor(sessionKey);
+  const result = reply.kind === "reply" ? reply.body.result : undefined;
+
+  return result && "tools" in result
+    ? result.tools.map(({ name }) => name)
+    : [];
 }
 
 describe("ACP profile in an automation run", () => {
@@ -254,24 +265,92 @@ describe("ACP chat settings", () => {
     try {
       await service.getAcpSessionSettings(sessionId, "org_test");
 
-      expect(await listToolsFor(sessionKey)).toEqual({
-        body: {
-          id: 1,
-          jsonrpc: "2.0",
-          result: {
-            tools: [
-              {
-                description: "plugin_x__status",
-                inputSchema: { properties: {}, type: "object" },
-                name: "plugin_x__status",
-              },
-            ],
-          },
-        },
-        kind: "reply",
-      });
+      expect(await toolNamesFor(sessionKey)).toEqual([
+        "plugin_x__status",
+        "read_session_history",
+      ]);
     } finally {
       stopAcpSession(sessionKey);
+      acpMcpTools.clearAcpToolAccess(sessionKey);
+    }
+  });
+
+  test("a chat that adopts a draft agent has the list the agent already read", async () => {
+    const { service, sessionId, sessionKey } = await chatOnAcpProfile();
+
+    try {
+      // Registers the same list as a draft, before the chat is built.
+      await service.getAcpSessionSettings(sessionId, "org_test");
+      const before = await listToolsFor(sessionKey);
+
+      await service.sessions.get(sessionId, "org_test", { forNewTurn: true });
+
+      expect(await listToolsFor(sessionKey)).toEqual(before);
+    } finally {
+      stopAcpSession(sessionKey);
+      acpMcpTools.clearAcpToolAccess(sessionKey);
+    }
+  });
+
+  test("an MCP server assigned to the profile reaches its open chat", async () => {
+    await mkdir(getProfileSoulDir("org_test", "profile_default"), {
+      recursive: true,
+    });
+
+    const db = createInMemoryDatabaseAdapter();
+    await db.upsertProfile({
+      ...createDefaultProfile(),
+      acpAgent: { args: [FAKE_AGENT], command: "bun" },
+    });
+
+    const now = new Date().toISOString();
+    await db.upsertMcpServer({
+      cachedTools: [{ description: "Search", name: "search_screens" }],
+      config: { url: "https://mcp.example.com" },
+      createdAt: now,
+      enabled: true,
+      id: "mcp_mobbin",
+      lastError: null,
+      name: "mobbin",
+      status: "connected",
+      transport: "http",
+      updatedAt: now,
+    });
+
+    const service = new AgentService(null, null, db);
+    service.setMcpService(new McpService(db, new McpClientManager()));
+
+    const sessionId = await service.createSession(
+      "org_test",
+      "web",
+      "profile_default"
+    );
+
+    const sessionKey = `org_test:${sessionId}`;
+
+    const mcpTools = async () => {
+      await service.sessions.get(sessionId, "org_test", { forNewTurn: true });
+
+      return JSON.stringify(await listToolsFor(sessionKey)).match(
+        /mobbin__\w+/g
+      );
+    };
+
+    try {
+      expect(await mcpTools()).toBeNull();
+
+      await service.profiles.assignMcpServer("org_test", "profile_default", {
+        serverId: "mcp_mobbin",
+      });
+      expect(await mcpTools()).toEqual(["mobbin__search_screens"]);
+
+      await service.profiles.unassignMcpServer(
+        "org_test",
+        "profile_default",
+        "mcp_mobbin"
+      );
+      expect(await mcpTools()).toBeNull();
+    } finally {
       acpMcpTools.clearAcpToolAccess(sessionKey);
     }
   });
@@ -283,22 +362,7 @@ describe("ACP chat settings", () => {
     try {
       await service.getAcpSessionSettings(sessionId, "org_test");
 
-      expect(await listToolsFor(sessionKey)).toEqual({
-        body: {
-          id: 1,
-          jsonrpc: "2.0",
-          result: {
-            tools: [
-              {
-                description: "chat_tool",
-                inputSchema: { properties: {}, type: "object" },
-                name: "chat_tool",
-              },
-            ],
-          },
-        },
-        kind: "reply",
-      });
+      expect(await toolNamesFor(sessionKey)).toEqual(["chat_tool"]);
     } finally {
       stopAcpSession(sessionKey);
       acpMcpTools.clearAcpToolAccess(sessionKey);

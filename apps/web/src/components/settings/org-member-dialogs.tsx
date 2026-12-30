@@ -1,4 +1,4 @@
-import type { OrgMemberSummary, OrgRole } from "@nakama/core/contract";
+import type { OrgMemberSummary } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import {
   Dialog,
@@ -15,13 +15,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Copy01Icon, Search01Icon, Tick02Icon } from "hugeicons-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { OrgMemberRoleCards } from "@/components/settings/org-member-role-select";
+import { RolePicker } from "@/enterprise";
 import { emailSettingsQueryOptions } from "@/hooks/use-app-queries";
-
-const ROLE_NAMES: Record<OrgMemberSummary["role"], string> = {
-  admin: "Org admin",
-  member: "Member",
-};
+import { type OrgRoleChoice, roleName } from "@/lib/org-roles";
 
 function memberInitials(member: OrgMemberSummary) {
   const source = member.name?.trim() || member.email;
@@ -111,7 +107,7 @@ export function OrgMemberPicker({
                   {member.name?.trim() || member.email}
                 </span>
                 <span className="block truncate text-muted-foreground text-xs">
-                  {member.email} · {ROLE_NAMES[member.role]}
+                  {member.email} · {roleName(member)}
                 </span>
               </span>
               {selected && (
@@ -131,6 +127,7 @@ export type OrgMemberAddCredentials = {
 };
 
 export function OrgMemberInviteForm({
+  orgId,
   inviteEmail,
   inviteRole,
   formError,
@@ -140,25 +137,23 @@ export function OrgMemberInviteForm({
   onCancel,
   onSubmit,
 }: {
+  orgId: string;
   inviteEmail: string;
-  inviteRole: OrgRole;
+  inviteRole: OrgRoleChoice;
   formError: string | null;
   pending: boolean;
   onInviteEmailChange: (value: string) => void;
-  onInviteRoleChange: (role: OrgRole) => void;
+  onInviteRoleChange: (role: OrgRoleChoice) => void;
   onCancel: () => void;
   onSubmit: (event: React.FormEvent) => void;
 }) {
-  const { data: emailSettings, isLoading: emailSettingsLoading } = useQuery(
-    emailSettingsQueryOptions
-  );
-
-  const emailConfigured = emailSettings?.configured === true;
+  // Only admins may read this, so no answer is not the same as "not set up".
+  const { data: emailSettings } = useQuery(emailSettingsQueryOptions);
 
   return (
     <form onSubmit={onSubmit}>
       <div className="space-y-4 p-4">
-        {emailSettingsLoading || emailConfigured ? null : (
+        {emailSettings?.configured === false ? (
           <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-muted-foreground text-sm">
             Email is not configured. You can still create an invite and share
             its token manually.{" "}
@@ -169,7 +164,7 @@ export function OrgMemberInviteForm({
               Configure in Customize → Tools
             </Link>
           </p>
-        )}
+        ) : null}
         <div>
           <label
             className="mb-1.5 block font-medium text-sm"
@@ -189,8 +184,9 @@ export function OrgMemberInviteForm({
         </div>
         <div>
           <p className="mb-1.5 font-medium text-sm">Role</p>
-          <OrgMemberRoleCards
+          <RolePicker
             onChange={onInviteRoleChange}
+            orgId={orgId}
             value={inviteRole}
           />
         </div>
@@ -211,6 +207,7 @@ export function OrgMemberInviteForm({
 }
 
 export function OrgMemberInvitePopover({
+  orgId,
   open,
   inviteEmail,
   inviteRole,
@@ -221,14 +218,15 @@ export function OrgMemberInvitePopover({
   onInviteRoleChange,
   onSubmit,
 }: {
+  orgId: string;
   open: boolean;
   inviteEmail: string;
-  inviteRole: OrgRole;
+  inviteRole: OrgRoleChoice;
   formError: string | null;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
   onInviteEmailChange: (value: string) => void;
-  onInviteRoleChange: (role: OrgRole) => void;
+  onInviteRoleChange: (role: OrgRoleChoice) => void;
   onSubmit: (event: React.FormEvent) => void;
 }) {
   return (
@@ -265,6 +263,7 @@ export function OrgMemberInvitePopover({
           onInviteEmailChange={onInviteEmailChange}
           onInviteRoleChange={onInviteRoleChange}
           onSubmit={onSubmit}
+          orgId={orgId}
           pending={pending}
         />
       </PopoverContent>
@@ -303,6 +302,7 @@ function CredentialRow({
 }
 
 export function OrgMemberAddDialog({
+  orgId,
   open,
   addName,
   addEmail,
@@ -320,11 +320,12 @@ export function OrgMemberAddDialog({
   onCopyCredential,
   onSubmit,
 }: {
+  orgId: string;
   open: boolean;
   addName: string;
   addEmail: string;
   addPhone: string;
-  addRole: OrgRole;
+  addRole: OrgRoleChoice;
   formError: string | null;
   pending: boolean;
   credentials: OrgMemberAddCredentials | null;
@@ -333,7 +334,7 @@ export function OrgMemberAddDialog({
   onAddNameChange: (value: string) => void;
   onAddEmailChange: (value: string) => void;
   onAddPhoneChange: (value: string) => void;
-  onAddRoleChange: (role: OrgRole) => void;
+  onAddRoleChange: (role: OrgRoleChoice) => void;
   onCopyCredential: (value: string) => void;
   onSubmit: (event: React.FormEvent) => void;
 }) {
@@ -433,8 +434,9 @@ export function OrgMemberAddDialog({
               </div>
               <div>
                 <p className="mb-1.5 font-medium text-sm">Role</p>
-                <OrgMemberRoleCards
+                <RolePicker
                   onChange={onAddRoleChange}
+                  orgId={orgId}
                   value={addRole}
                 />
               </div>
@@ -462,6 +464,7 @@ export function OrgMemberAddDialog({
 }
 
 export function OrgMemberEditDialog({
+  orgId,
   open,
   editingMember,
   editName,
@@ -475,17 +478,18 @@ export function OrgMemberEditDialog({
   onEditRoleChange,
   onSubmit,
 }: {
+  orgId: string;
   open: boolean;
   editingMember: OrgMemberSummary | null;
   editName: string;
   editPhone: string;
-  editRole: OrgRole;
+  editRole: OrgRoleChoice | null;
   formError: string | null;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
   onEditNameChange: (value: string) => void;
   onEditPhoneChange: (value: string) => void;
-  onEditRoleChange: (role: OrgRole) => void;
+  onEditRoleChange: (role: OrgRoleChoice) => void;
   onSubmit: (event: React.FormEvent) => void;
 }) {
   return (
@@ -548,7 +552,12 @@ export function OrgMemberEditDialog({
           </div>
           <div>
             <p className="mb-1.5 font-medium text-sm">Role</p>
-            <OrgMemberRoleCards onChange={onEditRoleChange} value={editRole} />
+            <RolePicker
+              member={editingMember}
+              onChange={onEditRoleChange}
+              orgId={orgId}
+              value={editRole ?? editingMember ?? { role: "member" }}
+            />
           </div>
           {formError ? (
             <p className="text-destructive text-sm">{formError}</p>

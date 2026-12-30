@@ -415,6 +415,8 @@ export interface ChatListItem {
   }>;
   images?: Array<{ url: string; mediaType: string }>;
   promptId?: string;
+  /** Client-only: the model request after this message runs a second time. */
+  providerRetrying?: boolean;
   questionnaireAnswers?: AgentQuestionAnswer[];
   role: "user" | "assistant" | "tool";
   streaming?: boolean;

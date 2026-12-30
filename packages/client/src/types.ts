@@ -46,6 +46,8 @@ export interface StreamHandlers {
   onError?: (error: string) => void;
   onPermissionUpdated?: (request: PermissionRequest | null) => void;
   onPlanUpdated?: (plan: string) => void;
+  /** The provider failed or stayed silent, and the same request runs again. */
+  onProviderRetry?: () => void;
   onQuestionnaireUpdated?: (questionnaire: AgentQuestionnaire | null) => void;
   onSubAgentActivity?: (event: {
     parentToolCallId: string;

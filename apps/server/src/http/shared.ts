@@ -1,4 +1,3 @@
-import type { OrgRole } from "@nakama/core";
 import {
   AGENT_CHANNELS,
   type AgentChannel,
@@ -6,8 +5,11 @@ import {
   HOST_BOUND_BROWSER_SESSION_COOKIE_NAMES,
   LOCAL_CLIENT_EMAIL,
   NakamaApiError,
+  type OrgPermission,
+  type OrgRole,
   PLAIN_BROWSER_SESSION_COOKIE_NAMES,
   browserSessionCookieNames as resolveBrowserSessionCookieNames,
+  resolveOrgPermissions,
   type StreamEvent,
   verifyLocalAuthToken,
 } from "@nakama/core";
@@ -20,7 +22,7 @@ import { ensureLocalClientAccess } from "@nakama/db";
 import type { Context } from "hono";
 import type { ZodType } from "zod";
 import type { AuthService } from "../services/auth-service";
-import { loadMfaPolicy } from "../services/mfa-config";
+import { loadMfaPolicy, mfaPolicyCovers } from "../services/mfa-config";
 import { sessionTurnRegistry } from "../services/session-turn-registry";
 import type { AppEnv } from "./types";
 
@@ -132,6 +134,8 @@ export interface RequestAuthContext {
   activeOrgId?: string;
   isPlatformAdmin: boolean;
   mode: "browser-session" | "local-token";
+  /** What the caller may do in the active org. Read again on each request. */
+  orgPermissions?: readonly OrgPermission[];
   orgRole?: OrgRole;
   session?: StoredBrowserSessionRecord;
   user: Pick<StoredUserRecord, "id" | "email">;
@@ -212,11 +216,15 @@ export async function isPendingBrowserMfa(
     return false;
   }
 
-  const role =
-    auth.orgRole ??
-    (await databaseAdapter.getOrgMember(activeOrgId, auth.user.id))?.role;
+  if (auth.orgRole) {
+    return mfaPolicyCovers(policy, auth.orgRole, auth.orgPermissions ?? []);
+  }
 
-  return role ? policy.enforcedRoles.includes(role) : false;
+  const member = await databaseAdapter.getOrgMember(activeOrgId, auth.user.id);
+
+  return member
+    ? mfaPolicyCovers(policy, member.role, resolveOrgPermissions(member))
+    : false;
 }
 
 export async function authenticateRequest(

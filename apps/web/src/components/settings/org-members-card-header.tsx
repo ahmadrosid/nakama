@@ -1,8 +1,8 @@
-import type { OrgRole } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { CheckmarkCircle01Icon, Copy01Icon } from "hugeicons-react";
 import { useState } from "react";
 import { OrgMemberInvitePopover } from "@/components/settings/org-member-dialogs";
+import type { OrgRoleChoice } from "@/lib/org-roles";
 
 export function OrgIdRow({
   orgId,
@@ -63,6 +63,7 @@ export function OrgIdRow({
 }
 
 export function OrgMembersActions({
+  orgId,
   inviteOpen,
   inviteEmail,
   inviteRole,
@@ -74,14 +75,15 @@ export function OrgMembersActions({
   onInviteSubmit,
   onAddMember,
 }: {
+  orgId: string;
   inviteOpen: boolean;
   inviteEmail: string;
-  inviteRole: OrgRole;
+  inviteRole: OrgRoleChoice;
   inviteFormError: string | null;
   invitePending: boolean;
   onInviteOpenChange: (open: boolean) => void;
   onInviteEmailChange: (value: string) => void;
-  onInviteRoleChange: (role: OrgRole) => void;
+  onInviteRoleChange: (role: OrgRoleChoice) => void;
   onInviteSubmit: (event: React.FormEvent) => void;
   onAddMember: () => void;
 }) {
@@ -96,6 +98,7 @@ export function OrgMembersActions({
         onOpenChange={onInviteOpenChange}
         onSubmit={onInviteSubmit}
         open={inviteOpen}
+        orgId={orgId}
         pending={invitePending}
       />
       <Button

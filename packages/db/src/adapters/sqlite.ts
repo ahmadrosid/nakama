@@ -21,6 +21,7 @@ import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { LLM_USAGE_STATS_ID, WORKSPACE_SETTINGS_ID } from "../constants";
 import { ensureDatabaseDirectory, resolveDatabasePath } from "../database-url";
+import { extendAdapter } from "../enterprise";
 import {
   AUDIT_EVENT_MIN_RETENTION_DAYS,
   AUDIT_EVENT_RETENTION_DAYS,
@@ -300,6 +301,8 @@ interface SessionSummaryRow {
   sort_position: number | null;
   title: string | null;
   updated_at: string;
+  worktree_project: string | null;
+  worktree_root: string | null;
 }
 
 interface LlmUsageStatsRow {
@@ -722,7 +725,7 @@ export function createSqliteMemoryAdapter(): DatabaseAdapter {
   migrateDatabase(db);
   db.exec("PRAGMA foreign_keys = OFF");
 
-  return createSqliteDatabaseAdapter(db);
+  return extendAdapter(db, createSqliteDatabaseAdapter(db));
 }
 
 interface TrackedDatabaseHandle {
@@ -779,7 +782,11 @@ export async function createSqliteDatabase(
 
   let current = openTrackedDatabase(databasePath);
   migrateDatabase(current.db);
-  let adapter = createSqliteDatabaseAdapter(current.db);
+
+  let adapter = extendAdapter(
+    current.db,
+    createSqliteDatabaseAdapter(current.db)
+  );
 
   // Stable proxy so services keep one adapter reference across reopen().
   const adapterProxy = new Proxy(adapter, {
@@ -803,7 +810,7 @@ export async function createSqliteDatabase(
     async reopen() {
       const next = openTrackedDatabase(databasePath);
       migrateDatabase(next.db);
-      adapter = createSqliteDatabaseAdapter(next.db);
+      adapter = extendAdapter(next.db, createSqliteDatabaseAdapter(next.db));
       const previous = current;
       current = next;
       previous.close();
@@ -1671,6 +1678,13 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     SQLQueryBindings[]
   >("SELECT id FROM sessions WHERE coding_workspace_root = ? LIMIT 1");
 
+  const listSessionsInFolderStmt = db.prepare<
+    SessionRow & { org_id: string | null },
+    SQLQueryBindings[]
+  >(
+    "SELECT * FROM sessions WHERE coding_workspace_root = ?1 OR substr(coding_workspace_root, 1, length(?2)) = ?2"
+  );
+
   const updateSessionUpdatedAtStmt = db.prepare(
     "UPDATE sessions SET updated_at = ? WHERE id = ? AND app_user_id IS NULL"
   );
@@ -2055,6 +2069,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     SELECT
       page.*,
       s.coding_agent,
+      CASE
+        WHEN s.coding_project_root IS NOT NULL THEN s.coding_workspace_root
+      END AS worktree_root,
+      s.coding_project_root AS worktree_project,
       s.model,
       -- A sub-agent's chat is not in the list, so its parent shows the link.
       COALESCE(
@@ -6968,6 +6986,12 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       return codingWorkspaceInUseStmt.get(root) !== null;
     },
 
+    async listSessionsInFolder(folder) {
+      return listSessionsInFolderStmt
+        .all(folder, `${folder}${sep}`)
+        .map((row) => ({ ...toSessionRecord(row), orgId: row.org_id ?? null }));
+    },
+
     async listChildSessions(parentSessionId) {
       return listChildSessionsStmt
         .all(parentSessionId)
@@ -8671,6 +8695,10 @@ function toSessionSummaryRecord(
     sortPosition: row.sort_position,
     title: row.title ?? null,
     updatedAt: row.updated_at,
+    worktree:
+      row.worktree_project && row.worktree_root
+        ? { project: row.worktree_project, root: row.worktree_root }
+        : null,
   };
 }
 
