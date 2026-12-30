@@ -59,6 +59,7 @@ export function MemberExtras(_props: { member: OrgMemberSummary }) {
   return null;
 }
 
+// oxlint-disable-next-line react-doctor/only-export-components -- The enterprise build replaces this file, so its check must stay here.
 export function canEditMember(
   _org: OrgAccess,
   _isPlatformAdmin: boolean,

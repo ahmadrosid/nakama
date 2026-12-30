@@ -72,9 +72,14 @@ export function disableBunIdleTimeoutForLongHeldRequest(
     request.method === "POST" &&
     /^\/v1\/code\/github\/clone\/?$/.test(pathname);
 
+  // Git deletes a worktree's ignored files too, such as a large node_modules.
+  const codeWorktreeRemoveRequest =
+    request.method === "DELETE" && /^\/v1\/code\/worktrees\/?$/.test(pathname);
+
   if (
     isLongHeldAutomationRunRequest(request) ||
     codeCloneRequest ||
+    codeWorktreeRemoveRequest ||
     telegramGroupRequest ||
     pluginRequest ||
     acpMcpRequest ||

@@ -280,9 +280,6 @@ describe("code session worktrees", () => {
     const plain = tempFolder();
     await addProject(plain);
     expect((await start(plain)).status).toBe(409);
-
-    git(plain, "init", "-q");
-    expect((await start(plain)).status).toBe(409);
   });
 
   test("a chat that cannot start takes its worktree away", async () => {

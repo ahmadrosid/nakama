@@ -8,14 +8,17 @@ import { Button } from "@nakama/ui/button";
 import { cn } from "@nakama/ui/utils";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { ArrowDown01Icon, PencilEdit02Icon } from "hugeicons-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { BranchesButton } from "@/components/CodeModeBranchesDialog";
 import { CodeModeProjectMenu } from "@/components/CodeModeProjectMenu";
+import { CodeModeSessionGroup } from "@/components/CodeModeSessionGroup";
 import { SessionMenu, SessionRow } from "@/components/CodeModeSessionRow";
 import {
   RecentChatsDialogs,
   type SessionTarget,
 } from "@/components/sidebar-recents";
+import { useFinishedSessionsStore } from "@/context/finished-sessions-store";
 import { useRunningTurnsStore } from "@/context/running-turns-store";
 import {
   useDeleteSessionMutation,
@@ -29,31 +32,64 @@ import {
   NO_SESSION_FILTER,
   type SessionFilter,
   selectCodeProject,
+  useCodeGroups,
 } from "@/lib/code-mode";
+import { groupSessions } from "@/lib/code-worktrees";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
 // AI titles come after a chat's first turn, so the list checks back now and then.
-const CODE_SESSIONS_REFRESH_MS = 15_000;
+export const CODE_SESSIONS_REFRESH_MS = 15_000;
 
 const NEW_SESSION_REFRESH_MS = 1000;
 
 const NEW_SESSION_WAIT_MS = 10_000;
 
-const PULL_REQUESTS_REFRESH_MS = 60_000;
+export const PULL_REQUESTS_REFRESH_MS = 60_000;
+
+function useSessionGroups(
+  project: CodeProject,
+  shown: SessionSummary[],
+  listsAll: boolean
+) {
+  const grouped = useCodeGroups();
+
+  const trees = useQuery({
+    enabled: grouped && project.isGit,
+    queryFn: ({ signal }) =>
+      client.listCodeWorktrees(project.absolutePath, signal),
+    queryKey: queryKeys.codeWorktrees(project.absolutePath),
+  });
+
+  return grouped
+    ? groupSessions(shown, listsAll ? trees.data?.worktrees : [])
+    : [];
+}
+
+function emptyText(loading: boolean, listed: boolean) {
+  if (listed) {
+    return "No matching sessions";
+  }
+
+  return loading ? "Loading…" : "No sessions yet";
+}
 
 /** A section's chats, with their rename and delete dialogs. */
 function SectionSessions({
   error,
   filter,
   loading,
+  project,
   pullRequestStates,
+  searching,
   sessions,
 }: {
   error: Error | null;
   filter: SessionFilter;
   loading: boolean;
+  project: CodeProject;
   pullRequestStates: Record<string, CodeSessionPullRequestState> | undefined;
+  searching: boolean;
   sessions: SessionSummary[];
 }) {
   const { pathname } = useLocation();
@@ -76,38 +112,55 @@ function SectionSessions({
     matchesFilter(session, stateOf(session), filter)
   );
 
+  const finishedIds = useFinishedSessionsStore((state) => state.sessionIds);
+
+  const groups = useSessionGroups(
+    project,
+    shown,
+    !searching && shown.length === sessions.length
+  );
+
+  const row = (session: SessionSummary) => (
+    <li className="group/row relative" key={session.id}>
+      <SessionRow
+        finished={finishedIds.includes(session.id)}
+        open={isOpen(session)}
+        pullRequestState={stateOf(session)}
+        session={session}
+      />
+      {session.active ? null : (
+        <SessionMenu
+          onDelete={setDeleteTarget}
+          onRename={setRenameTarget}
+          session={session}
+        />
+      )}
+    </li>
+  );
+
   return (
     <>
       {error ? (
         <p className="px-2 py-1.5 text-destructive text-xs">
           {formatError(error)}
         </p>
-      ) : sessions.length === 0 ? (
+      ) : shown.length === 0 && groups.length === 0 ? (
         <p className="px-2 py-1.5 text-muted-foreground text-xs">
-          {loading ? "Loading…" : "No sessions yet"}
-        </p>
-      ) : shown.length === 0 ? (
-        <p className="px-2 py-1.5 text-muted-foreground text-xs">
-          No matching sessions
+          {emptyText(loading, sessions.length > 0)}
         </p>
       ) : (
         <ul className="flex flex-col gap-0.5">
-          {shown.map((session) => (
-            <li className="group/row relative" key={session.id}>
-              <SessionRow
-                open={isOpen(session)}
-                pullRequestState={stateOf(session)}
-                session={session}
-              />
-              {session.active ? null : (
-                <SessionMenu
-                  onDelete={setDeleteTarget}
-                  onRename={setRenameTarget}
-                  session={session}
-                />
-              )}
-            </li>
-          ))}
+          {groups.length > 0
+            ? groups.map((group) => (
+                <CodeModeSessionGroup
+                  group={group}
+                  key={group.worktree?.path ?? ""}
+                  project={project}
+                >
+                  {row}
+                </CodeModeSessionGroup>
+              ))
+            : shown.map(row)}
         </ul>
       )}
       <RecentChatsDialogs
@@ -157,6 +210,36 @@ function SectionSessions({
     </>
   );
 }
+
+function useFinishedDots(sessions: SessionSummary[], pathname: string) {
+  const localIds = useRunningTurnsStore((state) => state.sessionIds);
+  const finish = useFinishedSessionsStore((state) => state.finish);
+  const clear = useFinishedSessionsStore((state) => state.clear);
+  const running = useRef(new Set<string>());
+
+  useEffect(() => {
+    const localRuns = new Set(localIds);
+
+    for (const session of sessions) {
+      const open = pathname === buildChatPath(session.profileId, session.id);
+      const runs = session.active || localRuns.has(session.id);
+
+      if (open || runs) {
+        clear(session.id);
+      } else if (running.current.has(session.id)) {
+        finish(session.id);
+      }
+
+      if (runs) {
+        running.current.add(session.id);
+      } else {
+        running.current.delete(session.id);
+      }
+    }
+  }, [clear, finish, localIds, pathname, sessions]);
+}
+
+const NO_SESSIONS: SessionSummary[] = [];
 
 const SECTION_COLLAPSED_KEY_PREFIX = "nakama-code-section-collapsed:";
 
@@ -233,7 +316,8 @@ function ProjectSection({
     },
   });
 
-  const listed = query.data?.sessions ?? [];
+  const listed = query.data?.sessions ?? NO_SESSIONS;
+  useFinishedDots(listed, pathname);
   const sessions = search ? search.sessions : listed;
   const error = search ? search.error : query.error;
 
@@ -330,6 +414,7 @@ function ProjectSection({
           </button>
         </CodeModeProjectMenu>
         <span className="-mr-0.5 ml-auto flex items-center gap-0.5">
+          <BranchesButton project={project} />
           <Button
             aria-label={`New session in ${project.name}`}
             className={cn(
@@ -357,7 +442,9 @@ function ProjectSection({
           error={error}
           filter={filter}
           loading={query.isPending}
+          project={project}
           pullRequestStates={pullRequests.data?.states}
+          searching={search !== null}
           sessions={sessions}
         />
       )}

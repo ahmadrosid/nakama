@@ -10,6 +10,7 @@ import {
   NakamaApiError,
   writeTextFile,
 } from "@nakama/core";
+import { git } from "../../services/code-git";
 import type { ServerOptions } from "../context";
 import {
   requireActiveOrgIdFromContext,
@@ -304,6 +305,34 @@ export function registerCodeProjectRoutes(
     const project = { name: path.basename(folder), path: folder };
 
     await addStoredProject(project);
+
+    return json<CodeProjectResponse>({ project: await toCodeProject(project) });
+  });
+
+  app.post("/v1/code/projects/git", async (c) => {
+    requireOrgAdminFromContext(c);
+
+    if (process.env.NAKAMA_DESKTOP !== "1") {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    const body = await readJson(
+      c.req.raw,
+      addProjectRequestSchema,
+      REQUEST_BODY_MAX_BYTES
+    );
+
+    const project = await findSavedCodeProject(body.path);
+
+    if (!project) {
+      throw new NakamaApiError("That project is not in the list.", 404);
+    }
+
+    if (!(await isInGitRepository(project.path))) {
+      await git(project.path, ["init", "-q"], false, {
+        failure: "Git could not make a repository in this folder.",
+      });
+    }
 
     return json<CodeProjectResponse>({ project: await toCodeProject(project) });
   });
