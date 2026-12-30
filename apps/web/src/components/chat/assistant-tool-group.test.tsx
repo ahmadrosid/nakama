@@ -356,7 +356,6 @@ test("shell steps read without their cd prefix, and the running line leaves the 
       '[aria-label="Toggle activity"]'
     )?.textContent;
 
-    expect(header).toContain("3 steps");
     expect(header).not.toContain("xcodebuild");
   } finally {
     act(() => root.unmount());

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
+import type { ChatListItem } from "@/lib/chat-history";
 import { AssistantTurnSegmentView } from "./assistant-tool-group";
 
 test("Exa fetch and search calls group with the built-in ones", async () => {
@@ -315,6 +316,106 @@ test("a working group names its current step in one line, also between steps", a
     ]);
     expect(line()).toContain("List.swift");
     expect(line()).not.toContain("App.swift");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+const finished = (
+  tool: string,
+  toolInput: Record<string, string>,
+  toolResult: ChatListItem["toolResult"] = { exitCode: 0, stdout: "ok" }
+): ChatListItem => ({
+  content: "",
+  id: JSON.stringify([tool, toolInput]),
+  role: "tool",
+  tool,
+  toolInput,
+  toolResult,
+  toolStatus: "done",
+});
+
+const read = finished("read_file", { path: "src/a.ts" }, { output: "ok" });
+
+const check = finished("bash", {
+  command: "git status -sb | head",
+  description: "Check git status",
+});
+
+const edit = finished("edit_file", { path: "src/b.ts" }, { output: "ok" });
+
+const failedCheck = finished(
+  "bash",
+  { command: "bun test", description: "Run the tests" },
+  { exitCode: 1, stdout: "1 fail" }
+);
+
+for (const thinking of [undefined, "Planning the work"]) {
+  test.each([
+    { failed: false, line: "Check git status", tools: [check] },
+    { failed: false, line: "Check git status+1", tools: [read, check] },
+    { failed: false, line: "Edited b.ts+2", tools: [read, check, edit] },
+    // A failure must show while the group is closed.
+    { failed: true, line: "Run the tests+2", tools: [failedCheck, read, edit] },
+  ])(
+    `finished work with reasoning ${Boolean(thinking)} reads as $line`,
+    async ({ failed, line, tools }) => {
+      const container = document.createElement("div");
+      const root = createRoot(container);
+
+      try {
+        await act(async () =>
+          root.render(
+            <QueryClientProvider client={new QueryClient()}>
+              <MemoryRouter>
+                <AssistantTurnSegmentView
+                  segment={{
+                    active: false,
+                    kind: "work",
+                    thinking: thinking
+                      ? { content: "", id: "t", role: "assistant", thinking }
+                      : undefined,
+                    tools: [...tools],
+                  }}
+                />
+              </MemoryRouter>
+            </QueryClientProvider>
+          )
+        );
+
+        const header = container.querySelector(
+          '[aria-label="Toggle activity"]'
+        );
+
+        expect(header?.textContent).toBe(line);
+        expect(header?.querySelector(".text-red-600") !== null).toBe(failed);
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  );
+}
+
+test("a running command shows the agent's description of it", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  try {
+    await act(async () =>
+      root.render(
+        <AssistantTurnSegmentView
+          segment={{
+            active: true,
+            kind: "work",
+            tools: [read, { ...check, toolStatus: "running" }],
+          }}
+        />
+      )
+    );
+
+    expect(
+      container.querySelector('[aria-label="Toggle activity"]')?.textContent
+    ).toBe("Check git status");
   } finally {
     await act(async () => root.unmount());
   }

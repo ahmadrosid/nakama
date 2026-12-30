@@ -44,7 +44,7 @@ import {
   VideoAiIcon,
 } from "hugeicons-react";
 import type { MouseEvent, ReactNode } from "react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Message,
@@ -57,13 +57,12 @@ import {
   formatLocalCitations,
   groupFileSteps,
   type LocalFileCitation,
-  toolGroupElapsedSeconds,
   toolGroupKey,
 } from "@/components/chat/assistant-tool-group.shared";
 import { SubAgentQuietLine } from "@/components/chat/sub-agent-panel";
 import {
   ThinkingReasoning,
-  WorkChevron,
+  WorkLine,
 } from "@/components/chat/ThinkingReasoning";
 import thinkingStyles from "@/components/chat/ThinkingReasoning.module.css";
 import { WebFetchToolRow } from "@/components/chat/WebFetchToolRow";
@@ -107,7 +106,6 @@ import {
 } from "@/lib/chat-stream-web-search";
 import { isRunWorkflowTool } from "@/lib/chat-stream-workflow";
 import { client, formatError } from "@/lib/client";
-import { formatElapsedSeconds, workedLabel } from "@/lib/elapsed-time";
 import { readString } from "@/lib/json-readers";
 import {
   MCP_SERVER_PROPOSAL_EVENT,
@@ -748,7 +746,7 @@ function OtherWorkGroup({
         tools.length === 0 && !active ? thinking.thinkingDurationMs : undefined
       }
       toolCount={tools.length}
-      toolLabel={singleToolLabel(tools)}
+      toolLabel={finishedToolsLabel(tools)}
     >
       <ToolStepList
         modelLabel={modelLabel}
@@ -760,51 +758,56 @@ function OtherWorkGroup({
   );
 }
 
-/** One finished tool call reads as its action, e.g. "Read report.xls". */
-function singleToolLabel(tools: ChatListItem[]): ReactNode {
-  const [tool] = tools;
+const CHANGE_TOOLS = new Set([
+  "delete_file",
+  "edit_file",
+  "save_artifact",
+  "write_docx",
+  "write_file",
+]);
 
-  return tools.length === 1 && tool ? (
-    <SingleToolLabel message={tool} />
-  ) : undefined;
+const LOOKUP_TOOLS = new Set([
+  "knowledge_base_search",
+  "read_file",
+  "ripgrep",
+  "search_files",
+  "web_fetch",
+  "web_search",
+]);
+
+/**
+ * The step that names a finished group: a failed one first, so "+N" never hides
+ * a failure, then a file change, then a command, then a read or a search.
+ */
+function leadTool(tools: ChatListItem[]): ChatListItem | undefined {
+  return (
+    tools.findLast((tool) => toolItemFailed(tool)) ??
+    tools.find((tool) => CHANGE_TOOLS.has(tool.tool ?? "")) ??
+    tools.find(
+      (tool) => !LOOKUP_TOOLS.has(toolGroupKey(tool.tool) ?? tool.tool ?? "")
+    ) ??
+    tools[0]
+  );
 }
 
-function SingleToolLabel({ message }: { message: ChatListItem }) {
+/** Finished work reads as its main step, e.g. "Edited report.ts". */
+function finishedToolsLabel(tools: ChatListItem[]): ReactNode {
+  const lead = leadTool(tools);
+
+  if (!lead) {
+    return;
+  }
+
   const label = formatToolActionLabel(
-    message.tool,
-    message.toolInput,
-    message.toolResult
+    lead.tool,
+    lead.toolInput,
+    lead.toolResult
   );
 
-  const split = label.indexOf(" ");
-  const failed = toolItemFailed(message);
-  const ToolIcon = toolIcon(message.tool);
-  const ran = message.tool === "bash" && label.startsWith("Ran ");
-
-  return (
-    <>
-      <ToolIcon
-        aria-hidden
-        className="mr-1.5 inline size-3.5 align-[-2px] text-muted-foreground"
-      />
-      <span
-        className={
-          failed ? "text-red-600 dark:text-red-400" : thinkingStyles.verb
-        }
-      >
-        {split > 0 ? label.slice(0, split) : label}
-      </span>
-      {ran ? (
-        <>
-          {" "}
-          <span className="font-mono text-[13px]">
-            {label.slice(split + 1)}
-          </span>
-        </>
-      ) : split > 0 ? (
-        label.slice(split)
-      ) : null}
-    </>
+  return toolItemFailed(lead) ? (
+    <span className="text-red-600 dark:text-red-400">{label}</span>
+  ) : (
+    label
   );
 }
 
@@ -974,7 +977,7 @@ function currentStepLabel(
 
 /**
  * The running step as its action, e.g. "Writing App.swift". A shell command
- * stays out of the line: the open list shows it.
+ * with no description stays out of the line: the open list shows it.
  */
 function runningToolLabel(message: ChatListItem): string {
   const action = formatToolActionLabel(
@@ -986,6 +989,11 @@ function runningToolLabel(message: ChatListItem): string {
   // "Wrote App.swift, then swift build" names the rest of the command.
   const label =
     message.tool === "bash" ? action.replace(/, then .*$/s, "") : action;
+
+  // The agent's own words for a command need no change.
+  if (message.tool === "bash" && readString(message.toolInput?.description)) {
+    return action;
+  }
 
   const split = label.indexOf(" ");
   const present = PRESENT_VERBS.get(split > 0 ? label.slice(0, split) : "");
@@ -1025,56 +1033,23 @@ function ToolOnlyWorkGroup({
   profileId?: string | null;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const elapsedSeconds = useWorkDuration(isWorkActive, tools);
   const done = !isWorkActive;
-  const toolLabel = `${tools.length} ${tools.length === 1 ? "step" : "steps"}`;
   const [only] = tools;
   const quietOnly = done && tools.length === 1 && only && isQuietTool(only);
-  const single = singleToolLabel(tools);
 
   return (
     <div className={cn(thinkingStyles.root, "w-full max-w-full")}>
-      <button
-        aria-expanded={expanded}
-        aria-label="Toggle activity"
-        className={cn(
-          thinkingStyles.header,
-          thinkingStyles.headerClickable,
-          expanded && thinkingStyles.headerExpanded
-        )}
-        onClick={() => setExpanded((current) => !current)}
-        type="button"
-      >
-        {done ? (
-          <>
-            <span className={thinkingStyles.label}>
-              {single ?? (
-                <span className={thinkingStyles.verb}>
-                  {workedLabel(elapsedSeconds, toolLabel)}
-                </span>
-              )}
-            </span>
-            {single && elapsedSeconds !== null ? (
-              <span className={thinkingStyles.duration}>
-                {`· ${formatElapsedSeconds(elapsedSeconds)}`}
-              </span>
-            ) : null}
-          </>
-        ) : (
-          <>
-            <span className={cn(thinkingStyles.label, thinkingStyles.shimmer)}>
-              {currentStepLabel(tools) ?? "Working…"}
-            </span>
-            <span className={thinkingStyles.duration}>
-              {`· ${toolLabel}`}
-              {elapsedSeconds === null
-                ? null
-                : ` · ${formatElapsedSeconds(elapsedSeconds)}`}
-            </span>
-          </>
-        )}
-        <WorkChevron />
-      </button>
+      <WorkLine
+        active={isWorkActive}
+        expanded={expanded}
+        label={
+          done
+            ? finishedToolsLabel(tools)
+            : (currentStepLabel(tools) ?? "Working…")
+        }
+        moreSteps={done ? tools.length - 1 : 0}
+        onToggle={() => setExpanded((current) => !current)}
+      />
 
       <div
         aria-hidden={!expanded}
@@ -1271,25 +1246,6 @@ function ThinkingBlock({ message }: { message: ChatListItem }) {
       thinkingDurationMs={message.thinkingDurationMs}
     />
   );
-}
-
-function useWorkDuration(
-  active: boolean,
-  tools: ChatListItem[]
-): number | null {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-
-    setNow(Date.now());
-    const intervalId = window.setInterval(() => setNow(Date.now()), 1000);
-
-    return () => window.clearInterval(intervalId);
-  }, [active]);
-
-  return toolGroupElapsedSeconds(tools, now, active);
 }
 
 function isDedicatedTool(tool: ChatListItem): boolean {

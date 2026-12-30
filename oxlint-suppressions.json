@@ -1487,11 +1487,6 @@
       "count": 3
     }
   },
-  "apps/web/src/components/chat/assistant-tool-group.tsx": {
-    "react/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "apps/web/src/components/chat/background-jobs-panel.test.tsx": {
     "guardrails/no-fixed-sleep": {
       "count": 1

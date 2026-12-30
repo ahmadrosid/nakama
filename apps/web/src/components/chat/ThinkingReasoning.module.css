@@ -1,7 +1,6 @@
 /* Adapted from AIcss Thinking Reasoning (https://www.aicss.dev/components/thinking-reasoning) — licensed component. */
 .root {
   --c-muted: var(--muted-foreground);
-  --c-verb: var(--muted-foreground);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -29,13 +28,16 @@
   min-width: 0;
   min-height: 20px;
   padding: 0;
-  cursor: default;
+  color: var(--c-muted);
+  cursor: pointer;
   background: transparent;
   border: 0;
+  transition: color 150ms ease;
 }
 
-.headerClickable {
-  cursor: pointer;
+.header:hover,
+.headerExpanded {
+  color: var(--foreground);
 }
 
 .label {
@@ -44,37 +46,42 @@
   font-size: 14px;
   font-weight: 400;
   line-height: 20px;
-  color: var(--foreground);
   text-overflow: ellipsis;
   letter-spacing: -0.005em;
   white-space: nowrap;
 }
 
-/* The time and step count stay on the row when a long label is cut. */
-.duration {
+/* The step count stays on the row when a long label is cut. */
+.more {
   flex-shrink: 0;
   font-size: 14px;
+  font-variant-numeric: tabular-nums;
   line-height: 20px;
-  color: var(--c-verb);
-  white-space: nowrap;
-}
-
-.verb {
-  color: var(--c-verb);
 }
 
 .chevron {
   flex-shrink: 0;
-  color: var(--c-muted);
-  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 0;
+  transition:
+    opacity 150ms ease,
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.header:hover .chevron,
+.header:focus-visible .chevron,
+.headerExpanded .chevron {
+  opacity: 1;
+}
+
+/* A touch screen has no pointer to show it. */
+@media (hover: none) {
+  .chevron {
+    opacity: 1;
+  }
 }
 
 .headerExpanded .chevron {
   transform: rotate(90deg);
-}
-
-.headerClickable:hover .chevron {
-  color: var(--c-verb);
 }
 
 .collapsible {
@@ -141,36 +148,6 @@
 
   to {
     opacity: 1;
-  }
-}
-
-.shimmer {
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--c-muted) 100%, transparent) 0%,
-    color-mix(in srgb, var(--c-muted) 100%, transparent) 30%,
-    color-mix(in srgb, var(--c-muted) 45%, transparent) 45%,
-    color-mix(in srgb, var(--c-muted) 45%, transparent) 55%,
-    color-mix(in srgb, var(--c-muted) 100%, transparent) 70%,
-    color-mix(in srgb, var(--c-muted) 100%, transparent) 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  background-size: 300% 100%;
-  animation: tr-shine 2.25s cubic-bezier(0.25, 0.1, 0.25, 1) infinite;
-}
-
-@keyframes tr-shine {
-  0%,
-  18% {
-    background-position: 100% 0;
-  }
-
-  82%,
-  100% {
-    background-position: 0% 0;
   }
 }
 
@@ -253,13 +230,6 @@
   }
 
   .sentence[data-fresh] {
-    animation: none;
-  }
-
-  .shimmer {
-    color: var(--c-muted);
-    -webkit-text-fill-color: var(--c-muted);
-    background: none;
     animation: none;
   }
 }
