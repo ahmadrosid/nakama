@@ -20,7 +20,11 @@ export function registerAcpMcpRoutes(app: HonoApp): void {
       return c.json({ error: "Invalid JSON-RPC request." }, 400);
     }
 
-    const reply = await handleAcpMcpRequest(token, request.data);
+    const reply = await handleAcpMcpRequest(
+      token,
+      request.data,
+      c.req.raw.signal
+    );
 
     if (reply.kind === "unknown") {
       return c.json({ error: "Unknown ACP session." }, 404);
