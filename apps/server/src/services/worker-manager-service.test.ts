@@ -271,6 +271,7 @@ describe("WorkerManagerService", () => {
         "NAKAMA_SECRETS_KEY",
         "NAKAMA_SECRETS_KEY_NEXT",
         "NAKAMA_EMAIL_PASSWORD",
+        "NAKAMA_LICENSE_KEY",
         "OPENAI_API_KEY",
       ];
 

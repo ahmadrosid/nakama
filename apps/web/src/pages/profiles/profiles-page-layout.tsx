@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "@/context/use-auth";
 import { useAppNavigation } from "@/hooks/use-app-navigation";
 import { PAGE_PATHS, teamDetailPath } from "@/lib/navigation";
+import { roleName } from "@/lib/org-roles";
 import { resolveSuperNakamaChatProfileId } from "@/lib/profiles";
 import { ProfileConfigTab } from "@/pages/profiles/profile-config-tab";
 import { PageState, ProfilesEmptyState } from "@/pages/profiles/profiles-ui";
@@ -68,7 +69,11 @@ function isForbiddenError(error: Error | null): boolean {
 
 function ProfileForbiddenState() {
   const { activeOrg } = useAuth();
-  const role = activeOrg?.role === "admin" ? "Admin" : "Member";
+
+  const role = roleName({
+    role: activeOrg?.role ?? "member",
+    roleName: activeOrg?.roleName,
+  });
 
   return (
     <div

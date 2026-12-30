@@ -10,6 +10,7 @@ import {
 } from "@nakama/core";
 import { resolveLocalAuthToken } from "@nakama/core/local-auth";
 import type { Server, WebSocketHandler } from "bun";
+import { enterpriseWarning, InstalledOrgService } from "./enterprise";
 import { ensureProcessPath } from "./lib/ensure-process-path";
 import { createPluginAgentHost } from "./services/plugin-agent-host";
 
@@ -101,7 +102,6 @@ import {
 import { installMcpSecretStore } from "./services/mcp-secret-store";
 import { McpService } from "./services/mcp-service";
 import { OrgMemoryService } from "./services/org-memory-service";
-import { OrgService } from "./services/org-service";
 import {
   PluginService,
   shutdownPluginRuntime,
@@ -426,7 +426,13 @@ agent.setChannelOwnerCleanup((orgId, profileId) =>
   workerManager.disableProfileChannels({ orgId, profileId }, true)
 );
 
-const orgService = new OrgService(database.adapter, authService);
+const enterpriseProblem = await enterpriseWarning();
+
+if (enterpriseProblem) {
+  console.warn(enterpriseProblem);
+}
+
+const orgService = new InstalledOrgService(database.adapter, authService);
 
 agent.setOrgService(orgService);
 

@@ -2984,11 +2984,12 @@ export function registerModelRoutes(
   });
 
   app.put("/v1/settings/discord", async (c) => {
+    const owner = await channelOwner(c);
     const body = await readJson(c.req.raw, updateDiscordRequestSchema);
 
     try {
       return json<DiscordSettingsResponse>(
-        await agent.setDiscordSettings(body, await channelOwner(c))
+        await agent.setDiscordSettings(body, owner)
       );
     } catch (error) {
       if (error instanceof ChannelConfigBusyError) {
@@ -3221,11 +3222,12 @@ export function registerModelRoutes(
   });
 
   app.put("/v1/settings/whatsapp", async (c) => {
+    const owner = await channelOwner(c);
     const body = await readJson(c.req.raw, updateWhatsappRequestSchema);
 
     try {
       return json<WhatsAppSettingsResponse>(
-        await agent.setWhatsAppSettings(await channelOwner(c), body)
+        await agent.setWhatsAppSettings(owner, body)
       );
     } catch (error) {
       if (error instanceof ChannelConfigBusyError) {

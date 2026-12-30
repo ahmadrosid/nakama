@@ -14,6 +14,8 @@ import {
   UserBlock01Icon,
   UserCheck01Icon,
 } from "hugeicons-react";
+import { MemberExtras } from "@/enterprise";
+import { roleName } from "@/lib/org-roles";
 
 const JOINED_FORMAT = new Intl.DateTimeFormat("en-US", {
   day: "numeric",
@@ -36,6 +38,7 @@ export function OrgMembersTable({
   updatePending,
   removePending,
   disablePending = false,
+  canEdit,
   onEdit,
   onRemove,
   onToggleDisabled,
@@ -46,6 +49,8 @@ export function OrgMembersTable({
   updatePending: boolean;
   removePending: boolean;
   disablePending?: boolean;
+  /** Hides the actions of people the current user may not change. */
+  canEdit?: (member: OrgMemberSummary) => boolean;
   /** Without both handlers the table is read-only and has no actions column. */
   onEdit?: (member: OrgMemberSummary) => void;
   onRemove?: (member: OrgMemberSummary) => void;
@@ -111,13 +116,16 @@ export function OrgMembersTable({
                   </p>
                 ) : null}
               </td>
-              <td className={`${CELL} px-2 capitalize`}>{member.role}</td>
+              <td className={`${CELL} break-words px-2`}>
+                {roleName(member)}
+                <MemberExtras member={member} />
+              </td>
               <td className={`${CELL} px-2 text-muted-foreground`}>
                 {formatJoined(member.createdAt)}
               </td>
               {editable ? (
                 <td className={`${CELL} px-2 text-right`}>
-                  {isSelf ? null : (
+                  {isSelf || canEdit?.(member) === false ? null : (
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         render={

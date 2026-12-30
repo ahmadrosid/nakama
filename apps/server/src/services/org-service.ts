@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   createEmailOutboundAdapter,
   type EmailOutboundAdapter,
@@ -45,6 +46,7 @@ import type {
   ListOrgMembersResponse,
   ListOrgSharedResourcesResponse,
   ListUserOrgsResponse,
+  OrgAssignment,
   OrganizationOverviewResponse,
   OrganizationSummary,
   OrgInviteCreatedResponse,
@@ -52,18 +54,22 @@ import type {
   OrgMemberResponse,
   OrgMemberSummary,
   OrgRole,
+  OrgRoleAssignment,
   PublishOrgSharedResourceRequest,
   RequestPasswordResetResponse,
   ResetPasswordRequest,
   UpdateOrganizationRequest,
   UpdateOrgMemberRequest,
+  UserOrgSummary,
 } from "@nakama/core/contract";
+import { resolveOrgPermissions } from "@nakama/core/contract";
 import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
 import type {
   DatabaseAdapter,
   StoredMcpServerRecord,
   StoredOrganizationRecord,
   StoredOrgInviteRecord,
+  StoredOrgMemberRecord,
   StoredOrgSharedResourceRecord,
   StoredPasswordResetTokenRecord,
   StoredProfileRecord,
@@ -86,7 +92,7 @@ import {
   readHandlerConfig,
 } from "./custom-tool-shared";
 import { namespacedMcpToolName } from "./mcp-tool-bridge";
-import { loadMfaPolicy } from "./mfa-config";
+import { loadMfaPolicy, mfaPolicyCovers } from "./mfa-config";
 import {
   modelExistsOnInstance,
   providerPublicationLock,
@@ -129,7 +135,7 @@ function assertOrgMemberUserId(userId: string): void {
 export class OrgService {
   beforeArchiveChannels?: (orgId: string) => Promise<() => void>;
   constructor(
-    private readonly databaseAdapter: DatabaseAdapter,
+    protected readonly databaseAdapter: DatabaseAdapter,
     private readonly authService: AuthService,
     private readonly email: EmailOutboundAdapter = createEmailOutboundAdapter(),
     private readonly getWebPublicUrl: () =>
@@ -151,7 +157,7 @@ export class OrgService {
     return org ? toOrganizationSummary(org) : null;
   }
 
-  private async requireActiveOrganization(
+  protected async requireActiveOrganization(
     orgId: string
   ): Promise<StoredOrganizationRecord> {
     const org = await this.databaseAdapter.getOrganizationById(orgId);
@@ -163,7 +169,7 @@ export class OrgService {
     return org;
   }
 
-  private async isPlatformAdmin(userId: string): Promise<boolean> {
+  protected async isPlatformAdmin(userId: string): Promise<boolean> {
     const user = await this.databaseAdapter.getUserById(userId);
 
     return Boolean(user?.isPlatformAdmin);
@@ -173,7 +179,7 @@ export class OrgService {
    * A team also applies its parent's allowlist, so a new team cannot let an
    * outside address in. A user who is already in the parent org skips that part.
    */
-  private async assertMemberDomainAllowed(
+  protected async assertMemberDomainAllowed(
     email: string,
     organization: StoredOrganizationRecord,
     userId?: string
@@ -1286,7 +1292,7 @@ export class OrgService {
 
         return {
           adminMember: {
-            member: toOrgMemberSummary(creator, "admin", now),
+            member: toOrgMemberSummary(creator, { role: "admin" }, now),
             temporaryPassword: null,
           },
           organization,
@@ -1401,9 +1407,17 @@ export class OrgService {
 
         const ready = await this.requireActiveOrganization(organization.id);
 
+        if (!pending.completedAt) {
+          await this.afterTeamCreated(ready.id, creatorUserId);
+        }
+
         return {
           adminMember: {
-            member: toOrgMemberSummary(admin, "admin", pending.createdAt),
+            member: toOrgMemberSummary(
+              admin,
+              { role: "admin" },
+              pending.createdAt
+            ),
             temporaryPassword: null,
           },
           organization: toOrganizationSummary(ready),
@@ -1419,7 +1433,7 @@ export class OrgService {
     return {
       orgs: memberships.map((membership) => ({
         ...toOrganizationSummary(membership.organization),
-        role: membership.role,
+        ...toMembershipSummary(membership),
       })),
     };
   }
@@ -1469,7 +1483,7 @@ export class OrgService {
     userId: string;
     orgId: string;
     sessionId?: string;
-  }): Promise<OrganizationSummary & { role?: OrgRole }> {
+  }): Promise<OrganizationSummary & Partial<UserOrgSummary>> {
     const memberships = await this.databaseAdapter.listUserOrganizations(
       input.userId
     );
@@ -1493,14 +1507,11 @@ export class OrgService {
       );
     }
 
-    const summary: OrganizationSummary & { role?: OrgRole } =
-      toOrganizationSummary(organization);
+    const summary = toOrganizationSummary(organization);
 
-    if (membership) {
-      summary.role = membership.role;
-    }
-
-    return summary;
+    return membership
+      ? { ...summary, ...toMembershipSummary(membership) }
+      : summary;
   }
 
   async buildAuthUserResponse(
@@ -1543,7 +1554,11 @@ export class OrgService {
         mfaPolicy.required &&
         (Boolean(user.isPlatformAdmin) ||
           (activeMember
-            ? mfaPolicy.enforcedRoles.includes(activeMember.role)
+            ? mfaPolicyCovers(
+                mfaPolicy,
+                activeMember.role,
+                resolveOrgPermissions(activeMember)
+              )
             : false)),
       name: user.name ?? null,
       orgId: activeOrgId,
@@ -1634,6 +1649,9 @@ export class OrgService {
     email: string;
     phone: string;
     role: OrgRole;
+    assignment?: OrgAssignment;
+    /** The person who adds. Left out only when the server itself seeds an org. */
+    actorUserId?: string;
     /** Platform admins may add an address outside the invite domain allowlist (#2075). */
     bypassDomainAllowlist?: boolean;
   }): Promise<AddOrgMemberResponse> {
@@ -1659,9 +1677,8 @@ export class OrgService {
       );
     }
 
-    if (!ORG_ROLES.includes(input.role)) {
-      throw new NakamaApiError("Invalid org role.", 400);
-    }
+    const assignment = await this.resolveAssignment(input.orgId, input);
+    await this.assertCanAssign(input.orgId, input.actorUserId, assignment);
 
     const now = new Date().toISOString();
 
@@ -1679,14 +1696,14 @@ export class OrgService {
       }
 
       await this.databaseAdapter.upsertOrgMember({
+        ...assignment,
         createdAt: now,
         orgId: input.orgId,
-        role: input.role,
         userId: existingUser.id,
       });
 
       return {
-        member: toOrgMemberSummary(existingUser, input.role, now),
+        member: toOrgMemberSummary(existingUser, assignment, now),
         temporaryPassword: null,
       };
     }
@@ -1705,14 +1722,14 @@ export class OrgService {
 
     await this.databaseAdapter.createUser(user);
     await this.databaseAdapter.upsertOrgMember({
+      ...assignment,
       createdAt: now,
       orgId: input.orgId,
-      role: input.role,
       userId: user.id,
     });
 
     return {
-      member: toOrgMemberSummary(user, input.role, now),
+      member: toOrgMemberSummary(user, assignment, now),
       temporaryPassword,
     };
   }
@@ -1824,16 +1841,34 @@ export class OrgService {
         continue;
       }
 
-      members.push(toOrgMemberSummary(user, record.role, record.createdAt));
+      members.push(toOrgMemberSummary(user, record, record.createdAt));
     }
 
     return { members };
   }
 
-  async removeMember(orgId: string, userId: string): Promise<void> {
+  async removeMember(
+    orgId: string,
+    userId: string,
+    actorUserId?: string
+  ): Promise<void> {
     assertOrgMemberUserId(userId);
     await this.requireActiveOrganization(orgId);
+
+    const current = await this.databaseAdapter.getOrgMember(orgId, userId);
+
+    if (!current) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    await this.assertCanAssign(orgId, actorUserId, current);
     await this.assertCanChangeAdminMembership(orgId, userId);
+
+    const afterChange = await this.prepareMemberChange(
+      current,
+      null,
+      actorUserId
+    );
 
     // A webhook secret lets its maker start runs, so it ends with their access.
     // Revoke first: a failed revoke keeps the member row, so a retry still works.
@@ -1850,6 +1885,8 @@ export class OrgService {
       await this.assertCanChangeAdminMembership(orgId, userId);
       throw new NakamaApiError("Not found", 404);
     }
+
+    await afterChange();
 
     // The org middleware stops org routes for a non-member, but the cookie stays
     // valid on /v1/auth/* until it expires. Revoke like changePassword does: all
@@ -1998,20 +2035,28 @@ export class OrgService {
   async updateMember(
     orgId: string,
     userId: string,
-    input: UpdateOrgMemberRequest
+    input: UpdateOrgMemberRequest,
+    actorUserId?: string
   ): Promise<OrgMemberResponse> {
     await this.requireActiveOrganization(orgId);
 
-    const nextRole = input.role;
+    const current = await this.databaseAdapter.getOrgMember(orgId, userId);
 
-    if (nextRole !== undefined && !ORG_ROLES.includes(nextRole)) {
-      throw new NakamaApiError("Invalid org role.", 400);
+    if (!current) {
+      throw new NakamaApiError("Not found", 404);
     }
+
+    const next = await this.resolveAssignment(orgId, input, current);
+    await this.assertCanAssign(orgId, actorUserId, next, current);
+
+    const roleChanged =
+      current.role !== next.role ||
+      !isDeepStrictEqual(current.assignment ?? null, next.assignment ?? null);
 
     const member = await this.assertCanChangeAdminMembership(
       orgId,
       userId,
-      nextRole
+      next.role
     );
 
     const user = await this.databaseAdapter.getUserById(userId);
@@ -2032,8 +2077,6 @@ export class OrgService {
         ? (user.phone ?? null)
         : normalizeOptionalPhone(input.phone);
 
-    const role = nextRole ?? member.role;
-
     if (user.name !== name || user.phone !== phone) {
       await this.databaseAdapter.updateUserProfile(
         userId,
@@ -2042,9 +2085,15 @@ export class OrgService {
       );
     }
 
-    if (member.role !== role) {
+    if (roleChanged) {
+      const afterChange = await this.prepareMemberChange(
+        current,
+        next,
+        actorUserId
+      );
+
       // Only admins may hold secrets for email-capable profiles, so demotion revokes all of this user's secrets in the org.
-      if (role !== "admin") {
+      if (member.role === "admin" && next.role !== "admin") {
         await this.databaseAdapter.deleteAutomationWebhookSecretsForUser(
           userId,
           orgId
@@ -2054,19 +2103,22 @@ export class OrgService {
       const updated = await this.databaseAdapter.updateOrgMemberRole(
         orgId,
         userId,
-        role
+        next.role,
+        next.assignment
       );
 
       if (!updated) {
-        await this.assertCanChangeAdminMembership(orgId, userId, role);
+        await this.assertCanChangeAdminMembership(orgId, userId, next.role);
         throw new NakamaApiError("Not found", 404);
       }
+
+      await afterChange();
     }
 
     return {
       member: toOrgMemberSummary(
         { ...user, name, phone, updatedAt: now },
-        role,
+        next,
         member.createdAt
       ),
     };
@@ -2076,6 +2128,7 @@ export class OrgService {
     orgId: string;
     email: string;
     role: OrgRole;
+    assignment?: OrgAssignment;
     invitedByUserId: string;
   }): Promise<OrgInviteCreatedResponse> {
     const organization = await this.requireActiveOrganization(input.orgId);
@@ -2096,9 +2149,9 @@ export class OrgService {
       );
     }
 
-    if (!ORG_ROLES.includes(input.role)) {
-      throw new NakamaApiError("Invalid org role.", 400);
-    }
+    const assignment = await this.resolveAssignment(input.orgId, input);
+
+    await this.assertCanAssign(input.orgId, input.invitedByUserId, assignment);
 
     if (existingUser) {
       const member = await this.databaseAdapter.getOrgMember(
@@ -2130,6 +2183,7 @@ export class OrgService {
     const token = generateInviteToken();
 
     const record: StoredOrgInviteRecord = {
+      ...assignment,
       acceptedAt: null,
       createdAt: now.toISOString(),
       email,
@@ -2140,7 +2194,6 @@ export class OrgService {
       invitedByUserId: input.invitedByUserId,
       orgId: input.orgId,
       revokedAt: null,
-      role: input.role,
       tokenHash: this.authService.hashToken(token),
     };
 
@@ -2156,7 +2209,7 @@ export class OrgService {
       orgId: input.orgId,
       subject: `You're invited to ${organization.name}`,
       text: [
-        `You've been invited to join ${organization.name} as ${input.role}.`,
+        `You've been invited to join ${organization.name} as ${assignment.roleName ?? input.role}.`,
         "",
         acceptInstruction,
         "",
@@ -2183,13 +2236,31 @@ export class OrgService {
     return { invites: records.map(toOrgInviteSummary) };
   }
 
-  async revokeInvite(orgId: string, inviteId: string): Promise<void> {
+  async revokeInvite(
+    orgId: string,
+    inviteId: string,
+    actorUserId?: string
+  ): Promise<void> {
     await this.requireActiveOrganization(orgId);
+    const now = new Date().toISOString();
+
+    const invites = await this.databaseAdapter.listPendingOrgInvites(
+      orgId,
+      now
+    );
+
+    const invite = invites.find((entry) => entry.id === inviteId);
+
+    if (!invite) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    await this.assertCanAssign(orgId, actorUserId, invite);
 
     const revoked = await this.databaseAdapter.revokeOrgInvite(
       orgId,
       inviteId,
-      new Date().toISOString()
+      now
     );
 
     if (!revoked) {
@@ -2294,6 +2365,7 @@ export class OrgService {
     if (pending) {
       const created = await this.databaseAdapter.createOrgJoinRequest({
         createdAt: now,
+        assignment: invite.assignment,
         orgId: invite.orgId,
         role: invite.role,
         userId: user.id,
@@ -2308,6 +2380,7 @@ export class OrgService {
     } else {
       await this.databaseAdapter.upsertOrgMember({
         createdAt: now,
+        assignment: invite.assignment,
         orgId: invite.orgId,
         role: invite.role,
         userId: user.id,
@@ -2331,11 +2404,11 @@ export class OrgService {
 
     // The API shape, without the adapter's orgId
     return {
-      requests: requests.map(({ createdAt, email, role, userId }) => ({
-        createdAt,
-        email,
-        role,
-        userId,
+      requests: requests.map((request) => ({
+        ...toRoleSummary(request),
+        createdAt: request.createdAt,
+        email: request.email,
+        userId: request.userId,
       })),
     };
   }
@@ -2344,16 +2417,19 @@ export class OrgService {
     orgId: string,
     userId: string,
     /** Platform admins may approve an address outside the allowlist (#2075). */
-    bypassDomainAllowlist = false
+    bypassDomainAllowlist = false,
+    actorUserId?: string
   ): Promise<void> {
     const organization = await this.requireActiveOrganization(orgId);
     const user = await this.databaseAdapter.getUserById(userId);
 
-    if (
-      !(user && (await this.databaseAdapter.getOrgJoinRequest(orgId, userId)))
-    ) {
+    const request = await this.databaseAdapter.getOrgJoinRequest(orgId, userId);
+
+    if (!(user && request)) {
       throw new NakamaApiError("Not found", 404);
     }
+
+    await this.assertCanAssign(orgId, actorUserId, request);
 
     // The allowlist may have changed since the invite was accepted
     if (!bypassDomainAllowlist) {
@@ -2391,8 +2467,20 @@ export class OrgService {
       .catch(() => undefined);
   }
 
-  async rejectJoinRequest(orgId: string, userId: string): Promise<void> {
+  async rejectJoinRequest(
+    orgId: string,
+    userId: string,
+    actorUserId?: string
+  ): Promise<void> {
     await this.requireActiveOrganization(orgId);
+
+    const request = await this.databaseAdapter.getOrgJoinRequest(orgId, userId);
+
+    if (!request) {
+      throw new NakamaApiError("Not found", 404);
+    }
+
+    await this.assertCanAssign(orgId, actorUserId, request);
 
     if (!(await this.databaseAdapter.rejectOrgJoinRequest(orgId, userId))) {
       throw new NakamaApiError("Not found", 404);
@@ -2527,6 +2615,50 @@ export class OrgService {
     );
     await this.databaseAdapter.revokeBrowserSessionsForUser(user.id, now);
   }
+
+  /**
+   * Checks a role from a request. `current` is the member it changes. The
+   * enterprise build overrides this and the three methods below.
+   */
+  protected async resolveAssignment(
+    _orgId: string,
+    input: { assignment?: OrgAssignment; role?: OrgRole },
+    current?: StoredOrgMemberRecord
+  ): Promise<OrgRoleAssignment> {
+    const role = input.role ?? current?.role;
+
+    if (!(role && ORG_ROLES.includes(role))) {
+      throw new NakamaApiError("Invalid org role.", 400);
+    }
+
+    if (input.assignment) {
+      throw new NakamaApiError("Custom roles need Nakama Enterprise.", 400);
+    }
+
+    return { role };
+  }
+
+  /** Only admins manage members here, and an admin may give any role. */
+  protected async assertCanAssign(
+    _orgId: string,
+    _actorUserId: string | undefined,
+    _target: OrgRoleAssignment,
+    _current?: StoredOrgMemberRecord
+  ): Promise<void> {}
+
+  /** Runs before a member changes, or leaves when `next` is null. Returns what to run after the save. */
+  protected async prepareMemberChange(
+    _current: StoredOrgMemberRecord,
+    _next: OrgRoleAssignment | null,
+    _actorUserId?: string
+  ): Promise<() => Promise<void>> {
+    return async () => {};
+  }
+
+  protected async afterTeamCreated(
+    _teamOrgId: string,
+    _actorUserId: string
+  ): Promise<void> {}
 
   private async assertCanChangeAdminMembership(
     orgId: string,
@@ -2822,29 +2954,45 @@ function toOrganizationSummary(
   };
 }
 
+function toRoleSummary(record: OrgRoleAssignment): OrgRoleAssignment {
+  return {
+    assignment: record.assignment,
+    permissions: record.permissions,
+    role: record.role,
+    roleName: record.roleName,
+  };
+}
+
+function toMembershipSummary(record: OrgRoleAssignment): OrgRoleAssignment {
+  return {
+    ...toRoleSummary(record),
+    permissions: resolveOrgPermissions(record),
+  };
+}
+
 function toOrgInviteSummary(record: StoredOrgInviteRecord): OrgInviteSummary {
   return {
     createdAt: record.createdAt,
+    ...toRoleSummary(record),
     email: record.email,
     expiresAt: record.expiresAt,
     id: record.id,
     orgId: record.orgId,
-    role: record.role,
   };
 }
 
 function toOrgMemberSummary(
   user: StoredUserRecord,
-  role: OrgRole,
+  assignment: OrgRoleAssignment,
   createdAt: string
 ): OrgMemberSummary {
   return {
     createdAt,
+    ...toRoleSummary(assignment),
     disabledAt: user.disabledAt ?? null,
     email: user.email,
     name: user.name ?? null,
     phone: user.phone ?? null,
-    role,
     userId: user.id,
   };
 }

@@ -36,7 +36,8 @@ interface AddSkillDialogProps {
   onAssign: (skillId: string) => Promise<void>;
   onAssignBash: () => Promise<void>;
   onDelete?: (skillId: string) => Promise<void>;
-  onInstall: (request: InstallSkillRequest) => Promise<void>;
+  /** Left out for a person who may only pick from the organization's skills. */
+  onInstall?: (request: InstallSkillRequest) => Promise<void>;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   orgId: string | null;
@@ -610,29 +611,35 @@ function AddSkillDialogContent({
       <DialogHeader>
         <DialogTitle>Add skill</DialogTitle>
       </DialogHeader>
-      <div aria-label="Add skill source" className="flex gap-2" role="tablist">
-        <Button
-          aria-selected={tab === "organization"}
-          disabled={locked}
-          onClick={() => setTab("organization")}
-          role="tab"
-          type="button"
-          variant={tab === "organization" ? "default" : "outline"}
+      {onInstall ? (
+        <div
+          aria-label="Add skill source"
+          className="flex gap-2"
+          role="tablist"
         >
-          From organization
-        </Button>
-        <Button
-          aria-selected={tab === "install"}
-          disabled={locked}
-          onClick={() => setTab("install")}
-          role="tab"
-          type="button"
-          variant={tab === "install" ? "default" : "outline"}
-        >
-          Install new
-        </Button>
-      </div>
-      {tab === "organization" ? (
+          <Button
+            aria-selected={tab === "organization"}
+            disabled={locked}
+            onClick={() => setTab("organization")}
+            role="tab"
+            type="button"
+            variant={tab === "organization" ? "default" : "outline"}
+          >
+            From organization
+          </Button>
+          <Button
+            aria-selected={tab === "install"}
+            disabled={locked}
+            onClick={() => setTab("install")}
+            role="tab"
+            type="button"
+            variant={tab === "install" ? "default" : "outline"}
+          >
+            Install new
+          </Button>
+        </div>
+      ) : null}
+      {tab === "organization" || !onInstall ? (
         <OrganizationSkills
           assignedSkillIds={assignedSkillIds}
           bashAssigned={bashAssigned}

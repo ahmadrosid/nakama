@@ -1,4 +1,5 @@
 import type { StoredAuditEvent } from "@nakama/db";
+import { ENTERPRISE_AUDIT_ROUTES } from "../enterprise";
 import { INSTALLATION_AUDIT_ROUTES } from "./audit-routes-installation";
 import { ORGS_AUDIT_ROUTES } from "./audit-routes-orgs";
 import { RESOURCES_AUDIT_ROUTES } from "./audit-routes-resources";
@@ -104,5 +105,6 @@ function decodePathPart(value: string): string {
 export const AUDIT_ROUTES = new Map<string, AuditRule>([
   ...INSTALLATION_AUDIT_ROUTES,
   ...ORGS_AUDIT_ROUTES,
+  ...ENTERPRISE_AUDIT_ROUTES,
   ...RESOURCES_AUDIT_ROUTES,
 ]);

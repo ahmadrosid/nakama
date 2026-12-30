@@ -17,7 +17,7 @@ import {
   searchMarketplace,
 } from "../../services/marketplace";
 import type { ServerOptions } from "../context";
-import { requireActiveOrgIdFromContext } from "../org-guards";
+import { hasOrgPermission, requireActiveOrgIdFromContext } from "../org-guards";
 import { errorResponse, getRequestAuth, json } from "../shared";
 import type { AppEnv, HonoApp } from "../types";
 import { throwPluginHttpError } from "./plugins";
@@ -59,7 +59,9 @@ function requireMarketplaceActor(c: Context<AppEnv>): MarketplaceInstallActor {
   }
 
   return {
-    isOrgMember,
+    canCreateAgents:
+      isOrgMember &&
+      (auth.isPlatformAdmin || hasOrgPermission(auth, "agents.create")),
     isPlatformAdmin: auth.isPlatformAdmin,
     userId: auth.user.id,
   };

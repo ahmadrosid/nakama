@@ -338,11 +338,6 @@
       "count": 1
     }
   },
-  "apps/server/src/http/routes/automation-webhooks.test.ts": {
-    "guardrails/no-fixed-sleep": {
-      "count": 1
-    }
-  },
   "apps/server/src/http/routes/automations.test.ts": {
     "guardrails/no-fixed-sleep": {
       "count": 1

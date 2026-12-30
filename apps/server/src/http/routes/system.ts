@@ -21,6 +21,7 @@ import {
 import type { ServerOptions } from "../context";
 import { errorResponses, errorSchema } from "../openapi";
 import {
+  hasOrgPermission,
   requireActiveOrgIdFromContext,
   requirePlatformAdminFromContext,
   requireProfileManageFromContext,
@@ -412,7 +413,8 @@ export function registerSystemRoutes(
       await systemStatus.getStatus(
         profileId && orgId ? { orgId, profileId } : orgId,
         {
-          includeUsageByActor: auth.orgRole === "admin" || auth.isPlatformAdmin,
+          includeUsageByActor:
+            hasOrgPermission(auth, "audit.read") || auth.isPlatformAdmin,
           viewer: {
             isPlatformAdmin: auth.isPlatformAdmin,
             userId: auth.user.id,

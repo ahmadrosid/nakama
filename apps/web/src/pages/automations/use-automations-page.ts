@@ -6,6 +6,7 @@ import type {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useActiveChatProfile } from "@/context/use-active-chat-profile";
+import { useHasOrgPermission } from "@/context/use-auth";
 import { useAppNavigation } from "@/hooks/use-app-navigation";
 import { useProfileQuery, useProfilesQuery } from "@/hooks/use-app-queries";
 import {
@@ -117,6 +118,8 @@ export function useAutomationsPage() {
         : undefined,
     [editProfile, editComposio, editComposioPending]
   );
+
+  const canManage = useHasOrgPermission("automations.manage");
 
   const busy = updateMutation.isPending || deleteMutation.isPending;
 
@@ -401,6 +404,7 @@ export function useAutomationsPage() {
     automations,
     automationsRefreshing,
     busy,
+    canManage,
     closeEdit: () => setEdit(null),
     deleteTarget,
     editDraft,

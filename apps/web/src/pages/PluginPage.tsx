@@ -9,11 +9,8 @@ import {
   resolvePluginPageView,
   useOrgPlugin,
 } from "@/hooks/use-plugins";
-import {
-  canAccessSystemPage,
-  PAGE_PATHS,
-  pluginManagementPath,
-} from "@/lib/navigation";
+import { PAGE_PATHS, pluginManagementPath } from "@/lib/navigation";
+import { hasOrgPermission } from "@/lib/org-roles";
 
 export function PluginPage() {
   const { pluginId } = useParams<{ pluginId: string }>();
@@ -33,10 +30,9 @@ export function PluginView({
   const { resolvedTheme } = useTheme();
   const query = useOrgPlugin(pluginId);
 
-  const canManage = canAccessSystemPage(
-    user?.isPlatformAdmin === true,
-    activeOrg?.role
-  );
+  const canManage =
+    user?.isPlatformAdmin === true ||
+    hasOrgPermission(activeOrg, "integrations.manage");
 
   const view = resolvePluginPageView({
     errorStatus: apiErrorStatus(query.error),

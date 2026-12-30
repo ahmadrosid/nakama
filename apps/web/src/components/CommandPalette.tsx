@@ -324,10 +324,11 @@ export function CommandPalette() {
       ...visibleNavGroups({
         isPlatformAdmin: user?.isPlatformAdmin === true,
         orgRole: activeOrg?.role,
+        permissions: activeOrg?.permissions,
       }),
       ...(isCodeModeAvailable() ? [CODE_GROUP] : []),
     ],
-    [activeOrg?.role, user?.isPlatformAdmin]
+    [activeOrg?.permissions, activeOrg?.role, user?.isPlatformAdmin]
   );
 
   // Reachable but deliberately absent from the sidebar, so the palette is the
