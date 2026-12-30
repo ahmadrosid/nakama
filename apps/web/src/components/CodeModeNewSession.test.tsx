@@ -635,11 +635,7 @@ test("Worktree stays on between projects and is off for a folder without Git", a
     );
 
   const row = () =>
-    waitFor(() =>
-      [
-        ...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]'),
-      ].find((item) => item.textContent === "Worktree")
-    );
+    waitFor(() => document.querySelector<HTMLElement>('[role="switch"]'));
 
   await waitFor(() =>
     container.querySelector('button[aria-label="Project: app"]')
@@ -652,8 +648,9 @@ test("Worktree stays on between projects and is off for a folder without Git", a
   await trigger("Worktree");
 
   await act(async () => selectCodeProject("~/notes"));
-  await trigger("Local");
-  expect((await row()).getAttribute("aria-disabled")).toBe("true");
+  const other = await trigger("Local");
+  await act(async () => other.click());
+  await waitFor(() => document.querySelector('[role="switch"]:disabled'));
 
   await act(async () => selectCodeProject("~/app"));
   await trigger("Worktree");

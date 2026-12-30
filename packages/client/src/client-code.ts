@@ -1,6 +1,9 @@
 import type {
   AcpSessionCommandsResponse,
+  CodeBranchCommitsResponse,
+  CodeBranchesResponse,
   CodeEmojisResponse,
+  CodeFolderTarget,
   CodeIssueAction,
   CodeIssueDetailResponse,
   CodeIssuesResponse,
@@ -22,11 +25,14 @@ import type {
   CodeSavedRepliesResponse,
   CodeSessionChangesResponse,
   CodeSessionDiffResponse,
+  CodeSessionFolderResponse,
   CodeSessionPullRequestsResponse,
   CodeSessionTurnFilesResponse,
   CodeSuggestionsResponse,
   CodeTerminal,
   CodeTerminalsResponse,
+  CodeWorktreeStatusResponse,
+  CodeWorktreesResponse,
   CodingAgentId,
   CodingAgentUsageResponse,
   CreateCodeIssueParams,
@@ -40,6 +46,7 @@ import type {
   ListCodePullRequestsParams,
   ListCodeSuggestionsParams,
   ListSessionsResponse,
+  RemoveCodeWorktreeResponse,
   ThinkingEffort,
 } from "@nakama/core/contract";
 import { NakamaClientCore } from "./client-core";
@@ -334,6 +341,13 @@ export class CodeClient extends NakamaClientCore {
     });
   }
 
+  async initCodeProjectGit(path: string): Promise<CodeProjectResponse> {
+    return this.request<CodeProjectResponse>("/v1/code/projects/git", {
+      body: JSON.stringify({ path }),
+      method: "POST",
+    });
+  }
+
   /** Makes and adds today's `~/code/scratch-YYYY-MM-DD` folder. */
   async startScratchCodeProject(): Promise<CodeProjectResponse> {
     return this.request<CodeProjectResponse>("/v1/code/projects/scratch", {
@@ -369,8 +383,8 @@ export class CodeClient extends NakamaClientCore {
     planMode?: boolean,
     /** Not with `codingAgent`. */
     permissionMode?: CodePermissionMode,
-    /** Works in a new Git worktree of the project. */
-    worktree?: boolean
+    /** True works in a new Git worktree of the project. */
+    worktree?: boolean | { name: string }
   ): Promise<CreateCodeSessionResponse> {
     return this.request<CreateCodeSessionResponse>("/v1/code/sessions", {
       body: JSON.stringify({
@@ -425,6 +439,113 @@ export class CodeClient extends NakamaClientCore {
   ): Promise<CodeSessionPullRequestsResponse> {
     return this.request<CodeSessionPullRequestsResponse>(
       `/v1/code/session-pull-requests?${new URLSearchParams({ projectPath })}`
+    );
+  }
+
+  async listCodeBranches(
+    target: CodeFolderTarget,
+    query = "",
+    signal?: AbortSignal
+  ): Promise<CodeBranchesResponse> {
+    const params = new URLSearchParams({ ...target, q: query });
+
+    return this.request<CodeBranchesResponse>(`/v1/code/branches?${params}`, {
+      signal,
+    });
+  }
+
+  async getCodeBranchCommits(
+    target: CodeFolderTarget,
+    name: string
+  ): Promise<CodeBranchCommitsResponse> {
+    const params = new URLSearchParams({ ...target, name });
+
+    return this.request<CodeBranchCommitsResponse>(
+      `/v1/code/branches/commits?${params}`
+    );
+  }
+
+  async createCodeBranch(
+    target: CodeFolderTarget,
+    name: string,
+    base?: string
+  ): Promise<void> {
+    return this.request<void>("/v1/code/branches", {
+      body: JSON.stringify({ ...target, base, name }),
+      method: "POST",
+    });
+  }
+
+  async switchCodeBranch(
+    target: CodeFolderTarget,
+    name: string
+  ): Promise<void> {
+    return this.request<void>("/v1/code/branches/switch", {
+      body: JSON.stringify({ ...target, name }),
+      method: "POST",
+    });
+  }
+
+  async deleteCodeBranch(
+    target: CodeFolderTarget,
+    name: string,
+    head: string
+  ): Promise<void> {
+    const params = new URLSearchParams({ ...target, head, name });
+
+    return this.request<void>(`/v1/code/branches?${params}`, {
+      method: "DELETE",
+    });
+  }
+
+  async listCodeWorktrees(
+    projectPath: string,
+    signal?: AbortSignal
+  ): Promise<CodeWorktreesResponse> {
+    return this.request<CodeWorktreesResponse>(
+      `/v1/code/worktrees?${new URLSearchParams({ projectPath })}`,
+      { signal }
+    );
+  }
+
+  async getCodeWorktreeStatus(
+    projectPath: string,
+    name: string,
+    signal?: AbortSignal
+  ): Promise<CodeWorktreeStatusResponse> {
+    return this.request<CodeWorktreeStatusResponse>(
+      `/v1/code/worktrees/status?${new URLSearchParams({ name, projectPath })}`,
+      { signal }
+    );
+  }
+
+  async createCodeWorktree(
+    projectPath: string,
+    name: string,
+    base: string
+  ): Promise<void> {
+    return this.request<void>("/v1/code/worktrees", {
+      body: JSON.stringify({ base, name, projectPath }),
+      method: "POST",
+    });
+  }
+
+  async removeCodeWorktree(
+    projectPath: string,
+    name: string,
+    snapshot: string
+  ): Promise<RemoveCodeWorktreeResponse> {
+    return this.request<RemoveCodeWorktreeResponse>(
+      `/v1/code/worktrees?${new URLSearchParams({ name, projectPath, snapshot })}`,
+      { method: "DELETE" }
+    );
+  }
+
+  async getCodeSessionFolder(
+    sessionId: string
+  ): Promise<CodeSessionFolderResponse> {
+    return this.request<CodeSessionFolderResponse>(
+      `/v1/code/sessions/${encodeURIComponent(sessionId)}/folder`
     );
   }
 

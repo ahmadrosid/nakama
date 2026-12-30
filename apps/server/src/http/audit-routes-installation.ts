@@ -57,6 +57,27 @@ export const INSTALLATION_AUDIT_ROUTES: ReadonlyArray<
     "POST /v1/code/github/pull-requests/:number/actions",
     ["code_pull_request.action", "code_project", ":number", null],
   ],
+  [
+    "POST /v1/code/projects/git",
+    ["code_project.git_init", "code_project", null, null],
+  ],
+  ["POST /v1/code/branches", ["code_branch.create", "code_branch", null, null]],
+  [
+    "POST /v1/code/branches/switch",
+    ["code_branch.switch", "code_branch", null, null],
+  ],
+  [
+    "DELETE /v1/code/branches",
+    ["code_branch.delete", "code_branch", null, null],
+  ],
+  [
+    "POST /v1/code/worktrees",
+    ["code_worktree.create", "code_worktree", null, null],
+  ],
+  [
+    "DELETE /v1/code/worktrees",
+    ["code_worktree.delete", "code_worktree", null, null],
+  ],
   ["POST /v1/code/sessions", ["session.create", "session"]],
   // Desktop Code mode: starts or ends a shell on this computer.
   [

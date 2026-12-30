@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import {
   type AgentChatSession,
   type AgentDependencies,
@@ -396,6 +396,7 @@ import {
 import { automationRefusal } from "./automation-profile-access";
 import type { AutomationRunner } from "./automation-runner";
 import { BackgroundJobs, withJobsNote } from "./background-jobs";
+import { assertFolderFree, gitRoot, worktreeName } from "./code-folders";
 import { CodeTurnChanges } from "./code-git";
 import { CodePermissions } from "./code-permissions";
 import type { CodeTerminalService } from "./code-terminals";
@@ -4421,6 +4422,10 @@ export class AgentService {
     record: StoredSessionRecord,
     orgId: string
   ): Promise<void> {
+    if (record.codingWorkspaceRoot) {
+      await assertFolderFree(record.codingWorkspaceRoot);
+    }
+
     if (record.closedAt) {
       // No lock: a sub_agent turn already holds its parent's. A user's message
       // to a closed child can race one sub_agent call past the cap, as before.
@@ -7492,6 +7497,23 @@ export class AgentService {
     return this.db.getSessionTurnFiles(sessionId);
   }
 
+  async isFolderRunning(root: string): Promise<boolean> {
+    for (const sessionId of sessionTurnRegistry.activeSessionIds()) {
+      const folder = (await this.db.getSession(sessionId))?.codingWorkspaceRoot;
+      const real = folder && existsSync(folder) ? await realpath(folder) : "";
+
+      if (real === root) {
+        return true;
+      }
+
+      if (real.startsWith(`${root}${sep}`) && (await gitRoot(real)) === root) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   /** True while any chat works in this folder. */
   isCodingWorkspaceInUse(root: string): Promise<boolean> {
     return this.db.isCodingWorkspaceInUse(root);
@@ -9495,6 +9517,12 @@ function toSessionSummary(
     sortPosition: session.sortPosition,
     title: session.title,
     updatedAt: session.updatedAt,
+    worktree: session.worktree
+      ? {
+          name: worktreeName(session.worktree.root, session.worktree.project),
+          path: session.worktree.root,
+        }
+      : null,
   };
 }
 

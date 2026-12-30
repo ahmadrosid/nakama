@@ -301,6 +301,8 @@ interface SessionSummaryRow {
   sort_position: number | null;
   title: string | null;
   updated_at: string;
+  worktree_project: string | null;
+  worktree_root: string | null;
 }
 
 interface LlmUsageStatsRow {
@@ -1676,6 +1678,13 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     SQLQueryBindings[]
   >("SELECT id FROM sessions WHERE coding_workspace_root = ? LIMIT 1");
 
+  const listSessionsInFolderStmt = db.prepare<
+    SessionRow & { org_id: string | null },
+    SQLQueryBindings[]
+  >(
+    "SELECT * FROM sessions WHERE coding_workspace_root = ?1 OR substr(coding_workspace_root, 1, length(?2)) = ?2"
+  );
+
   const updateSessionUpdatedAtStmt = db.prepare(
     "UPDATE sessions SET updated_at = ? WHERE id = ? AND app_user_id IS NULL"
   );
@@ -2060,6 +2069,10 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     SELECT
       page.*,
       s.coding_agent,
+      CASE
+        WHEN s.coding_project_root IS NOT NULL THEN s.coding_workspace_root
+      END AS worktree_root,
+      s.coding_project_root AS worktree_project,
       s.model,
       -- A sub-agent's chat is not in the list, so its parent shows the link.
       COALESCE(
@@ -6973,6 +6986,12 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       return codingWorkspaceInUseStmt.get(root) !== null;
     },
 
+    async listSessionsInFolder(folder) {
+      return listSessionsInFolderStmt
+        .all(folder, `${folder}${sep}`)
+        .map((row) => ({ ...toSessionRecord(row), orgId: row.org_id ?? null }));
+    },
+
     async listChildSessions(parentSessionId) {
       return listChildSessionsStmt
         .all(parentSessionId)
@@ -8676,6 +8695,10 @@ function toSessionSummaryRecord(
     sortPosition: row.sort_position,
     title: row.title ?? null,
     updatedAt: row.updated_at,
+    worktree:
+      row.worktree_project && row.worktree_root
+        ? { project: row.worktree_project, root: row.worktree_root }
+        : null,
   };
 }
 
