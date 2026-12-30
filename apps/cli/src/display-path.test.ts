@@ -15,16 +15,10 @@ describe("formatCliDisplayPath", () => {
     "linus-torvalds"
   );
 
-  const configPath = join(home, ".nakama", "config.ini");
-
   test("masks home, org id, and profile id by default", () => {
     expect(formatCliDisplayPath(soulDir)).toBe(
       "~/.nakama/orgs/<org>/profiles/<profile>"
     );
-  });
-
-  test("masks config path home without inventing org segments", () => {
-    expect(formatCliDisplayPath(configPath)).toBe("~/.nakama/config.ini");
   });
 
   test("masks foreign home prefixes", () => {

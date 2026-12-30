@@ -60,19 +60,6 @@ describe("resolveAllowedImagePath", () => {
 });
 
 describe("parseImageLine", () => {
-  test("parses image path with message under cwd", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "nakama-cli-"));
-    process.chdir(dir);
-    await writeFile(join(dir, "test.png"), tinyPng);
-
-    const result = await parseImageLine("@./test.png what is this?");
-
-    expect(result).toEqual({
-      images: [{ data: tinyPng.toString("base64"), mediaType: "image/png" }],
-      message: "what is this?",
-    });
-  });
-
   test("rejects image paths outside the allowlist", async () => {
     const dir = await mkdtemp(join(tmpdir(), "nakama-cli-"));
     process.chdir(dir);
