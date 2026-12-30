@@ -16,6 +16,7 @@ import {
   runReadFile,
   toAnthropicUserContent,
   toOpenAIChatUserContent,
+  webSearchTool,
 } from "@nakama/core";
 import { z } from "zod";
 import { createAgentChatSession } from "./index";
@@ -1196,6 +1197,45 @@ describe("agent chat tool loop", () => {
     expect(seen[1]?.providerOptions?.thinking).toBeUndefined();
     expect(seen[1]?.tools?.length).toBe(1);
     expect(seen[2]?.providerOptions?.thinking).toBeUndefined();
+  });
+
+  test("keeps thinking, but not hosted search, after a tool returns an image", async () => {
+    const seen: GenerateChatInput[] = [];
+
+    const provider: ProviderClient = {
+      ...createMockProvider([]),
+      generateChat(input: GenerateChatInput) {
+        seen.push(input);
+
+        return Promise.resolve(
+          seen.length === 1
+            ? toolTurn([{ arguments: {}, id: "c1", name: "view" }])
+            : textReply("Final")
+        );
+      },
+    };
+
+    const viewTool: ToolDefinition = {
+      description: "Return an image",
+      name: "view",
+      run: () =>
+        Promise.resolve({
+          images: [{ data: "aGVsbG8=", mediaType: "image/png" }],
+        }),
+    };
+
+    const thinking = { effort: "high", enabled: true } as const;
+
+    const session = createAgentChatSession(
+      { chatOptions: { thinking }, provider },
+      { tools: [viewTool, webSearchTool] }
+    );
+
+    await session.send("look");
+    expect(seen.map((input) => input.providerOptions)).toEqual([
+      { thinking, webSearch: true },
+      { thinking },
+    ]);
   });
 
   test("keeps thinking on the retry after an empty reply under the limit", async () => {
