@@ -34,13 +34,13 @@ import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
 // AI titles come after a chat's first turn, so the list checks back now and then.
-const CODE_SESSIONS_REFRESH_MS = 15_000;
+export const CODE_SESSIONS_REFRESH_MS = 15_000;
 
 const NEW_SESSION_REFRESH_MS = 1000;
 
 const NEW_SESSION_WAIT_MS = 10_000;
 
-const PULL_REQUESTS_REFRESH_MS = 60_000;
+export const PULL_REQUESTS_REFRESH_MS = 60_000;
 
 /** A section's chats, with their rename and delete dialogs. */
 function SectionSessions({

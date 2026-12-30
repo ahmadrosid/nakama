@@ -58,7 +58,7 @@ function countChecks(
   );
 }
 
-function verdict(pullRequest: CodePullRequestDetail): Verdict {
+export function verdict(pullRequest: CodePullRequestDetail): Verdict {
   const { base, isDraft, mergeStatus, reviewers } = pullRequest;
 
   if (isDraft) {
@@ -198,7 +198,7 @@ function branchLine({ base, mergeStatus }: CodePullRequestDetail): Line {
   }
 }
 
-function StateIcon({ state }: { state: State }) {
+export function StateIcon({ state }: { state: State }) {
   const { className, icon: Icon } =
     state === "waiting" ? WAITING : CHECK_STATES[state];
 

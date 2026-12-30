@@ -138,6 +138,34 @@ export function finishedRuns(checks: CodePullRequestCheck[]) {
   return { all, failed };
 }
 
+const MERGE_STATUS_POLL_MS = 3000;
+
+const MERGE_STATUS_TRIES = 5;
+
+const CHECKS_POLL_MS = 30_000;
+
+export function pollInterval(
+  pullRequest: CodePullRequestDetail | null | undefined,
+  updates: number
+) {
+  if (pullRequest?.state !== "open") {
+    return false;
+  }
+
+  if (
+    pullRequest.mergeStatus === "unknown" &&
+    updates % MERGE_STATUS_TRIES !== 0
+  ) {
+    return MERGE_STATUS_POLL_MS;
+  }
+
+  return pullRequest.checks.some(
+    ({ state }) => state === "running" || state === "pending"
+  )
+    ? CHECKS_POLL_MS
+    : false;
+}
+
 export function plural(count: number, text: string) {
   return `${count} ${text}${count === 1 ? "" : "s"}`;
 }
