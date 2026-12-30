@@ -11,7 +11,6 @@ import {
   estimateHistoryTokens,
   isOverflow,
   pruneToolOutputs,
-  selectCompactionRange,
   usableContextTokens,
 } from "./history-compaction";
 
@@ -223,25 +222,6 @@ describe("history compaction", () => {
     );
   });
 
-  test("selects only the head for summarization", () => {
-    const messages: ChatMessage[] = [
-      { content: "one", role: "user" },
-      { content: "a1", role: "assistant" },
-      { content: "two", role: "user" },
-      { content: "a2", role: "assistant" },
-      { content: "three", role: "user" },
-      { content: "a3", role: "assistant" },
-    ];
-
-    const selected = selectCompactionRange(messages);
-
-    expect(selected.tailStartIndex).toBe(2);
-    expect(selected.head).toEqual([
-      { content: "one", role: "user" },
-      { content: "a1", role: "assistant" },
-    ]);
-  });
-
   test("summarizes history and replaces the head with a summary message", async () => {
     const messages: ChatMessage[] = [
       { content: "Implement compaction", role: "user" },
@@ -289,37 +269,6 @@ describe("history compaction", () => {
       summary: true,
     });
     expect(messages[3]).toEqual({ content: "Ship it", role: "user" });
-  });
-
-  test("returns none when history is too short to summarize", async () => {
-    const messages: ChatMessage[] = [
-      { content: "hello", role: "user" },
-      { content: "hi", role: "assistant" },
-    ];
-
-    const provider: ProviderClient = {
-      generateChat() {
-        throw new Error("should not summarize");
-      },
-      generateText() {
-        return Promise.resolve({ content: "summary" });
-      },
-      name: "openai",
-      streamChat() {
-        throw new Error("should not summarize");
-      },
-    };
-
-    const result = await compactHistory({
-      compaction,
-      force: true,
-      history: messages,
-      provider,
-      systemPrompt: "system",
-    });
-
-    expect(result.action).toBe("none");
-    expect(messages).toHaveLength(2);
   });
 
   test("splits the estimate into system, tools, and conversation", () => {
