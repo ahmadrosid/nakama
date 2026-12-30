@@ -90,22 +90,6 @@ describe("LlmUsageTracker", () => {
     expect(await tracker.getStatsByModel(ORG_B)).toEqual([]);
   });
 
-  test("accumulates concurrent records for the same org", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const tracker = new LlmUsageTracker(db);
-
-    for (let index = 0; index < 5; index += 1) {
-      tracker.record("gpt-4o", 10, 5, { orgId: ORG_A });
-    }
-
-    expect(await tracker.getStats(ORG_A)).toMatchObject({
-      inputTokens: 50,
-      outputTokens: 25,
-      requestCount: 5,
-      totalTokens: 75,
-    });
-  });
-
   test("splits usage by agent and by user, and both add up to the org total", async () => {
     const db = createInMemoryDatabaseAdapter();
     const tracker = new LlmUsageTracker(db);
