@@ -294,7 +294,7 @@ function FailedTurnActions({
   switchModel: ReactNode;
 }) {
   return (
-    <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+    <div className="ml-auto flex flex-wrap items-center justify-end gap-1 @2xl:pt-0 pt-1">
       {switchModel}
       <Button
         className={canReconnect ? undefined : PRIMARY_ACTION_CLASS}
@@ -344,71 +344,74 @@ export function FailedTurnCard({
   const title = failedTurnTitle(message.failedCode, modelLabel);
 
   return (
-    <section
-      aria-label={title}
-      className="mb-2 flex flex-wrap items-center gap-x-2 rounded-xl border border-border bg-background py-1.5 pr-1.5 pl-3 text-[13px]"
-    >
-      <Alert02Icon
-        aria-hidden
-        className="size-4 shrink-0 text-red-700 dark:text-destructive"
-      />
-      <div className="flex min-w-0 flex-1 basis-60 flex-wrap items-center gap-x-2">
-        <div
-          className={cn(
-            "flex min-w-0 gap-x-2",
-            unavailable ? "flex-wrap" : "flex-col"
-          )}
-          role="alert"
-        >
-          <p className="min-w-0 break-words font-medium text-foreground">
-            {title}
-          </p>
+    <div className="@container mb-2">
+      <section
+        aria-label={title}
+        className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border bg-background @2xl:pt-1.5 pt-2.5 pr-1.5 pb-1.5 pl-3 text-[13px]"
+      >
+        <div className="flex min-w-0 flex-1 @2xl:basis-66 basis-full items-start gap-x-2">
+          {/* One text line high, so it stays level with the title when text wraps. */}
+          <Alert02Icon
+            aria-hidden
+            className="h-lh w-4 shrink-0 text-red-700 dark:text-destructive"
+          />
           {unavailable ? (
-            <p className="text-muted-foreground">Your message is saved.</p>
+            <div className="min-w-0 flex-1">
+              {/* Inline, so Details stays on the line of the text before it. */}
+              <div className="inline" role="alert">
+                <p className="mr-2 inline-block font-medium text-foreground">
+                  {title}
+                </p>
+                <p className="mr-2 inline-block text-muted-foreground">
+                  Your message is saved.
+                </p>
+              </div>
+              <button
+                aria-controls={detailsOpen ? detailsId : undefined}
+                aria-expanded={detailsOpen}
+                className="inline-flex items-center gap-0.5 text-muted-foreground transition-colors hover:text-foreground aria-expanded:text-foreground"
+                onClick={() => setDetailsOpen(!detailsOpen)}
+                type="button"
+              >
+                Details
+                <ArrowDown01Icon
+                  aria-hidden
+                  className={cn(
+                    "size-3.5 shrink-0 transition-transform duration-200",
+                    !detailsOpen && "-rotate-90"
+                  )}
+                />
+              </button>
+            </div>
           ) : (
-            <FailedTurnReason canReconnect={canReconnect} message={message} />
+            <div className="min-w-0 flex-1" role="alert">
+              <p className="break-words font-medium text-foreground">{title}</p>
+              <FailedTurnReason canReconnect={canReconnect} message={message} />
+            </div>
           )}
         </div>
-        {unavailable ? (
-          <button
-            aria-controls={detailsOpen ? detailsId : undefined}
-            aria-expanded={detailsOpen}
-            className="flex items-center gap-0.5 text-muted-foreground transition-colors hover:text-foreground aria-expanded:text-foreground"
-            onClick={() => setDetailsOpen(!detailsOpen)}
-            type="button"
+        {unavailable && detailsOpen ? (
+          <div
+            className="@2xl:order-last flex basis-full flex-col gap-1 pr-1.5 @2xl:pb-1.5 pl-6"
+            id={detailsId}
           >
-            Details
-            <ArrowDown01Icon
-              aria-hidden
-              className={cn(
-                "size-3.5 shrink-0 transition-transform duration-200",
-                !detailsOpen && "-rotate-90"
-              )}
-            />
-          </button>
+            <p className="text-muted-foreground">
+              This is a temporary problem on the provider's side.
+            </p>
+            <p className="min-w-0 break-words font-mono text-foreground">
+              {modelLabel ? `${modelLabel}: ` : null}
+              {message.content}
+            </p>
+          </div>
         ) : null}
-      </div>
-      <FailedTurnActions
-        canReconnect={canReconnect}
-        disabled={disabled}
-        onRetry={onRetry}
-        switchModel={switchModel}
-      />
-      {unavailable && detailsOpen ? (
-        <div
-          className="flex basis-full flex-col gap-1 pt-1 pr-1.5 pb-1.5 pl-6"
-          id={detailsId}
-        >
-          <p className="text-muted-foreground">
-            This is a temporary problem on the provider's side.
-          </p>
-          <p className="min-w-0 break-words font-mono text-foreground">
-            {modelLabel ? `${modelLabel}: ` : null}
-            {message.content}
-          </p>
-        </div>
-      ) : null}
-    </section>
+        <FailedTurnActions
+          canReconnect={canReconnect}
+          disabled={disabled}
+          onRetry={onRetry}
+          switchModel={switchModel}
+        />
+      </section>
+    </div>
   );
 }
 
