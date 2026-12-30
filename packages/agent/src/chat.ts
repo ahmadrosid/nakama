@@ -152,6 +152,8 @@ const TRUNCATED_TOOL_CALL_ERROR =
 
 interface StreamHandlers {
   onChunk: (delta: string) => void;
+  /** The provider failed or stayed silent, and the same request runs again. */
+  onProviderRetry?: () => void;
   onSubAgentActivity?: (event: {
     parentToolCallId: string;
     label: string;
@@ -1173,6 +1175,7 @@ async function runConversation(
       ) {
         streamRetried = true;
         streamInterrupted = true;
+        handlers?.onProviderRetry?.();
         continue;
       }
 
@@ -1192,6 +1195,7 @@ async function runConversation(
         !signal?.aborted
       ) {
         transientRetried = true;
+        handlers?.onProviderRetry?.();
         await new Promise((resolve) =>
           setTimeout(resolve, PROVIDER_RETRY_DELAY_MS)
         );
@@ -1673,6 +1677,7 @@ async function generateReply(
 
           handlers.onChunk(delta);
         },
+        onRetry: () => handlers.onProviderRetry?.(),
         onThinking: (delta) => {
           if (signal?.aborted) {
             return;

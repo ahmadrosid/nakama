@@ -2612,6 +2612,8 @@ export type StreamEvent =
       sessionId?: string;
     }
   | { type: "usage"; usage: ChatUsage }
+  /** The provider failed or stayed silent, and the same request runs again. */
+  | { type: "provider_retry" }
   | {
       type: "done";
       reply: string;
@@ -4773,6 +4775,8 @@ export interface GenerateChatInput {
 
 export interface StreamChatHandlers {
   onChunk: (delta: string) => void;
+  /** The provider sent nothing, and the same request runs again. */
+  onRetry?: () => void;
   onThinking?: (delta: string) => void;
   onToolEnd?: (event: {
     toolCallId: string;

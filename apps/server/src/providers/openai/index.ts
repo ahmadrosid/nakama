@@ -33,9 +33,9 @@ import {
   type PendingToolCall,
   parseJsonRecord,
   readRecord,
-  readSseEvents,
   sanitizeToolCallHistory,
 } from "../shared";
+import { readSseEvents } from "../sse";
 import { generateOpenAIResponsesChat } from "./responses";
 import {
   openAIModelRejectsChatToolsWithReasoning,

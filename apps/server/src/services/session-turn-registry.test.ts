@@ -32,6 +32,26 @@ describe("SessionTurnRegistry", () => {
     expect(registry.getStatus("session_1")).toEqual({ active: false });
   });
 
+  test("a late subscriber sees a provider retry only while it is unanswered", () => {
+    const registry = new SessionTurnRegistry();
+
+    const replayed = () => {
+      const types: string[] = [];
+      registry
+        .subscribe("session_1", (event) => types.push(event.type))
+        ?.unsubscribe();
+
+      return types;
+    };
+
+    registry.beginTurn("session_1");
+    registry.publish("session_1", { type: "provider_retry" });
+    expect(replayed()).toEqual(["provider_retry"]);
+
+    registry.publish("session_1", { delta: "hello", type: "chunk" });
+    expect(replayed()).toEqual(["chunk"]);
+  });
+
   test("subscribe receives replay then live events", async () => {
     const registry = new SessionTurnRegistry();
     registry.beginTurn("session_1");
