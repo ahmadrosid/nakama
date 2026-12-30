@@ -46,6 +46,7 @@ import {
   searchToolkitRows,
   type ToolkitRowModel,
 } from "@/lib/composio-toolkit-rows";
+import { canAdministerAgent, hasOrgPermission } from "@/lib/org-roles";
 
 const EMPTY_PROFILES: ProfileSummary[] = [];
 
@@ -290,7 +291,8 @@ function nextProfileToolkitAssignments(
 
 function useComposioConnectionsState() {
   const { activeOrg } = useAuth();
-  const isOrgAdmin = activeOrg?.role === "admin";
+  const isOrgAdmin = hasOrgPermission(activeOrg, "integrations.manage");
+  const canConnect = hasOrgPermission(activeOrg, "connections.manage");
   const { data: settings } = useComposioSettings();
   const toolkitsQuery = useComposioToolkits();
   const connectMutation = useConnectComposioToolkit();
@@ -298,9 +300,15 @@ function useComposioConnectionsState() {
   const assignMutation = useUpdateProfileComposioToolkitsMutation();
   const profilesQuery = useProfilesQuery();
 
-  const profiles = isOrgAdmin
-    ? (profilesQuery.data ?? EMPTY_PROFILES)
-    : EMPTY_PROFILES;
+  const profiles = useMemo(
+    () =>
+      isOrgAdmin
+        ? (profilesQuery.data?.filter((profile) =>
+            canAdministerAgent(profile, activeOrg)
+          ) ?? EMPTY_PROFILES)
+        : EMPTY_PROFILES,
+    [activeOrg, isOrgAdmin, profilesQuery.data]
+  );
 
   const assignmentQueries = useQueries({
     queries: profiles.map((profile) =>
@@ -352,10 +360,13 @@ function useComposioConnectionsState() {
   return {
     assignedProfileIdsByToolkit,
     busy,
+    canConnect,
     connectMutation,
     disableMutation,
     disconnectMutation,
     enableMutation,
+    // Only a full admin reaches the Composio key.
+    isFullAdmin: activeOrg?.role === "admin",
     isOrgAdmin,
     profiles,
     settings,
@@ -463,7 +474,7 @@ function ComposioConnectionsReady({
         <ComposioNotConfiguredState
           bordered={bordered}
           embedded={embedded}
-          isOrgAdmin={state.isOrgAdmin}
+          isOrgAdmin={state.isFullAdmin}
         />
       </WithIntegrationsTabs>
     );
@@ -480,7 +491,7 @@ function ComposioConnectionsReady({
           bordered={bordered}
           catalogError={data.catalogError}
           embedded={embedded}
-          isOrgAdmin={state.isOrgAdmin}
+          isOrgAdmin={state.isFullAdmin}
         />
       </WithIntegrationsTabs>
     );
@@ -491,6 +502,7 @@ function ComposioConnectionsReady({
       <ComposioToolkitList
         assignedProfileIdsByToolkit={state.assignedProfileIdsByToolkit}
         busy={state.busy}
+        canConnect={state.canConnect}
         data={data}
         isOrgAdmin={state.isOrgAdmin}
         onConnect={(slug) =>

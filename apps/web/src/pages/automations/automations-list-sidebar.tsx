@@ -13,6 +13,7 @@ type ListState = Pick<
   | "selectedId"
   | "setSelectedId"
   | "busy"
+  | "canManage"
   | "searchQuery"
   | "setSearchQuery"
   | "initialLoading"
@@ -28,6 +29,7 @@ export function AutomationsListSidebar(state: ListState) {
     selectedId,
     setSelectedId,
     busy,
+    canManage,
     searchQuery,
     setSearchQuery,
     initialLoading,
@@ -70,7 +72,7 @@ export function AutomationsListSidebar(state: ListState) {
                 <AutomationListItem
                   automation={automation}
                   busy={busy}
-                  onDelete={setDeleteTarget}
+                  onDelete={canManage ? setDeleteTarget : undefined}
                   onSelect={() => setSelectedId(automation.id)}
                   running={
                     runningId === automation.id ||

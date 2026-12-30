@@ -1,4 +1,4 @@
-import { NakamaApiError } from "@nakama/core";
+import { NakamaApiError, resolveOrgPermissions } from "@nakama/core";
 import { canAccessSuperNakamaProfile } from "@nakama/core/profiles";
 import { BUILTIN_TOOL_IDS } from "@nakama/core/tools/protected";
 import type { DatabaseAdapter } from "@nakama/db";
@@ -51,6 +51,27 @@ export async function automationRefusal(
   return tools.some((tool) => tool.id === BUILTIN_TOOL_IDS.email)
     ? "Only org admins can automate an agent that has the email tool."
     : null;
+}
+
+/**
+ * Members have this by default but can lose it. The check reads the member row, so
+ * routes and chat tools get the same answer. A caller without `userId` is the
+ * runner or a chat-channel person with no Nakama account.
+ */
+export async function assertCanManageAutomations(
+  db: DatabaseAdapter,
+  orgId: string,
+  access?: ProfileAccess
+): Promise<void> {
+  if (!access?.userId || access.isPlatformAdmin) {
+    return;
+  }
+
+  const member = await db.getOrgMember(orgId, access.userId);
+
+  if (!resolveOrgPermissions(member).includes("automations.manage")) {
+    throw new NakamaApiError("Your role cannot manage automations.", 403);
+  }
 }
 
 /** Automation turns may use Super Nakama's tools or the email tool, so only an admin may write, run, read or delete one on such a profile. On a private agent only its owner may. */

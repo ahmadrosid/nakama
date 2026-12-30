@@ -10,7 +10,11 @@ import {
 } from "../../services/skill-suggestion-service";
 import type { ServerOptions } from "../context";
 import { errorResponses } from "../openapi";
-import { requireOrgMemberFromContext, resolvePathOrgId } from "../org-guards";
+import {
+  hasOrgPermission,
+  requireOrgMemberFromContext,
+  resolvePathOrgId,
+} from "../org-guards";
 import { json, parseOptionalQueryEnum } from "../shared";
 import type { HonoApp } from "../types";
 
@@ -84,7 +88,8 @@ export function registerSkillSuggestionRoutes(
 
     // Suggestion text is derived from chats with one profile. Admins see the
     // whole org; a member sees only profiles they can chat with.
-    const canSeeAll = auth.isPlatformAdmin || auth.orgRole === "admin";
+    const canSeeAll =
+      auth.isPlatformAdmin || hasOrgPermission(auth, "skills.review");
 
     async function canReachProfile(targetProfileId: string): Promise<boolean> {
       if (canSeeAll) {
@@ -169,7 +174,9 @@ export function registerSkillSuggestionRoutes(
       const service = requireService();
 
       const suggestion = await service.getSuggestion(orgId, suggestionId);
-      const canSeeAll = auth.isPlatformAdmin || auth.orgRole === "admin";
+
+      const canSeeAll =
+        auth.isPlatformAdmin || hasOrgPermission(auth, "skills.review");
 
       if (!canSeeAll) {
         const access = await options.agent.getProfileAccess(

@@ -254,6 +254,7 @@ function ListingDetail({
   const blocked = !canInstallListing(fetched.kind, {
     isPlatformAdmin: user?.isPlatformAdmin === true,
     orgRole: activeOrg?.role,
+    permissions: activeOrg?.permissions,
   });
 
   const preview = useMarketplaceInstallPreview(orgId, fetched.slug, !blocked);

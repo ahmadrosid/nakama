@@ -36,7 +36,6 @@ export function ChatProfileSwitcher({
   className?: string;
 }) {
   const { activeOrg, user } = useAuth();
-  const isOrgAdmin = activeOrg?.role === "admin";
 
   const switchLabel = activeProfile
     ? `Switch profile (${activeProfile.name})`
@@ -126,7 +125,7 @@ export function ChatProfileSwitcher({
               </span>
             </DropdownMenuItem>
             {profile.id === profileId &&
-            canManageAgent(profile, user, isOrgAdmin) ? (
+            canManageAgent(profile, user, activeOrg) ? (
               <DropdownMenuItem
                 aria-label={`Edit ${profile.name}`}
                 className="size-7 shrink-0 justify-center p-0 text-muted-foreground"

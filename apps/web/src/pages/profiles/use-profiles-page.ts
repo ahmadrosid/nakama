@@ -62,6 +62,7 @@ import {
   profileModelSelectionValue,
   resolveModelThinkingSupport,
 } from "@/lib/models";
+import { canAdministerAgent } from "@/lib/org-roles";
 import { isProfileOwner } from "@/lib/profiles";
 import {
   DEFAULT_THINKING_EFFORT,
@@ -187,10 +188,29 @@ function profileListKey(profiles: ReadonlyArray<{ id: string }>): string {
   return profiles.map((profile) => profile.id).join("\n");
 }
 
+function profileEditAccess(
+  detail: ProfileDetail | null,
+  user: ReturnType<typeof useAuth>["user"],
+  activeOrg: ReturnType<typeof useAuth>["activeOrg"]
+) {
+  if (!detail || detail.sharedAgent) {
+    return { canAssignSkills: false, canManageProfile: false };
+  }
+
+  const canManageProfile =
+    user?.isPlatformAdmin === true || isProfileOwner(detail, user?.id);
+
+  return {
+    // The server also takes skill changes from people who manage shared agents.
+    canAssignSkills: canManageProfile || canAdministerAgent(detail, activeOrg),
+    canManageProfile,
+  };
+}
+
 export function useProfilesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { profileId: liveChatProfileId } = useActiveChatProfile();
-  const { user } = useAuth();
+  const { activeOrg, user } = useAuth();
 
   const {
     data: profiles = [],
@@ -238,9 +258,11 @@ export function useProfilesPage() {
     refetch: refetchDetail,
   } = useProfileQuery(selectedId);
 
-  const canManageProfile =
-    (user?.isPlatformAdmin === true || isProfileOwner(detail, user?.id)) &&
-    Boolean(detail && !detail.sharedAgent);
+  const { canAssignSkills, canManageProfile } = profileEditAccess(
+    detail,
+    user,
+    activeOrg
+  );
 
   const updateMutation = useUpdateProfileMutation();
 
@@ -1242,7 +1264,7 @@ export function useProfilesPage() {
       throw new Error("Select a profile first.");
     }
 
-    if (!canManageProfile) {
+    if (!canAssignSkills) {
       throw new Error("Profile assignments are read-only.");
     }
 
@@ -1350,7 +1372,14 @@ export function useProfilesPage() {
   }
 
   async function handleRemoveAssignmentConfirm() {
-    if (!(selectedId && removeConfirm && canManageProfile)) {
+    if (!(selectedId && removeConfirm)) {
+      return;
+    }
+
+    const allowed =
+      removeConfirm.kind === "skill" ? canAssignSkills : canManageProfile;
+
+    if (!allowed) {
       return;
     }
 
@@ -1495,6 +1524,7 @@ export function useProfilesPage() {
     availableTools,
     avatarInputRef,
     busy,
+    canAssignSkills,
     canManageProfile,
     cloneProfileMutation,
     cloneTarget,

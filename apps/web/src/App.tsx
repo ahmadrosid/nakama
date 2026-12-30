@@ -350,7 +350,9 @@ function AppShell() {
                   <Route element={<PlatformAdminGuard />}>
                     <Route element={<SkillsPage />} path={PAGE_PATHS.skills} />
                   </Route>
-                  <Route element={<PlatformAdminGuard allowOrgAdmin />}>
+                  <Route
+                    element={<PlatformAdminGuard permission="audit.read" />}
+                  >
                     <Route element={<LlmUsageTab />} path={PAGE_PATHS.usage} />
                   </Route>
                   <Route element={<FilesPage />} path="/files" />
@@ -365,13 +367,21 @@ function AppShell() {
                   <Route element={<PlatformAdminGuard />}>
                     <Route element={<McpPage />} path={PAGE_PATHS.mcp} />
                   </Route>
-                  <Route element={<PlatformAdminGuard allowOrgAdmin />}>
+                  <Route
+                    element={
+                      <PlatformAdminGuard permission="integrations.manage" />
+                    }
+                  >
                     <Route
                       element={<PluginsPage />}
                       path="/settings/plugins/:pluginId"
                     />
                   </Route>
-                  <Route element={<PlatformAdminGuard allowOrgAdmin />}>
+                  <Route
+                    element={
+                      <PlatformAdminGuard permission="integrations.manage" />
+                    }
+                  >
                     <Route element={<PluginsPage />} path="/settings/plugins" />
                     <Route
                       element={<PluginsPage />}

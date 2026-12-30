@@ -39,6 +39,7 @@ export function IntegrationsTabs({ children }: { children: ReactNode }) {
   const access = {
     isPlatformAdmin: user?.isPlatformAdmin === true,
     orgRole: activeOrg?.role,
+    permissions: activeOrg?.permissions,
   };
 
   const canAddPlugin =

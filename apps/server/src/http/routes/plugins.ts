@@ -23,6 +23,7 @@ import {
   requireActiveOrgIdFromContext,
   requireOrgAdminOrPlatformAdminFromContext,
   requireOrgMemberFromContext,
+  requireOrgPermissionFromContext,
   requirePlatformAdminFromContext,
 } from "../org-guards";
 import { type getRequestAuth, json, readJson } from "../shared";
@@ -45,6 +46,10 @@ const UI_MIME_TYPES = new Map(
 );
 
 const ROUTE_GUARDS = {
+  integrations: (c: Context<AppEnv>) =>
+    requireOrgPermissionFromContext(c, "integrations.manage", {
+      allowPlatformAdmin: true,
+    }),
   member: requireOrgMemberFromContext,
   "org-admin": requireOrgAdminOrPlatformAdminFromContext,
   "platform-admin": requirePlatformAdminFromContext,
@@ -134,7 +139,7 @@ interface PluginRouteDocs {
   summary: string;
 }
 
-type PluginRouteAccess = "member" | "org-admin" | "platform-admin";
+type PluginRouteAccess = keyof typeof ROUTE_GUARDS;
 
 interface PluginRouteCall {
   auth: ReturnType<typeof getRequestAuth>;
@@ -229,7 +234,7 @@ export function registerPluginRoutes(
     });
   }
 
-  /** An org admin route that changes one install and answers with its detail. */
+  /** An integrations route that changes one install and answers with its detail. */
   function installRoute<Body>(
     action: string,
     body: z.ZodType<Body>,
@@ -243,7 +248,7 @@ export function registerPluginRoutes(
     route(
       "post",
       `/v1/plugins/{pluginId}/${action}`,
-      "org-admin",
+      "integrations",
       { ...docs, body, errors: [403], ok: [docs.ok, "OrgPluginDetail"] },
       async ({ c, param, plugins }) => {
         const orgId = requireActiveOrgIdFromContext(c);
@@ -280,7 +285,7 @@ export function registerPluginRoutes(
   route(
     "post",
     "/v1/plugins/official/{pluginId}/install",
-    "org-admin",
+    "integrations",
     null,
     async ({ auth, c, param, plugins }) =>
       json({
@@ -294,7 +299,7 @@ export function registerPluginRoutes(
   route(
     "post",
     "/v1/plugins/official/{pluginId}/reinstall",
-    "org-admin",
+    "integrations",
     {
       body: revisionRequestSchema,
       errors: [400, 403, 409],
@@ -592,7 +597,7 @@ export function registerPluginRoutes(
   route(
     "get",
     "/v1/plugins/{pluginId}/update/preview",
-    "org-admin",
+    "integrations",
     {
       errors: [403],
       ok: ["Update contribution preview", "PluginContributionChangePreview"],

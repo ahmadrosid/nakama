@@ -11,6 +11,7 @@ import { useAuth } from "@/context/use-auth";
 import { useProfilesQuery } from "@/hooks/use-app-queries";
 import { useSkillProposals } from "@/hooks/use-skill-proposals";
 import { formatError } from "@/lib/client";
+import { hasOrgPermission } from "@/lib/org-roles";
 
 type SkillApprovalTab = "gate" | "proposals";
 
@@ -62,8 +63,26 @@ export function SkillsWriteApprovalOrgCard() {
     }
   }, [searchParams]);
 
-  if (!activeOrg || activeOrg.role !== "admin") {
+  if (!(activeOrg && hasOrgPermission(activeOrg, "skills.review"))) {
     return null;
+  }
+
+  if (activeOrg.role !== "admin") {
+    return (
+      <Card
+        className="w-full scroll-mt-4 overflow-hidden shadow-none"
+        ref={cardRef}
+      >
+        <p className="border-border border-b px-4 py-3 font-medium text-foreground text-sm">
+          Skill proposals
+        </p>
+        <SkillProposalsPanel
+          orgId={activeOrg.id}
+          profileId={filterProfileId}
+          showProfileLabels
+        />
+      </Card>
+    );
   }
 
   const enabled = activeOrg.skillsWriteApproval === true;

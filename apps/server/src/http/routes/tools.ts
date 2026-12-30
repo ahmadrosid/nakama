@@ -10,13 +10,10 @@ import {
   type ToolSourceResponse,
 } from "@nakama/core";
 import {
-  approveToolSetup,
   getToolApiKeyStatus,
   loadToolEnv,
-  loadToolSetup,
   manageToolApiKey,
   readToolEnvDeclarations,
-  rejectToolSetup,
   saveToolApiKey,
   saveToolEnv,
 } from "../../services/custom-tool-shared";
@@ -32,97 +29,12 @@ import {
 } from "../org-guards";
 import { json, readJson } from "../shared";
 import type { HonoApp } from "../types";
+import { registerToolSetupRoutes, requireIntegrations } from "./tool-setups";
 
 export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
   const { agent } = options;
 
-  const setupInputSchema = z
-    .object({
-      profileId: z.string().trim().min(1).max(256).optional(),
-      apiKey: z
-        .string()
-        .trim()
-        .min(1)
-        .max(8192)
-        .regex(/^[^\r\n\0]+$/)
-        .optional(),
-    })
-    .strict();
-
-  const setupParams = z.object({ setupId: z.string().uuid() });
-
-  for (const method of ["get", "post", "delete"] as const) {
-    app.openAPIRegistry.registerPath(
-      createRoute({
-        method,
-        path: "/v1/tool-setups/{setupId}",
-        request: {
-          params: setupParams,
-          body:
-            method === "post"
-              ? {
-                  required: true,
-                  content: {
-                    "application/json": { schema: setupInputSchema },
-                  },
-                }
-              : undefined,
-        },
-        responses: {
-          200: {
-            description:
-              "Tool setup plan and status; never includes credentials",
-            content: {
-              "application/json": { schema: z.object({}).passthrough() },
-            },
-          },
-        },
-        tags: ["Tools"],
-      })
-    );
-  }
-
-  app.get("/v1/tool-setups/:setupId", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
-
-    return json(
-      await loadToolSetup(
-        requireActiveOrgIdFromContext(c),
-        c.req.param("setupId")
-      )
-    );
-  });
-  app.post("/v1/tool-setups/:setupId", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
-    const orgId = requireActiveOrgIdFromContext(c);
-
-    const body = setupInputSchema.safeParse(
-      await readJson(c.req.raw, z.unknown())
-    );
-
-    if (!body.success) {
-      return json({ error: "Invalid setup input" }, 400);
-    }
-
-    // Validate the target within this organization before saving any credential.
-    if (body.data.profileId) {
-      await agent.profiles.getProfile(orgId, body.data.profileId);
-    }
-
-    return json(
-      await approveToolSetup(orgId, c.req.param("setupId"), body.data)
-    );
-  });
-  app.delete("/v1/tool-setups/:setupId", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
-
-    return json(
-      await rejectToolSetup(
-        requireActiveOrgIdFromContext(c),
-        c.req.param("setupId")
-      )
-    );
-  });
+  registerToolSetupRoutes(app, options);
 
   const toolIdParam = z.object({
     toolId: z.string().openapi({ param: { in: "path", name: "toolId" } }),
@@ -527,7 +439,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
   }
 
   app.get("/v1/tools/:toolId/credentials", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireIntegrations(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const toolId = c.req.param("toolId");
 
@@ -535,7 +447,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
   });
 
   app.put("/v1/tools/:toolId/credentials", async (c) => {
-    requireOrgAdminOrPlatformAdminFromContext(c);
+    requireIntegrations(c);
     const orgId = requireActiveOrgIdFromContext(c);
     const toolId = c.req.param("toolId");
     const declared = await requireCredentialTool(orgId, toolId);
@@ -562,7 +474,7 @@ export function registerToolRoutes(app: HonoApp, options: ServerOptions): void {
     ["post", "/use-stored", "use-stored"],
   ] as const) {
     app[method](`/v1/tools/:toolId/credentials${suffix}`, async (c) => {
-      requireOrgAdminOrPlatformAdminFromContext(c);
+      requireIntegrations(c);
       const orgId = requireActiveOrgIdFromContext(c);
       const toolId = c.req.param("toolId");
       await requireCredentialTool(orgId, toolId);

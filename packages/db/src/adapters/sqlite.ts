@@ -21,6 +21,7 @@ import { LOCAL_CLIENT_USER_ID } from "@nakama/core/local-auth";
 import { isThinkingEffort } from "@nakama/core/thinking-effort";
 import { LLM_USAGE_STATS_ID, WORKSPACE_SETTINGS_ID } from "../constants";
 import { ensureDatabaseDirectory, resolveDatabasePath } from "../database-url";
+import { extendAdapter } from "../enterprise";
 import {
   AUDIT_EVENT_MIN_RETENTION_DAYS,
   AUDIT_EVENT_RETENTION_DAYS,
@@ -722,7 +723,7 @@ export function createSqliteMemoryAdapter(): DatabaseAdapter {
   migrateDatabase(db);
   db.exec("PRAGMA foreign_keys = OFF");
 
-  return createSqliteDatabaseAdapter(db);
+  return extendAdapter(db, createSqliteDatabaseAdapter(db));
 }
 
 interface TrackedDatabaseHandle {
@@ -779,7 +780,11 @@ export async function createSqliteDatabase(
 
   let current = openTrackedDatabase(databasePath);
   migrateDatabase(current.db);
-  let adapter = createSqliteDatabaseAdapter(current.db);
+
+  let adapter = extendAdapter(
+    current.db,
+    createSqliteDatabaseAdapter(current.db)
+  );
 
   // Stable proxy so services keep one adapter reference across reopen().
   const adapterProxy = new Proxy(adapter, {
@@ -803,7 +808,7 @@ export async function createSqliteDatabase(
     async reopen() {
       const next = openTrackedDatabase(databasePath);
       migrateDatabase(next.db);
-      adapter = createSqliteDatabaseAdapter(next.db);
+      adapter = extendAdapter(next.db, createSqliteDatabaseAdapter(next.db));
       const previous = current;
       current = next;
       previous.close();

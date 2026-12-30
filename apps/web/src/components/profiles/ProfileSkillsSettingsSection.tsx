@@ -15,6 +15,7 @@ import { ProfileSkillsWriteApprovalField } from "@/components/profiles/ProfileSk
 import { useAuth } from "@/context/use-auth";
 import { useUpdateProfileMutation } from "@/hooks/use-resource-mutations";
 import { formatError } from "@/lib/client";
+import { canAdministerAgent } from "@/lib/org-roles";
 import { isProfileOwner } from "@/lib/profiles";
 
 /** Org admins and the agent's owner can change its behavior switches. */
@@ -25,7 +26,8 @@ function useProfileSettingSave(profile: ProfileDetail, disabled: boolean) {
 
   const canEdit = Boolean(
     activeOrg &&
-    (activeOrg.role === "admin" || isProfileOwner(profile, user?.id))
+    (canAdministerAgent(profile, activeOrg) ||
+      isProfileOwner(profile, user?.id))
   );
 
   const save = (input: UpdateProfileRequest) => {

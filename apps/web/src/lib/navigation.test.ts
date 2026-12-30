@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { ORG_PERMISSIONS, type OrgPermission } from "@nakama/core/contract";
 import {
   canAccessIntegrationsPage,
   canAccessOrganizationPage,
   canAccessSystemPage,
+  canInstallListing,
   canManagePluginReleases,
   canOpenPage,
   enabledPluginNavEntries,
@@ -11,14 +13,26 @@ import {
   inAppLinkPath,
   pageIdFromPath,
   settingsPathFromLegacy,
+  visibleIntegrationSections,
   visibleNavGroups,
 } from "./navigation";
+import { canAdministerAgent } from "./org-roles";
 
 const pageIdsFor = (isPlatformAdmin: boolean, orgRole: string | undefined) =>
   visibleNavGroups({ isPlatformAdmin, orgRole })
     .flatMap((group) => group.items)
     .map((item) => item.id)
     .sort();
+
+test("integrations.manage opens the notification destinations", () => {
+  const ids = (permissions: OrgPermission[]) =>
+    visibleIntegrationSections(false, { permissions, role: "member" }).map(
+      (section) => section.id
+    );
+
+  expect(ids([])).toEqual(["composio"]);
+  expect(ids(["integrations.manage"])).toEqual(["notifications", "composio"]);
+});
 
 describe("visibleNavGroups", () => {
   test("an org admin can reach Knowledge through Your files", () => {
@@ -178,5 +192,48 @@ describe("canOpenPage", () => {
     expect(
       canOpenPage("tools", { isPlatformAdmin: false, orgRole: "member" })
     ).toBe(false);
+  });
+});
+
+describe("org permissions", () => {
+  const access = (permissions: OrgPermission[]) => ({
+    isPlatformAdmin: false,
+    orgRole: "member",
+    permissions,
+  });
+
+  test("one permission opens its own pages and no admin page", () => {
+    expect(canOpenPage("events", access(["audit.read"]))).toBe(true);
+    expect(canOpenPage("usage", access(["audit.read"]))).toBe(true);
+    expect(canOpenPage("plugin-management", access(["audit.read"]))).toBe(
+      false
+    );
+    expect(
+      canOpenPage("plugin-management", access(["integrations.manage"]))
+    ).toBe(true);
+    expect(canOpenPage("events", access(["integrations.manage"]))).toBe(false);
+
+    for (const page of ["tools", "workers", "providers"] as const) {
+      expect(canOpenPage(page, access([...ORG_PERMISSIONS]))).toBe(false);
+    }
+  });
+
+  test("a role without agents.create cannot install an agent", () => {
+    expect(canInstallListing("agent", access([]))).toBe(false);
+    expect(canInstallListing("agent", access(["agents.create"]))).toBe(true);
+    // An older server sends no permissions, so the role decides.
+    expect(
+      canInstallListing("agent", { isPlatformAdmin: false, orgRole: "member" })
+    ).toBe(true);
+  });
+
+  test("agents.manage reaches shared agents only", () => {
+    const org = { permissions: ["agents.manage"] as const, role: "member" };
+    const shared = { isSuper: false, sharedWithTeam: true };
+    expect(canAdministerAgent(shared, org)).toBe(true);
+    expect(canAdministerAgent({ ...shared, sharedWithTeam: false }, org)).toBe(
+      false
+    );
+    expect(canAdministerAgent({ ...shared, isSuper: true }, org)).toBe(false);
   });
 });
