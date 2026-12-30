@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7397,9 +7397,24 @@ export class AgentService {
       tools
     );
 
-    return shared || publishedTools
-      ? JSON.stringify([shared, skills, publishedTools])
-      : skills;
+    // A shared agent's servers are part of `shared`.
+    const mcpServers =
+      this.mcpService && !shared
+        ? await this.db.listMcpServersForProfile(profileId)
+        : [];
+
+    // Every open chat keeps this, and the MCP schemas in it can be large.
+    return createHash("sha256")
+      .update(
+        JSON.stringify([
+          shared,
+          skills,
+          publishedTools,
+          tools.map((tool) => tool.id),
+          mcpServers.map((server) => [server.id, server.cachedTools]),
+        ])
+      )
+      .digest("base64url");
   }
 
   private async publishedToolRevisionForRecords(

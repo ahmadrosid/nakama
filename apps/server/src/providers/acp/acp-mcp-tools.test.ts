@@ -4,6 +4,8 @@ import { ACP_MCP_BRIDGE_SOURCE } from "./acp-mcp-bridge";
 import {
   acpMcpRequestSchema,
   acpMcpServerFor,
+  acpToolsListed,
+  clearAcpToolAccess,
   handleAcpMcpRequest,
   setAcpToolAccess,
   setAcpTurn,
@@ -268,40 +270,7 @@ describe("ACP MCP tools", () => {
     const session = freshSession();
     setAcpToolAccess(session.key, [echoTool], context);
 
-    const server = Bun.serve({
-      fetch: async (request) => {
-        const token = new URL(request.url).pathname.split("/").pop() ?? "";
-        const parsed = acpMcpRequestSchema.safeParse(await request.json());
-
-        if (!parsed.success) {
-          return new Response(null, { status: 400 });
-        }
-
-        const reply = await handleAcpMcpRequest(token, parsed.data);
-
-        if (reply.kind === "unknown") {
-          return new Response("{}", { status: 404 });
-        }
-
-        if (reply.kind === "accepted") {
-          return new Response(null, { status: 202 });
-        }
-
-        return Response.json(reply.body);
-      },
-      port: 0,
-    });
-
-    servers.push(server);
-
-    const endpoint = new URL(session.url.toString());
-    endpoint.host = `127.0.0.1:${server.port}`;
-
-    const bridge = Bun.spawn([process.execPath, "-e", ACP_MCP_BRIDGE_SOURCE], {
-      env: { ...process.env, NAKAMA_ACP_MCP_URL: endpoint.toString() },
-      stdin: "pipe",
-      stdout: "pipe",
-    });
+    const bridge = startBridge(session.url);
 
     bridge.stdin.write(
       `${JSON.stringify({ id: 7, jsonrpc: "2.0", method: "tools/list" })}\n`
@@ -324,6 +293,60 @@ describe("ACP MCP tools", () => {
         ],
       },
     });
+  });
+
+  test("a running agent is told to read a changed tool list, and the turn waits for it", async () => {
+    const session = freshSession();
+    setAcpToolAccess(session.key, [echoTool], context);
+
+    const bridge = startBridge(session.url);
+    const lines = readLines(bridge.stdout);
+
+    const listTools = async (id: number) => {
+      void bridge.stdin.write(
+        `${JSON.stringify({ id, jsonrpc: "2.0", method: "tools/list" })}\n`
+      );
+      void bridge.stdin.flush();
+
+      const { value } = await lines.next();
+
+      return JSON.parse(value ?? "").result.tools.map(
+        (tool: { name: string }) => tool.name
+      );
+    };
+
+    expect(await listTools(1)).toEqual(["echo_tool"]);
+
+    // The same tools again, as a rebuilt chat sets them, are no news.
+    setAcpToolAccess(session.key, [{ ...echoTool }], context);
+    await acpToolsListed(session.key);
+
+    setAcpToolAccess(
+      session.key,
+      [echoTool, { ...echoTool, name: "mobbin__search_screens" }],
+      context
+    );
+
+    let listed = false;
+
+    const turn = acpToolsListed(session.key).then(() => {
+      listed = true;
+    });
+
+    const { value: news } = await lines.next();
+
+    expect(JSON.parse(news ?? "")).toEqual({
+      jsonrpc: "2.0",
+      method: "notifications/tools/list_changed",
+    });
+    expect(listed).toBe(false);
+    expect(await listTools(2)).toEqual(["echo_tool", "mobbin__search_screens"]);
+    await turn;
+    expect(listed).toBe(true);
+
+    clearAcpToolAccess(session.key);
+    void bridge.stdin.end();
+    expect(await bridge.exited).toBe(0);
   });
 
   test("the stdio bridge turns an endpoint error into a JSON-RPC error", async () => {
@@ -359,6 +382,58 @@ describe("ACP MCP tools", () => {
     expect(reply.error.code).toBe(-32_603);
   });
 });
+
+/** The bridge, connected to a server with only the /v1/acp-mcp route. */
+function startBridge(url: URL) {
+  const server = Bun.serve({
+    fetch: async (request) => {
+      const token = new URL(request.url).pathname.split("/").pop() ?? "";
+      const parsed = acpMcpRequestSchema.safeParse(await request.json());
+
+      if (!parsed.success) {
+        return new Response(null, { status: 400 });
+      }
+
+      const reply = await handleAcpMcpRequest(token, parsed.data);
+
+      if (reply.kind === "unknown") {
+        return new Response("{}", { status: 404 });
+      }
+
+      if (reply.kind === "accepted") {
+        return new Response(null, { status: 202 });
+      }
+
+      return Response.json(reply.body);
+    },
+    port: 0,
+  });
+
+  servers.push(server);
+
+  const endpoint = new URL(url.toString());
+  endpoint.host = `127.0.0.1:${server.port}`;
+
+  return Bun.spawn([process.execPath, "-e", ACP_MCP_BRIDGE_SOURCE], {
+    env: { ...process.env, NAKAMA_ACP_MCP_URL: endpoint.toString() },
+    stdin: "pipe",
+    stdout: "pipe",
+  });
+}
+
+async function* readLines(
+  stream: ReadableStream<Uint8Array>
+): AsyncGenerator<string, undefined> {
+  const decoder = new TextDecoder();
+  let buffered = "";
+
+  for await (const chunk of stream) {
+    buffered += decoder.decode(chunk, { stream: true });
+    const lines = buffered.split("\n");
+    buffered = lines.pop() ?? "";
+    yield* lines;
+  }
+}
 
 async function readFirstLine(
   stream: ReadableStream<Uint8Array>

@@ -1,3 +1,6 @@
+/** Not part of MCP. It answers when the chat's tool list has changed. */
+export const ACP_TOOLS_CHANGE_METHOD = "nakama/tools_change";
+
 /**
  * Stdio MCP server that an ACP agent starts for Nakama's tools. ACP agents must
  * accept stdio MCP servers, so this relays each JSON-RPC line from the agent to
@@ -6,12 +9,48 @@
  * It runs as `node -e` or `bun -e` with the source below, so no file has to be
  * shipped next to the server. The endpoint URL (which holds the chat's secret
  * token) comes from the environment, not from the command line.
+ *
+ * An agent reads its tool list once. After that first read the bridge keeps one
+ * request open that Nakama answers when the list changes, and passes the news
+ * on as an MCP notification, so the agent reads the list again.
  */
 export const ACP_MCP_BRIDGE_SOURCE = `
 const { createInterface } = require("node:readline");
 const url = process.env.NAKAMA_ACP_MCP_URL;
 
-createInterface({ input: process.stdin }).on("line", async (line) => {
+const closed = new AbortController();
+let watching = false;
+
+const post = (body, signal) =>
+  fetch(url, {
+    body,
+    headers: { "content-type": "application/json" },
+    method: "POST",
+    signal,
+  });
+
+async function watchTools() {
+  const wait = JSON.stringify({ id: "tools-change", jsonrpc: "2.0", method: "${ACP_TOOLS_CHANGE_METHOD}" });
+
+  while (!closed.signal.aborted) {
+    try {
+      const response = await post(wait, closed.signal);
+
+      // The chat's tools are gone for good.
+      if (response.status === 404) return;
+
+      if (response.ok) {
+        const { result } = await response.json();
+        if (result.changed) process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\\n");
+        continue;
+      }
+    } catch {}
+
+    await new Promise((resolve) => setTimeout(resolve, 5000).unref());
+  }
+}
+
+createInterface({ input: process.stdin }).on("close", () => closed.abort()).on("line", async (line) => {
   if (!line.trim()) return;
 
   const fail = (message) => {
@@ -20,11 +59,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   };
 
   try {
-    const response = await fetch(url, {
-      body: line,
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    });
+    const response = await post(line);
 
     if (response.status === 202 || response.status === 204) return;
 
@@ -34,6 +69,11 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     // waits out its connect timeout and reports that instead of the cause.
     if (!response.ok) return fail("Nakama MCP endpoint answered " + response.status + ": " + text);
     if (text) process.stdout.write(text + "\\n");
+
+    if (!watching && JSON.parse(line).method === "tools/list") {
+      watching = true;
+      void watchTools();
+    }
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
   }

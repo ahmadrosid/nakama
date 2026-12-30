@@ -16,6 +16,8 @@ import { stopAcpSession } from "../providers/acp/acp-provider";
 import { setupTestConfigDir } from "../test-config-dir";
 import { AgentService } from "./agent-service";
 import { createDefaultProfile } from "./agent-service-test-fixtures";
+import { McpClientManager } from "./mcp-client-manager";
+import { McpService } from "./mcp-service";
 
 const FAKE_AGENT = fileURLToPath(
   new URL("../testing/acp-fake-agent.ts", import.meta.url)
@@ -272,6 +274,69 @@ describe("ACP chat settings", () => {
       });
     } finally {
       stopAcpSession(sessionKey);
+      acpMcpTools.clearAcpToolAccess(sessionKey);
+    }
+  });
+
+  test("an MCP server assigned to the profile reaches its open chat", async () => {
+    await mkdir(getProfileSoulDir("org_test", "profile_default"), {
+      recursive: true,
+    });
+
+    const db = createInMemoryDatabaseAdapter();
+    await db.upsertProfile({
+      ...createDefaultProfile(),
+      acpAgent: { args: [FAKE_AGENT], command: "bun" },
+    });
+
+    const now = new Date().toISOString();
+    await db.upsertMcpServer({
+      cachedTools: [{ description: "Search", name: "search_screens" }],
+      config: { url: "https://mcp.example.com" },
+      createdAt: now,
+      enabled: true,
+      id: "mcp_mobbin",
+      lastError: null,
+      name: "mobbin",
+      status: "connected",
+      transport: "http",
+      updatedAt: now,
+    });
+
+    const service = new AgentService(null, null, db);
+    service.setMcpService(new McpService(db, new McpClientManager()));
+
+    const sessionId = await service.createSession(
+      "org_test",
+      "web",
+      "profile_default"
+    );
+
+    const sessionKey = `org_test:${sessionId}`;
+
+    const mcpTools = async () => {
+      await service.sessions.get(sessionId, "org_test", { forNewTurn: true });
+
+      return JSON.stringify(await listToolsFor(sessionKey)).match(
+        /mobbin__\w+/g
+      );
+    };
+
+    try {
+      expect(await mcpTools()).toBeNull();
+
+      await service.profiles.assignMcpServer("org_test", "profile_default", {
+        serverId: "mcp_mobbin",
+      });
+      expect(await mcpTools()).toEqual(["mobbin__search_screens"]);
+
+      await service.profiles.unassignMcpServer(
+        "org_test",
+        "profile_default",
+        "mcp_mobbin"
+      );
+      expect(await mcpTools()).toBeNull();
+    } finally {
       acpMcpTools.clearAcpToolAccess(sessionKey);
     }
   });
