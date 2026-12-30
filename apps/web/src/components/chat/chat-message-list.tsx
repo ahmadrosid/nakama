@@ -100,6 +100,7 @@ import { formatError } from "@/lib/client";
 import { formatElapsedSeconds, useElapsedSeconds } from "@/lib/elapsed-time";
 import { readRecord, readString } from "@/lib/json-readers";
 import { parseMcpServerProposal } from "@/lib/mcp-config-import";
+import { hasOrgPermission } from "@/lib/org-roles";
 import { canManageAgent } from "@/lib/profiles";
 import { invalidateQueries } from "@/lib/query-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -1081,7 +1082,12 @@ function describeComposioApp(
   toolkits: ListComposioToolkitsResponse | undefined,
   toolkitSlug: string,
   displayName: string,
-  access: { canManage: boolean; isOrgAdmin: boolean; onAgent: boolean },
+  access: {
+    canConnect: boolean;
+    canManage: boolean;
+    isOrgAdmin: boolean;
+    onAgent: boolean;
+  },
   agent: { error: Error | null; loaded: boolean }
 ) {
   const catalogItem = toolkits?.catalog.find(
@@ -1101,6 +1107,8 @@ function describeComposioApp(
 
   if (unknownApp) {
     blockedReason = `${name} is not in Composio.`;
+  } else if (!access.canConnect) {
+    blockedReason = "Your role cannot connect accounts.";
   } else if (!(access.isOrgAdmin || orgToolkit?.status === "enabled")) {
     blockedReason = `Ask an org admin to turn on ${name}.`;
   } else if (!(access.canManage || access.onAgent)) {
@@ -1151,7 +1159,8 @@ function ComposioConnectCard({
 }) {
   const { activeOrg, user } = useAuth();
   const queryClient = useQueryClient();
-  const isOrgAdmin = activeOrg?.role === "admin";
+  const isOrgAdmin = hasOrgPermission(activeOrg, "integrations.manage");
+  const canConnect = hasOrgPermission(activeOrg, "connections.manage");
 
   const [pollUntil, setPollUntil] = useState(0);
 
@@ -1171,7 +1180,7 @@ function ComposioConnectCard({
     message: string;
   } | null>(null);
 
-  const canManage = canManageAgent(profile, user, isOrgAdmin);
+  const canManage = canManageAgent(profile, user, activeOrg);
 
   // Only managers can read the agent's apps; a click can add one, so read live.
   const { data: agentApps } = useQuery({
@@ -1188,7 +1197,7 @@ function ComposioConnectCard({
       toolkits,
       toolkitSlug,
       displayName,
-      { canManage, isOrgAdmin, onAgent },
+      { canConnect, canManage, isOrgAdmin, onAgent },
       { error: profileError, loaded: !profileId || Boolean(profile) }
     );
 

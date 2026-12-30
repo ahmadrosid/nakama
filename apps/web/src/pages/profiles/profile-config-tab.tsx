@@ -39,6 +39,7 @@ import { SoulTab } from "@/components/soul-tools/SoulTab";
 import { TeamsSettingsCard } from "@/components/TeamsSettingsCard";
 import { TelegramSettingsCard } from "@/components/TelegramSettingsCard";
 import { WhatsAppSettingsCard } from "@/components/WhatsAppSettingsCard";
+import type { AuthContextValue } from "@/context/auth-context-shared";
 import { useAuth } from "@/context/use-auth";
 import { useAppNavigation } from "@/hooks/use-app-navigation";
 import {
@@ -49,6 +50,7 @@ import {
 import { useSystemStatusQuery } from "@/hooks/use-system-status";
 import { client, formatError } from "@/lib/client";
 import { canAccessIntegrationsPage } from "@/lib/navigation";
+import { canAdministerAgent, hasOrgPermission } from "@/lib/org-roles";
 import { isProfileOwner } from "@/lib/profiles";
 import { queryKeys } from "@/lib/query-keys";
 import { buildProfileChannels } from "@/pages/profiles/profile-channels";
@@ -190,20 +192,27 @@ function buildProfileSections({
 function profileTabAccess(
   detail: NonNullable<ProfilesPageState["detail"]>,
   user: { id: string; isPlatformAdmin?: boolean } | null | undefined,
-  orgRole: string | undefined
+  org: AuthContextValue["activeOrg"]
 ) {
   const canCreateProfile = user?.isPlatformAdmin === true;
-  const isOrgAdmin = orgRole === "admin";
-  const canPack = isOrgAdmin || canCreateProfile;
   const isOwner = isProfileOwner(detail, user?.id);
+  const administers = canAdministerAgent(detail, org);
+  const canPack = administers || canCreateProfile;
+
+  const canConnect =
+    canPack || (isOwner && hasOrgPermission(org, "connections.manage"));
 
   return {
     canCreateProfile,
     canManage: canCreateProfile || isOwner,
-    showBehavior: isOrgAdmin || isOwner,
+    canAddAgent: canCreateProfile || hasOrgPermission(org, "agents.create"),
+    showBehavior: administers || isOwner,
+    canConnect,
+    // The owner can still take people off a channel that already runs.
     showChannels: (canPack || isOwner) && !detail.isSuper,
+    showPack: (canPack || isOwner) && !detail.isSuper,
     showPrompt: canPack || isOwner,
-    showTests: canAccessIntegrationsPage(orgRole),
+    showTests: canAccessIntegrationsPage(org?.role),
   };
 }
 
@@ -225,13 +234,16 @@ export function ProfileConfigTab({ state }: { state: ProfilesPageState }) {
   const { busy, detail, selectedId } = state;
 
   const {
+    canAddAgent,
+    canConnect,
     canCreateProfile,
     canManage,
     showBehavior,
     showChannels,
+    showPack,
     showPrompt,
     showTests,
-  } = profileTabAccess(detail, user, activeOrg?.role);
+  } = profileTabAccess(detail, user, activeOrg);
 
   const sections = buildProfileSections({
     detail,
@@ -272,16 +284,17 @@ export function ProfileConfigTab({ state }: { state: ProfilesPageState }) {
                 key={`${activeOrg?.id}:${detail.id}`}
                 value={detail.id}
               >
-                <ProfileConnections />
+                <ProfileConnections canConnect={canConnect} />
               </ChannelProfileContext.Provider>
             ) : null}
-            {(showChannels || canManage) && selectedId ? (
+            {(showPack || canManage) && selectedId ? (
               <ProfileFooterActions
+                canAddAgent={canAddAgent}
                 onExport={() => setExportOpen(true)}
                 onMove={() => setMoveOpen(true)}
                 showAdmin={canManage}
                 showMove={canCreateProfile}
-                showPack={showChannels}
+                showPack={showPack}
                 state={state}
               />
             ) : null}
@@ -309,7 +322,8 @@ export function ProfileConfigTab({ state }: { state: ProfilesPageState }) {
         <Tabs.Panel className="w-0 min-w-full" value="skills">
           <ProfileSkillsSection
             allSkills={state.allSkills.filter((skill) => !skill.pluginId)}
-            busy={busy || !state.canManageProfile}
+            busy={busy || !state.canAssignSkills}
+            canCreate={state.canManageProfile}
             detail={{
               ...detail,
               skills: detail.skills.filter((skill) => !skill.pluginId),
@@ -352,9 +366,14 @@ function useProfileChannels() {
   return { channels, error, isPending };
 }
 
-export function ProfileConnections() {
+export function ProfileConnections({ canConnect }: { canConnect: boolean }) {
   const profileId = useChannelProfileId();
-  const { channels, error, isPending } = useProfileChannels();
+  const { channels: all, error, isPending } = useProfileChannels();
+
+  const channels = canConnect
+    ? all
+    : all.filter((channel) => channel.action === "Settings");
+
   const { hash } = useLocation();
 
   // The header's "Back to agent" on a channel page links here; the list is below the prompt.
@@ -363,6 +382,10 @@ export function ProfileConnections() {
       document.getElementById("profile-connections")?.scrollIntoView();
     }
   }, [hash]);
+
+  if (!isPending && channels.length === 0) {
+    return null;
+  }
 
   return (
     <section className="space-y-2" id="profile-connections">
@@ -475,6 +498,7 @@ function profileDeleteDisabled(state: ProfilesPageState) {
 }
 
 function ProfileFooterActions({
+  canAddAgent,
   onExport,
   onMove,
   showAdmin,
@@ -482,6 +506,7 @@ function ProfileFooterActions({
   showPack,
   state,
 }: {
+  canAddAgent: boolean;
   onExport: () => void;
   onMove: () => void;
   showAdmin: boolean;
@@ -492,7 +517,7 @@ function ProfileFooterActions({
   const { busy, selectedId } = state;
 
   const actions = [
-    ...(showPack
+    ...(showPack && canAddAgent
       ? [
           {
             disabled: busy,
@@ -500,6 +525,10 @@ function ProfileFooterActions({
             label: "Import agent",
             onClick: () => state.setImportOpen(true),
           },
+        ]
+      : []),
+    ...(showPack
+      ? [
           {
             disabled: busy,
             Icon: CloudUploadIcon,
@@ -520,12 +549,17 @@ function ProfileFooterActions({
                 },
               ]
             : []),
-          {
-            disabled: busy,
-            Icon: Copy01Icon,
-            label: "Duplicate",
-            onClick: () => selectedId && state.openCloneDialog(selectedId),
-          },
+          ...(canAddAgent
+            ? [
+                {
+                  disabled: busy,
+                  Icon: Copy01Icon,
+                  label: "Duplicate",
+                  onClick: () =>
+                    selectedId && state.openCloneDialog(selectedId),
+                },
+              ]
+            : []),
         ]
       : []),
     ...(showAdmin && !state.detail?.isSuper

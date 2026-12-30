@@ -1,4 +1,5 @@
 import type { ProfileSummary } from "@nakama/core/contract";
+import { canAdministerAgent, type OrgAccess } from "@/lib/org-roles";
 
 export function findSuperNakamaProfile(
   profiles: ProfileSummary[]
@@ -23,13 +24,18 @@ export function isProfileOwner(
 
 /** True when the user can change the agent's tools. Shared agents are read-only. */
 export function canManageAgent(
-  profile: { ownerUserId?: string | null; sharedAgent?: unknown } | undefined,
+  profile:
+    | (Pick<ProfileSummary, "isSuper" | "ownerUserId" | "sharedWithTeam"> & {
+        sharedAgent?: unknown;
+      })
+    | undefined,
   user: { id?: string; isPlatformAdmin?: boolean } | null | undefined,
-  isOrgAdmin: boolean
+  org: OrgAccess
 ): boolean {
   return (
-    Boolean(profile && !profile.sharedAgent) &&
-    (isOrgAdmin ||
+    profile !== undefined &&
+    !profile.sharedAgent &&
+    (canAdministerAgent(profile, org) ||
       user?.isPlatformAdmin === true ||
       isProfileOwner(profile, user?.id))
   );

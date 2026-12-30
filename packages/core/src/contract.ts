@@ -1409,6 +1409,54 @@ export interface UpdateAuthProfileRequest {
 
 export type OrgRole = "admin" | "member";
 
+export const ORG_PERMISSIONS = [
+  "agents.create",
+  "automations.manage",
+  "connections.manage",
+  "members.manage",
+  "agents.manage",
+  "skills.review",
+  "integrations.manage",
+  "audit.read",
+] as const;
+
+export type OrgPermission = (typeof ORG_PERMISSIONS)[number];
+
+/** What a plain member may do. Everything else in the list is an admin power. */
+export const MEMBER_PERMISSIONS: readonly OrgPermission[] = [
+  "agents.create",
+  "automations.manage",
+  "connections.manage",
+];
+
+/** What the enterprise build adds to a role. Core passes it on unread. */
+export type OrgAssignment = Record<string, boolean | string | null>;
+
+export interface OrgRoleAssignment {
+  assignment?: OrgAssignment;
+  /** Set by the enterprise build only: replaces the member defaults. */
+  permissions?: readonly OrgPermission[];
+  role: OrgRole;
+  roleName?: string;
+}
+
+/** The one answer to "what may this person do in the org". */
+export function resolveOrgPermissions(
+  member: OrgRoleAssignment | null | undefined
+): OrgPermission[] {
+  if (member?.role === "admin") {
+    return [...ORG_PERMISSIONS];
+  }
+
+  if (member?.role !== "member") {
+    return [];
+  }
+
+  const granted = member.permissions ?? MEMBER_PERMISSIONS;
+
+  return ORG_PERMISSIONS.filter((permission) => granted.includes(permission));
+}
+
 export type ChannelType = "telegram" | "whatsapp" | "discord";
 
 export interface OrganizationSummary {
@@ -1607,7 +1655,7 @@ export interface OrgUsageSummaryResponse {
   costUsd30d: number;
   /** Last 30 UTC days, oldest first. */
   daily: LlmUsageDayStats[];
-  /** Every member by requests. */
+  /** Every member by requests. Empty for a caller without `audit.read`. */
   people: OrgUsageLeader[];
   requests7d: number;
   /** The 7 days before `requests7d`. */
@@ -1636,9 +1684,8 @@ export interface CreateOrganizationResponse {
   organization: OrganizationSummary;
 }
 
-export interface UserOrgSummary extends OrganizationSummary {
-  role: OrgRole;
-}
+export interface UserOrgSummary
+  extends OrganizationSummary, OrgRoleAssignment {}
 
 export interface ListUserOrgsResponse {
   orgs: UserOrgSummary[];
@@ -1648,14 +1695,13 @@ export interface SetActiveOrgRequest {
   orgId: string;
 }
 
-export interface OrgMemberSummary {
+export interface OrgMemberSummary extends OrgRoleAssignment {
   createdAt: string;
   /** Set while the account is disabled; disabling is install-wide, not per org. */
   disabledAt?: string | null;
   email: string;
   name: string | null;
   phone: string | null;
-  role: OrgRole;
   userId: string;
 }
 
@@ -1747,10 +1793,9 @@ export interface AuditChainVerificationResult {
 }
 
 /** An accepted invite waiting for an org admin to approve or reject it. */
-export interface OrgJoinRequest {
+export interface OrgJoinRequest extends OrgRoleAssignment {
   createdAt: string;
   email: string;
-  role: OrgRole;
   userId: string;
 }
 
@@ -1759,6 +1804,7 @@ export interface ListOrgJoinRequestsResponse {
 }
 
 export interface AddOrgMemberRequest {
+  assignment?: OrgAssignment;
   email: string;
   name: string;
   phone?: string;
@@ -1770,6 +1816,7 @@ export interface OrgMemberResponse {
 }
 
 export interface UpdateOrgMemberRequest {
+  assignment?: OrgAssignment;
   name?: string | null;
   phone?: string | null;
   role?: OrgRole;
@@ -2051,17 +2098,17 @@ export interface ApplySkillSuggestionResponse {
 }
 
 export interface InviteOrgMemberRequest {
+  assignment?: OrgAssignment;
   email: string;
   role: OrgRole;
 }
 
-export interface OrgInviteSummary {
+export interface OrgInviteSummary extends OrgRoleAssignment {
   createdAt: string;
   email: string;
   expiresAt: string;
   id: string;
   orgId: string;
-  role: OrgRole;
 }
 
 export interface AcceptOrgInviteRequest {

@@ -89,11 +89,17 @@ export function registerAutomationWebhookRoutes(
       return errorResponse("Automation not found", 404);
     }
 
-    await automationService.assertCanAutomateMailbox(automation.profileId, {
+    const access = {
       isPlatformAdmin: auth.isPlatformAdmin,
       orgRole: auth.orgRole,
       userId: auth.user.id,
-    });
+    };
+
+    await automationService.assertCanManage(orgId, access);
+    await automationService.assertCanAutomateMailbox(
+      automation.profileId,
+      access
+    );
 
     const secret = await automationService.createWebhookSecret(
       automationId,

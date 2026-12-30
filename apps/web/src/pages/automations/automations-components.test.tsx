@@ -1389,6 +1389,7 @@ function renderDetailPanel(
       <QueryClientProvider client={queryClient}>
         <AutomationDetailPanel
           busy={false}
+          canManage
           handleRun={async () => {}}
           handleToggleEnabled={async () => {}}
           key={automation.id}

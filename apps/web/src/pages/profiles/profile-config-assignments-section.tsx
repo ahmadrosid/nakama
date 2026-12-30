@@ -14,17 +14,18 @@ import {
 import { useSkillProposals } from "@/hooks/use-skill-proposals";
 import { formatError } from "@/lib/client";
 import { pluginIcon } from "@/lib/navigation";
+import { hasOrgPermission } from "@/lib/org-roles";
 import { ProfileComposioSection } from "@/pages/profiles/profile-composio-section";
 import { ProfileToolsSection } from "@/pages/profiles/profile-tools-section";
 import type { ProfilesPageState } from "@/pages/profiles/use-profiles-page";
 
 function ProfileCapabilityTabs({
   appsConfigured,
-  isOrgAdmin,
+  canReview,
   pendingCount,
 }: {
   appsConfigured: boolean;
-  isOrgAdmin: boolean;
+  canReview: boolean;
   pendingCount: number;
 }) {
   return (
@@ -36,7 +37,7 @@ function ProfileCapabilityTabs({
         { label: "Tools", value: "tools" },
         { label: "Plugins", value: "plugins" },
         ...(appsConfigured ? [{ label: "Apps", value: "apps" }] : []),
-        ...(isOrgAdmin
+        ...(canReview
           ? [
               {
                 label: `Proposals${pendingCount ? ` (${pendingCount})` : ""}`,
@@ -77,12 +78,12 @@ export function ProfileConfigAssignmentsSection({
   } = state;
 
   const { activeOrg } = useAuth();
-  const isOrgAdmin = activeOrg?.role === "admin";
+  const canReview = hasOrgPermission(activeOrg, "skills.review");
   const [capability, setCapability] = useState("tools");
   const [toolAssignOpen, setToolAssignOpen] = useState(false);
 
   const { data: proposals } = useSkillProposals(
-    isOrgAdmin && selectedId ? activeOrg.id : null,
+    canReview && selectedId ? (activeOrg?.id ?? null) : null,
     { profileId: selectedId ?? undefined, status: "pending" }
   );
 
@@ -90,7 +91,7 @@ export function ProfileConfigAssignmentsSection({
   const toolsToAdd = availableTools.filter((tool) => !tool.pluginId);
 
   const activeCapability =
-    isOrgAdmin && state.detailTab === "proposals" ? "proposals" : capability;
+    canReview && state.detailTab === "proposals" ? "proposals" : capability;
 
   if (!detail) {
     return null;
@@ -112,7 +113,7 @@ export function ProfileConfigAssignmentsSection({
       <div className="flex items-center gap-2">
         <ProfileCapabilityTabs
           appsConfigured={composioToolkitsData?.configured === true}
-          isOrgAdmin={isOrgAdmin}
+          canReview={canReview}
           pendingCount={proposals?.pendingCount ?? 0}
         />
         {activeCapability === "tools" && toolsToAdd.length > 0 ? (
@@ -138,7 +139,7 @@ export function ProfileConfigAssignmentsSection({
           tools={toolsToAdd}
         />
       </div>
-      {isOrgAdmin && activeOrg ? (
+      {canReview && activeOrg ? (
         <Tabs.Panel className="pt-5" value="proposals">
           <SkillProposalsPanel orgId={activeOrg.id} profileId={detail.id} />
         </Tabs.Panel>

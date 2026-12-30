@@ -1,4 +1,4 @@
-import type { OrgRole } from "@nakama/core";
+import { type OrgRole, resolveOrgPermissions } from "@nakama/core";
 import { ORG_ROLES } from "@nakama/db";
 import type { MiddlewareHandler } from "hono";
 import type { ServerOptions } from "./context";
@@ -171,6 +171,7 @@ export function createOrgContextMiddleware(
     const orgAuth = {
       ...auth,
       activeOrgId: orgId,
+      orgPermissions: resolveOrgPermissions(member),
       orgRole: member?.role,
     };
 

@@ -73,6 +73,7 @@ export function MarkdownA({
       canOpenPage(pageId, {
         isPlatformAdmin: auth.user?.isPlatformAdmin === true,
         orgRole: auth.activeOrg?.role,
+        permissions: auth.activeOrg?.permissions,
       });
 
     // A link the user cannot open would only bounce to /chat.

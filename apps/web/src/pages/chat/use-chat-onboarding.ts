@@ -14,6 +14,7 @@ import {
 } from "@/hooks/use-resource-mutations";
 import { client, formatError } from "@/lib/client";
 import { pathForPage } from "@/lib/navigation";
+import { hasOrgPermission } from "@/lib/org-roles";
 import {
   orgMemoryHasFacts,
   readSetupChecklist,
@@ -93,8 +94,8 @@ function useSetupChecklistRows(
   const profile = useProfileQuery(kinds.has("enable_skill") ? profileId : null);
 
   const orgMemory = useOrgMemory(
-    activeOrg?.role === "admin" && kinds.has("write_context")
-      ? activeOrg.id
+    hasOrgPermission(activeOrg, "skills.review") && kinds.has("write_context")
+      ? (activeOrg?.id ?? null)
       : null
   );
 
@@ -126,7 +127,7 @@ function useSetupActions(profileId: string, openAboutYou: () => void) {
     if (row.item.kind === "connect_toolkit") {
       navigate(pathForPage("composio"));
     } else if (row.item.kind === "write_context") {
-      if (activeOrg?.role === "admin") {
+      if (hasOrgPermission(activeOrg, "skills.review")) {
         navigate(pathForPage("organization"));
       } else {
         openAboutYou();

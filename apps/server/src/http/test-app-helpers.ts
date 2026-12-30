@@ -2,9 +2,10 @@ import {
   createInMemoryDatabaseAdapter,
   type DatabaseAdapter,
 } from "@nakama/db";
+import { InstalledOrgService } from "../enterprise";
 import { AgentGroupService } from "../services/agent-group-service";
 import { AuthService } from "../services/auth-service";
-import { OrgService } from "../services/org-service";
+import type { OrgService } from "../services/org-service";
 import { SkillCuratorService } from "../services/skill-curator-service";
 import { SkillsService } from "../services/skills-service";
 import { createHonoApp } from "./app";
@@ -48,8 +49,9 @@ export function createMinimalHonoApp(
 
   const authService = overrides.authService ?? new AuthService();
 
-  const orgService =
-    overrides.orgService ?? new OrgService(databaseAdapter, authService);
+  const orgService: OrgService =
+    overrides.orgService ??
+    new InstalledOrgService(databaseAdapter, authService);
 
   const skillCuratorService =
     overrides.skillCuratorService ??
@@ -162,7 +164,10 @@ export function createServerOptions() {
     automationService: {} as any,
     databaseAdapter,
     mcpService: {} as any,
-    orgService: new OrgService(databaseAdapter, authService),
+    orgService: new InstalledOrgService(
+      databaseAdapter,
+      authService
+    ) as OrgService,
     systemStatus: {
       getStatus: async () => ({ ok: true }),
     } as any,
