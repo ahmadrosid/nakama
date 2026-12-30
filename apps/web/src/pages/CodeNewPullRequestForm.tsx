@@ -174,7 +174,7 @@ export function NewPullRequest({ path }: { path: string }) {
           ref={formElement}
         >
           <div className="shrink-0 px-4 pt-5 sm:px-6">
-            <div className="mx-auto max-w-3xl">
+            <div className="mx-auto max-w-6xl">
               {branchQuery.isPending ? <BranchLoading /> : null}
               {branches?.status === "ready" ? (
                 <BranchBar

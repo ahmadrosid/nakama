@@ -5,7 +5,6 @@ import {
   type CodePullRequestCompareResponse,
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
-import { cn } from "@nakama/ui/utils";
 import { AlertCircleIcon, GitBranchIcon, LockIcon } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import { formatError } from "@/lib/client";
@@ -58,22 +57,22 @@ export function NewPullRequestBody({
 
   return (
     <div
-      className={cn(
-        "min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-4 [container-type:size] sm:px-6",
-        !showFiles && "[scrollbar-gutter:stable_both-edges]"
-      )}
+      // A gutter on each side keeps the tabs in the middle, like the title.
+      className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-4 [container-type:size] [scrollbar-gutter:stable_both-edges] sm:px-6"
       ref={setScroller}
     >
-      {compared ? null : <div className="mx-auto max-w-3xl">{children}</div>}
+      {compared ? null : <div className="mx-auto max-w-6xl">{children}</div>}
       {showFiles && scroller ? (
-        <CompareFiles
-          comparison={compared}
-          key={selection.pair}
-          scroller={scroller}
-        />
+        <div className="mx-auto max-w-6xl">
+          <CompareFiles
+            comparison={compared}
+            key={selection.pair}
+            scroller={scroller}
+          />
+        </div>
       ) : null}
       {compared && !showFiles ? (
-        <div className="mx-auto grid max-w-3xl items-start gap-y-6">
+        <div className="mx-auto grid max-w-6xl items-start gap-y-6">
           <div className="min-w-0">
             {tab === "description" ? (
               <MarkdownEditor
