@@ -23,7 +23,6 @@ import {
   isValidTimezone,
   MODEL_CONNECTION_CLOSED_MESSAGE,
   NakamaApiError,
-  ProviderStalledError,
   ProviderStreamInterruptedError,
 } from "@nakama/core";
 import { z } from "zod";
@@ -1176,6 +1175,7 @@ async function runConversation(
       ) {
         streamRetried = true;
         streamInterrupted = true;
+        handlers?.onProviderRetry?.();
         continue;
       }
 
@@ -1189,9 +1189,7 @@ async function runConversation(
       if (
         ((error instanceof NakamaApiError &&
           error.status >= 500 &&
-          !(error instanceof ProviderStreamInterruptedError) &&
-          // The adapter already sent it a second time.
-          !(error instanceof ProviderStalledError)) ||
+          !(error instanceof ProviderStreamInterruptedError)) ||
           isTransientConnectionError(error)) &&
         !transientRetried &&
         !signal?.aborted

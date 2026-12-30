@@ -102,3 +102,15 @@ test("a second request shows a notice until the reply arrives", async () => {
   await act(async () => handlers().onChunk("Hello"));
   expect(notice()).toBeUndefined();
 });
+
+test("the retry notice goes away when the request ends with an empty reply", async () => {
+  const { handlers, notice } = await renderWaitingChat();
+
+  await act(async () => handlers().onProviderRetry?.());
+  expect(notice()).toBeTruthy();
+
+  await act(async () =>
+    handlers().onUsage?.({ inputTokens: 1, outputTokens: 0, totalTokens: 1 })
+  );
+  expect(notice()).toBe("");
+});

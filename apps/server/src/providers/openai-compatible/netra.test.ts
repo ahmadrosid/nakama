@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import {
-  PROVIDER_UNAVAILABLE_CODE,
-  ProviderStreamInterruptedError,
-} from "@nakama/core";
+import { ProviderStreamInterruptedError } from "@nakama/core";
 import {
   type ProviderJsonRecord,
   parseJsonRecord,
@@ -10,6 +7,7 @@ import {
 } from "../shared";
 import { asTestFetch, streamFromChunks } from "../test-helpers";
 import { createOpenAICompatibleProvider } from "./index";
+import { silenceLimit } from "./silent-request";
 
 const originalFetch = globalThis.fetch;
 
@@ -230,7 +228,7 @@ describe("Netra Runtime provider", () => {
         displayName: "Netra Runtime",
         model: "deepseek/deepseek-v4.1-flash",
         providerName,
-        silenceLimitsMs: [20, 40],
+        silenceLimitMs: 20,
         supportsThinking: true,
       }).streamChat(
         {
@@ -280,14 +278,20 @@ describe("Netra Runtime provider", () => {
       expect(onRetry).toHaveBeenCalledTimes(1);
     });
 
-    test("fails as unavailable when the second one is silent too", async () => {
-      const run = askWith([silent(), silent()]);
-
-      await expect(run.reply).rejects.toMatchObject({
-        code: PROVIDER_UNAVAILABLE_CODE,
-        status: 504,
+    test("leaves a slow second one to the deadlines of the turn", async () => {
+      const run = askWith([silent(), silent()], {
+        signal: AbortSignal.timeout(100),
       });
+
+      await expect(run.reply).rejects.toMatchObject({ name: "TimeoutError" });
       expect(run.sent).toHaveBeenCalledTimes(2);
+    });
+
+    test("is sent again before the turn deadline, also a short one", () => {
+      expect(silenceLimit(120_000)).toBe(45_000);
+      expect(silenceLimit(45_000)).toBeLessThan(45_000);
+      expect(silenceLimit(5000)).toBeLessThan(5000);
+      expect(silenceLimit(0)).toBeUndefined();
     });
 
     test("is not sent again after data without text", async () => {

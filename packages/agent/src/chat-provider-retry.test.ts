@@ -7,7 +7,6 @@ import type {
 import {
   MODEL_CONNECTION_CLOSED_MESSAGE,
   NakamaApiError,
-  ProviderStalledError,
   ProviderStreamInterruptedError,
 } from "@nakama/core";
 import { createAgentChatSession } from "./index";
@@ -107,18 +106,19 @@ describe("agent chat provider retry", () => {
     expect(getCallCount()).toBe(2);
   });
 
-  test("does not retry a silent request that its adapter already sent twice", async () => {
+  test("announces the retry of a stream that broke before any output", async () => {
     const { provider, getCallCount } = createFlakyProvider(
-      [new ProviderStalledError("Netra Runtime sent nothing for 120s.")],
-      []
+      [new ProviderStreamInterruptedError("Netra stream ended.")],
+      ["Recovered"]
     );
 
     const session = createAgentChatSession({ provider });
+    const onProviderRetry = mock(() => undefined);
 
-    await expect(
-      session.sendStream("Hello", { onChunk() {} })
-    ).rejects.toBeInstanceOf(ProviderStalledError);
-    expect(getCallCount()).toBe(1);
+    await session.sendStream("Hello", { onChunk() {}, onProviderRetry });
+
+    expect(onProviderRetry).toHaveBeenCalledTimes(1);
+    expect(getCallCount()).toBe(2);
   });
 
   test("does not retry client-status provider errors", async () => {

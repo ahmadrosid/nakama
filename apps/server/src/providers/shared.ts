@@ -564,8 +564,12 @@ export class ProviderHttpError extends NakamaApiError {
   readonly upstreamStatus: number;
 
   constructor(message: string, status: number, upstreamStatus: number) {
+    // A plain 500 can be permanent, such as a local model that does not fit
+    // in memory, and an account refusal (a 4xx `status`) needs a person.
+    const unavailable = status >= 500 && upstreamStatus >= 502;
+
     super(message, status, undefined, undefined, {
-      code: upstreamStatus >= 500 ? PROVIDER_UNAVAILABLE_CODE : undefined,
+      code: unavailable ? PROVIDER_UNAVAILABLE_CODE : undefined,
     });
     this.upstreamStatus = upstreamStatus;
   }

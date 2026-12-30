@@ -48,7 +48,7 @@ import {
   mustHoldText,
   retryBrokenToolCalls,
 } from "./broken-tool-call";
-import { retrySilentRequest, silenceLimits } from "./silent-request";
+import { retrySilentRequest, silenceLimit } from "./silent-request";
 
 /** The upstream reason inside a stream `error` payload, when it names one. */
 function readStreamErrorMessage(error: ProviderJsonRecord | string): string {
@@ -67,8 +67,8 @@ export interface OpenAICompatibleProviderOptions {
   /** Gives the `max_tokens` sent on each chat request. Unset, or a result of
    * undefined, leaves the provider default. */
   resolveMaxOutputTokens?: () => Promise<number | undefined>;
-  /** Netra only: the silence allowed on each try, in milliseconds. */
-  silenceLimitsMs?: number[];
+  /** Netra only: the silence allowed before the request is sent again. */
+  silenceLimitMs?: number;
   supportsThinking: boolean;
   /** `responses` targets `/responses`; anything else stays on `/chat/completions`. */
   wireApi?: WireApi;
@@ -223,13 +223,12 @@ export function createOpenAICompatibleProvider(
               tools: input.tools,
             }),
           {
-            label,
             // Other endpoints can be a local model, which reads a long prompt
             // for minutes before it sends anything.
-            limitsMs: isNetra
-              ? (options.silenceLimitsMs ??
-                silenceLimits(resolveChatFirstTokenTimeoutMs()))
-              : [],
+            limitMs: isNetra
+              ? (options.silenceLimitMs ??
+                silenceLimit(resolveChatFirstTokenTimeoutMs()))
+              : undefined,
             onRetry: handlers.onRetry,
             signal: input.signal,
           }

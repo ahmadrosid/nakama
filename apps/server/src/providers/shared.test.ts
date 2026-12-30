@@ -281,6 +281,16 @@ describe("buildProviderHttpError", () => {
       PROVIDER_UNAVAILABLE_CODE
     );
     expect(buildProviderHttpError("OpenAI", 429, "").code).toBeUndefined();
+    expect(buildProviderHttpError("Ollama", 500, "").code).toBeUndefined();
+
+    const refused = buildProviderHttpError(
+      "Gateway",
+      503,
+      '{"error":{"type":"insufficient_quota"}}'
+    );
+
+    expect(refused.status).toBe(400);
+    expect(refused.code).toBeUndefined();
   });
 
   test("maps an account refusal sent with another status to 400", () => {

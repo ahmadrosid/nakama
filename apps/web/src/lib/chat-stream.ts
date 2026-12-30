@@ -1031,7 +1031,14 @@ export function buildStreamHandlers(
       });
     },
     onUsage: (usage) => {
-      setMessages((current) => {
+      setMessages((messages) => {
+        // Usage ends a model request, also one that gave an empty reply.
+        const current = messages.map((message) =>
+          message.providerRetrying
+            ? { ...message, providerRetrying: undefined }
+            : message
+        );
+
         // Attach to the latest assistant message of the current turn; a
         // tool-call-only step has no text bubble, so its usage lands on the
         // shell that precedes it and the turn footer sums them all.

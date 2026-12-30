@@ -1,5 +1,9 @@
 import { z } from "@hono/zod-openapi";
-import { NakamaApiError, type ProviderChatOptions } from "@nakama/core";
+import {
+  NakamaApiError,
+  PROVIDER_UNAVAILABLE_CODE,
+  type ProviderChatOptions,
+} from "@nakama/core";
 
 /**
  * Guards for Nakama Desktop model calls: how much memory chat bodies may
@@ -168,6 +172,8 @@ const PASSED_STATUSES = [400, 404, 408, 409, 413, 422] as const;
 type PassedStatus = (typeof PASSED_STATUSES)[number];
 
 interface Failure {
+  /** Set only when the provider is down, so the desktop can say so. */
+  code?: typeof PROVIDER_UNAVAILABLE_CODE;
   message: string;
   status: PassedStatus | 429 | 502;
 }
@@ -219,10 +225,16 @@ export function failureOf(error: Error): Failure {
     return { message: "Your team's monthly limit is reached.", status: 429 };
   }
 
-  return {
+  const failure: Failure = {
     message: withoutInternals(error.message || "The model call failed."),
     status: isPassedStatus(error.status) ? error.status : 502,
   };
+
+  if (error.code === PROVIDER_UNAVAILABLE_CODE) {
+    failure.code = PROVIDER_UNAVAILABLE_CODE;
+  }
+
+  return failure;
 }
 
 const EFFORTS = ["low", "medium", "high"] as const;

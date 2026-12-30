@@ -67,7 +67,7 @@ export class ProviderStreamInterruptedError extends NakamaApiError {
   }
 }
 
-/** The provider sent nothing before its deadline, also after a retry. */
+/** The provider sent nothing before the turn's first-token deadline. */
 export class ProviderStalledError extends NakamaApiError {
   constructor(message: string) {
     super(message, 504, undefined, undefined, {

@@ -1,18 +1,21 @@
-import { ProviderStalledError } from "@nakama/core";
+/** The most silence allowed before the request is sent again. */
+const MAX_SILENCE_MS = 45_000;
 
-/** How long the first try may stay silent. The retry gets the full deadline. */
-const FIRST_TRY_SILENCE_MS = 45_000;
-
-/** The silence allowed on each try. Empty when the first-token deadline is off. */
-export function silenceLimits(firstTokenTimeoutMs: number): number[] {
+/**
+ * The silence allowed before the request is sent again. At most half of the
+ * first-token deadline, which ends the turn, so the retry always comes first.
+ * Undefined when that deadline is off.
+ */
+export function silenceLimit(firstTokenTimeoutMs: number): number | undefined {
   return firstTokenTimeoutMs > 0
-    ? [Math.min(FIRST_TRY_SILENCE_MS, firstTokenTimeoutMs), firstTokenTimeoutMs]
-    : [];
+    ? Math.min(MAX_SILENCE_MS, firstTokenTimeoutMs / 2)
+    : undefined;
 }
 
 /**
- * Sends the request again when the provider sends no data at all. Nothing was
- * shown and no tool ran yet, so the second request cannot repeat anything.
+ * Sends the request again, once, when the provider sends no data at all.
+ * Nothing of this reply was shown, so the second request cannot repeat
+ * anything. The second one has no limit here: the deadlines of the turn end it.
  * `request` calls `onData` when the first data arrives.
  */
 export async function retrySilentRequest<Result>(
@@ -21,16 +24,15 @@ export async function retrySilentRequest<Result>(
     onData: () => void
   ) => Promise<Result>,
   options: {
-    label: string;
-    limitsMs: number[];
+    limitMs: number | undefined;
     onRetry?: () => void;
     signal?: AbortSignal;
   }
 ): Promise<Result> {
-  for (const [attempt, limitMs] of options.limitsMs.entries()) {
+  if (options.limitMs !== undefined) {
     // oxlint-disable-next-line bun/prefer-timeout-signal -- The first data must stop this deadline, and AbortSignal.timeout cannot be stopped.
     const silence = new AbortController();
-    const deadline = setTimeout(() => silence.abort(), limitMs);
+    const deadline = setTimeout(() => silence.abort(), options.limitMs);
 
     try {
       return await request(
@@ -42,12 +44,6 @@ export async function retrySilentRequest<Result>(
     } catch (error) {
       if (!silence.signal.aborted || options.signal?.aborted) {
         throw error;
-      }
-
-      if (attempt === options.limitsMs.length - 1) {
-        throw new ProviderStalledError(
-          `${options.label} sent nothing for ${Math.round(limitMs / 1000)}s.`
-        );
       }
 
       options.onRetry?.();
