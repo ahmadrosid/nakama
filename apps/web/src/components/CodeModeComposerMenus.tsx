@@ -11,29 +11,22 @@ import {
 } from "@nakama/ui/command";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@nakama/ui/popover";
-import { Switch } from "@nakama/ui/switch";
 import { cn } from "@nakama/ui/utils";
 import {
   Add01Icon,
   Alert02Icon,
   ArrowDown01Icon,
   Attachment01Icon,
-  CloudIcon,
   Folder01Icon,
   FourFinger03Icon,
-  GitBranchIcon,
-  GitForkIcon,
-  LaptopIcon,
   PencilEdit02Icon,
   SecurityCheckIcon,
   ShieldKeyIcon,
@@ -41,19 +34,12 @@ import {
 } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import { useAddProject } from "@/components/CodeModeAddProject";
-import {
-  ADD_PROJECT_CHOICES,
-  selectCodeProject,
-  setCodeWorktree,
-} from "@/lib/code-mode";
+import { ADD_PROJECT_CHOICES, selectCodeProject } from "@/lib/code-mode";
 
 export const PICKER_CLASS =
   "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] text-foreground transition-colors hover:bg-muted disabled:opacity-50 aria-expanded:bg-muted data-popup-open:bg-muted";
 
-const MENU_ITEM_CLASS = "h-8 gap-2.5 px-2";
-
-const MENU_LABEL_CLASS =
-  "flex h-7 items-center px-2 font-medium text-muted-foreground text-xs";
+export const MENU_ITEM_CLASS = "h-8 gap-2.5 px-2";
 
 const PERMISSIONS = [
   {
@@ -236,7 +222,7 @@ const SCRATCH_LABEL = "Start from scratch";
 
 const SCRATCH_VALUE = "scratch";
 
-function PickedTick() {
+export function PickedTick() {
   return (
     <CommandShortcut className="flex size-5 items-center justify-center">
       <Tick02Icon
@@ -293,14 +279,19 @@ function ProjectPickerTrigger({
       aria-label={`Project: ${label ?? "none"}`}
       className={cn(
         PICKER_CLASS,
-        projectsOnly && "-ml-2 w-40 font-semibold text-[15px]"
+        projectsOnly ? "-ml-2 w-40 font-semibold text-[15px]" : "sm:shrink-0"
       )}
       id={projectsOnly ? LIST_PICKER_ID : undefined}
       title={projectsOnly ? path : undefined}
       type="button"
     >
       <Icon aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
-      <span className={cn("truncate", projectsOnly && "flex-1 text-left")}>
+      <span
+        className={cn(
+          "truncate",
+          projectsOnly ? "flex-1 text-left" : "max-w-40"
+        )}
+      >
         {label ?? "Select project"}
       </span>
       <ArrowDown01Icon
@@ -455,84 +446,5 @@ export function ProjectPicker({
       </Popover>
       {dialog}
     </>
-  );
-}
-
-/**
- * Where the session runs: in the project's folder, or in a new Git worktree of
- * it. Cloud runs and branches need server support, so they show and stay off.
- */
-export function RunsOnPicker({
-  canUseWorktree,
-  worktree,
-}: {
-  /** False for a folder with no Git repository, and for a new folder. */
-  canUseWorktree: boolean;
-  worktree: boolean;
-}) {
-  const label = worktree ? "Worktree" : "Local";
-  const Icon = worktree ? GitForkIcon : LaptopIcon;
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <button
-            aria-label={`Runs on: ${label}`}
-            className={PICKER_CLASS}
-            type="button"
-          />
-        }
-      >
-        <Icon aria-hidden className="size-3.5 shrink-0" />
-        {label}
-        <ArrowDown01Icon
-          aria-hidden
-          className="size-3.5 shrink-0 text-muted-foreground"
-        />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-66">
-        <div className={MENU_LABEL_CLASS}>Runs on</div>
-        <DropdownMenuItem className={MENU_ITEM_CLASS}>
-          <LaptopIcon aria-hidden />
-          <span className="flex-1">Local</span>
-          <Tick02Icon
-            aria-hidden
-            className="size-3.5 text-foreground"
-            strokeWidth={1.75}
-          />
-        </DropdownMenuItem>
-        <DropdownMenuItem className={MENU_ITEM_CLASS} disabled>
-          <CloudIcon aria-hidden />
-          <span className="flex-1">Cloud</span>
-          <span className="flex h-6 items-center rounded-sm border border-border bg-background px-2 font-medium text-foreground text-xs">
-            Set up
-          </span>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator className="mx-1 my-1" />
-        <DropdownMenuItem className={MENU_ITEM_CLASS} disabled>
-          <GitBranchIcon aria-hidden strokeWidth={1.75} />
-          Branch
-        </DropdownMenuItem>
-        <DropdownMenuCheckboxItem
-          checked={worktree}
-          className={MENU_ITEM_CLASS}
-          closeOnClick={false}
-          disabled={!canUseWorktree}
-          onCheckedChange={setCodeWorktree}
-        >
-          <GitForkIcon aria-hidden />
-          <span className="flex-1">Worktree</span>
-          {/* Only shows the state: the row itself is the control. */}
-          <span aria-hidden className="flex" inert>
-            <Switch
-              checked={worktree}
-              onCheckedChange={setCodeWorktree}
-              size="sm"
-            />
-          </span>
-        </DropdownMenuCheckboxItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }

@@ -170,7 +170,7 @@ export function createSession(
   thinkingEffort: string | undefined,
   planMode = false,
   permissionMode: CodePermissionMode = "full",
-  worktree = false
+  worktree: boolean | { name: string } = false
 ) {
   const codingAgent = codingAgentChoice(model);
 
@@ -183,11 +183,11 @@ export function createSession(
   const settings: [
     planMode?: boolean,
     permissionMode?: CodePermissionMode,
-    worktree?: boolean,
+    worktree?: boolean | { name: string },
   ] = isDefault ? [] : [planMode, permission];
 
   if (worktree) {
-    settings[2] = true;
+    settings[2] = worktree;
   }
 
   return client.createCodeSession(

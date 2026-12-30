@@ -94,9 +94,11 @@ function shortAge(value: string): string | null {
 }
 
 function SessionStatus({
+  finished,
   pullRequestState,
   session,
 }: {
+  finished: boolean;
   pullRequestState: CodeSessionPullRequestState | undefined;
   session: SessionSummary;
 }) {
@@ -124,6 +126,11 @@ function SessionStatus({
             role="img"
             strokeWidth={1.75}
           />
+        </span>
+      ) : null}
+      {finished ? (
+        <span className="size-2 shrink-0 rounded-full bg-emerald-500">
+          <span className="sr-only">Finished</span>
         </span>
       ) : null}
       {/* The row's menu shows in this place on hover and focus. */}
@@ -224,10 +231,12 @@ export function SessionMenu({
 
 /** One chat in a project section. */
 export function SessionRow({
+  finished = false,
   open,
   pullRequestState,
   session,
 }: {
+  finished?: boolean;
   open: boolean;
   pullRequestState: CodeSessionPullRequestState | undefined;
   session: SessionSummary;
@@ -248,7 +257,11 @@ export function SessionRow({
         <span className="min-w-0 flex-1 truncate font-medium text-[13px] text-foreground">
           {codeSessionTitle(session)}
         </span>
-        <SessionStatus pullRequestState={pullRequestState} session={session} />
+        <SessionStatus
+          finished={false}
+          pullRequestState={pullRequestState}
+          session={session}
+        />
       </Link>
     );
   }
@@ -265,7 +278,11 @@ export function SessionRow({
       <span className="min-w-0 flex-1 truncate">
         {codeSessionTitle(session)}
       </span>
-      <SessionStatus pullRequestState={pullRequestState} session={session} />
+      <SessionStatus
+        finished={finished}
+        pullRequestState={pullRequestState}
+        session={session}
+      />
     </Link>
   );
 }

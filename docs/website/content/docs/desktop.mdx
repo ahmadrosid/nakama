@@ -64,12 +64,28 @@ Codex chats run with full access. Codex can commit, use the network, and change 
 
 ### Worktrees in Code mode
 
-Turn on **Worktree** in the menu that shows **Local** under the new session box. Each new session then works in its own copy of the project, on its own branch, so sessions do not change each other's files. The project must be a Git repository with at least one commit.
+Turn on **Worktree for each session** in the menu that shows **Local** under the new session box. Each new session then works in its own copy of the project, on its own branch, so sessions do not change each other's files. The project must be a Git repository. For a folder without Git, click **Initialize Git** in the same menu. It commits nothing. With no commit in it yet, the copy starts empty.
 
 - Nakama gets the latest default branch from `origin` and starts there. Uncommitted changes in your project folder are not included. With no `origin`, it starts from your current commit.
 - The copy is in `~/code/.nakama-worktrees`, on a branch named `nakama/` plus a short ID.
 - `.env` files in the project folder that Git ignores are copied. Other ignored files, such as `node_modules`, are not.
 - When you delete the session, Nakama removes the copy only if it has no uncommitted or untracked files. Ignored files in the copy, such as a changed `.env`, are deleted with it. The branch always stays.
+
+To make a copy with your own name, open the same menu and click **New worktree**. It starts from the local branch you pick. Nakama keeps it until you remove it, also when it has no session. Pick a copy in the menu to start another session in it.
+
+When the project has copies, **Manage worktrees** shows the branch, sessions, and changed files of each copy, also of copies that stayed after you deleted their session. **Remove** deletes the copy with its files and sessions, after it shows you what is lost. The branch stays.
+
+To keep the sessions of each copy together in the sidebar, turn on **Group sessions by worktree** in **Settings**. **New session** on a group starts another session in the same copy. When you delete the last session of a copy, Nakama removes the copy if it has no uncommitted or untracked files and you did not make it with **New worktree**.
+
+### Branches in Code mode
+
+The row under the chat box shows where a session works: its project, **Local** or **Worktree**, and the branch. Click the branch to switch to another one, or type a new name to create one from the current branch. A new session in a copy you pick shows the branch of that copy. **New branch** asks for a name and the branch to start from.
+
+- Stop the running session in that folder before you switch or create a branch.
+- Commit your changes before you switch, or before you create a branch from another one. A new branch from the current one keeps them.
+- You cannot switch to a branch that is open in another folder.
+
+To delete branches, click the branch and then **Manage branches**, or point to the project in the sidebar and click **Branches**. Nakama shows the commits that are not in the main branch before it deletes one. The main branch and open branches cannot be deleted.
 
 If the local server stops unexpectedly, reopen Nakama to restart it.
 
