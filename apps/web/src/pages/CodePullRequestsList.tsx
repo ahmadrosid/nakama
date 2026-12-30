@@ -22,6 +22,7 @@ import {
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PAGE_PATHS } from "@/lib/navigation";
+import { Avatar } from "@/pages/CodeGithubParts";
 import { StartSessionButton } from "@/pages/CodePullRequestActions";
 import type { View } from "@/pages/CodePullRequestsControls";
 import { type Slow, updatedLabel } from "@/pages/code-pull-request.shared";
@@ -104,10 +105,13 @@ export function Loading() {
         <TableBody>
           {SKELETON_ROWS.map((row) => (
             <TableRow key={row}>
-              <TableCell className="py-2">
+              <TableCell className="py-1.5">
                 <div className="flex items-center gap-2">
                   <div className="skeleton-shimmer size-4 shrink-0 rounded" />
-                  <div className="skeleton-shimmer h-4 w-2/3 rounded" />
+                  <div className="flex h-9 min-w-0 flex-1 flex-col justify-center gap-1.5">
+                    <div className="skeleton-shimmer h-4 w-2/3 rounded" />
+                    <div className="skeleton-shimmer h-3 w-20 rounded" />
+                  </div>
                 </div>
               </TableCell>
               <TableCell className="py-2 pl-0">
@@ -345,7 +349,7 @@ function PullRequestRow({
 
   return (
     <TableRow className="relative">
-      <TableCell className="py-2">
+      <TableCell className="py-1.5">
         <div className="flex items-center gap-2">
           <Icon
             aria-hidden
@@ -355,13 +359,22 @@ function PullRequestRow({
             )}
             strokeWidth={1.75}
           />
-          <Link
-            className="block truncate font-medium text-foreground outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
-            title={pullRequest.title}
-            to={`${PAGE_PATHS["pull-requests"]}/${pullRequest.number}`}
-          >
-            {pullRequest.title}
-          </Link>
+          <div className="min-w-0">
+            <Link
+              className="block truncate font-medium text-foreground outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+              title={pullRequest.title}
+              to={`${PAGE_PATHS["pull-requests"]}/${pullRequest.number}`}
+            >
+              {pullRequest.title}
+            </Link>
+            <div className="flex items-center gap-1 text-muted-foreground text-xs">
+              <Avatar
+                className="size-3.5 text-[8px]"
+                name={pullRequest.author}
+              />
+              <span className="truncate">{pullRequest.author}</span>
+            </div>
+          </div>
         </div>
       </TableCell>
       <TableCell className="py-2 pl-0">
