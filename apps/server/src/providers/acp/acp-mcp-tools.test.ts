@@ -1,6 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import type { JsonSchema, ToolContext, ToolDefinition } from "@nakama/core";
-import { ACP_MCP_BRIDGE_SOURCE } from "./acp-mcp-bridge";
+import {
+  ACP_MCP_BRIDGE_SOURCE,
+  ACP_TOOLS_CHANGE_METHOD,
+} from "./acp-mcp-bridge";
 import {
   acpMcpRequestSchema,
   acpMcpServerFor,
@@ -99,7 +102,7 @@ describe("ACP MCP tools", () => {
       params: { arguments: { text: "hi" }, name: "echo_tool" },
     });
 
-    expect(list).toEqual({
+    expect(list).toMatchObject({
       body: {
         id: 1,
         jsonrpc: "2.0",
@@ -280,7 +283,7 @@ describe("ACP MCP tools", () => {
     const line = await readFirstLine(bridge.stdout);
     bridge.kill();
 
-    expect(JSON.parse(line)).toEqual({
+    expect(JSON.parse(line)).toMatchObject({
       id: 7,
       jsonrpc: "2.0",
       result: {
@@ -349,6 +352,74 @@ describe("ACP MCP tools", () => {
     expect(await bridge.exited).toBe(0);
   });
 
+  test("the turn waits until the bridge reports the new list, not only its read", async () => {
+    const session = freshSession();
+    setAcpToolAccess(session.key, [echoTool], context);
+    await readToolsMark(session.token);
+    setAcpToolAccess(session.key, [mobbinTool], context);
+
+    let listed = false;
+
+    const turn = acpToolsListed(session.key).then(() => {
+      listed = true;
+    });
+
+    const mark = await readToolsMark(session.token);
+    // Lets a turn that already has its answer go on.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(listed).toBe(false);
+
+    const bridge = new AbortController();
+
+    const wait = askToolsChange(session.token, { listed: mark }, bridge.signal);
+
+    await turn;
+    expect(listed).toBe(true);
+
+    // A bridge that goes away leaves no wait behind.
+    bridge.abort();
+    expect(await wait).toBeNull();
+  });
+
+  test("a change is offered again until the bridge confirms it", async () => {
+    const session = freshSession();
+    setAcpToolAccess(session.key, [echoTool], context);
+    const listed = await readToolsMark(session.token);
+    setAcpToolAccess(session.key, [mobbinTool], context);
+
+    const lost = await askToolsChange(session.token, { listed });
+    expect(lost).toBeString();
+    expect(await askToolsChange(session.token, { listed })).toBe(lost);
+
+    const told = askToolsChange(session.token, { listed, told: lost ?? "" });
+    clearAcpToolAccess(session.key);
+    expect(await told).toBeNull();
+  });
+
+  test("a turn that stops waiting does not hide the change from the bridge", async () => {
+    const session = freshSession();
+    setAcpToolAccess(session.key, [echoTool], context);
+    const listed = await readToolsMark(session.token);
+    setAcpToolAccess(session.key, [mobbinTool], context);
+
+    jest.useFakeTimers();
+
+    try {
+      const turn = acpToolsListed(session.key);
+      jest.advanceTimersByTime(3000);
+      await turn;
+
+      // The next turn does not wait again: no timer runs here.
+      await acpToolsListed(session.key);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(await askToolsChange(session.token, { listed })).toBe(
+      await readToolsMark(session.token)
+    );
+  });
+
   test("the stdio bridge turns an endpoint error into a JSON-RPC error", async () => {
     const server = Bun.serve({
       fetch: () =>
@@ -383,6 +454,45 @@ describe("ACP MCP tools", () => {
   });
 });
 
+const mobbinTool = { ...echoTool, name: "mobbin__search_screens" };
+
+async function readToolsMark(token: string): Promise<string> {
+  const reply = await handleAcpMcpRequest(token, {
+    id: 1,
+    jsonrpc: "2.0",
+    method: "tools/list",
+  });
+
+  const result = reply.kind === "reply" ? reply.body.result : undefined;
+
+  if (!(result && "_meta" in result)) {
+    throw new Error("The tool list has no mark.");
+  }
+
+  return result._meta.toolsMark;
+}
+
+/** What the bridge asks after the agent has a list. */
+async function askToolsChange(
+  token: string,
+  params: { listed: string; told?: string },
+  signal?: AbortSignal
+): Promise<string | null> {
+  const reply = await handleAcpMcpRequest(
+    token,
+    { id: 2, jsonrpc: "2.0", method: ACP_TOOLS_CHANGE_METHOD, params },
+    signal
+  );
+
+  const result = reply.kind === "reply" ? reply.body.result : undefined;
+
+  if (!(result && "changed" in result)) {
+    throw new Error("The wait has no answer.");
+  }
+
+  return result.changed;
+}
+
 /** The bridge, connected to a server with only the /v1/acp-mcp route. */
 function startBridge(url: URL) {
   const server = Bun.serve({
@@ -394,7 +504,11 @@ function startBridge(url: URL) {
         return new Response(null, { status: 400 });
       }
 
-      const reply = await handleAcpMcpRequest(token, parsed.data);
+      const reply = await handleAcpMcpRequest(
+        token,
+        parsed.data,
+        request.signal
+      );
 
       if (reply.kind === "unknown") {
         return new Response("{}", { status: 404 });

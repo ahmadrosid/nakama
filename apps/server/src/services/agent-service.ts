@@ -4586,15 +4586,27 @@ export class AgentService {
     orgId: string,
     profile: StoredProfileRecord,
     sessionKey: string,
-    { replace }: { replace: boolean }
+    { replace, sessionId }: { replace: boolean; sessionId: string }
   ): Promise<void> {
     if (!replace && hasAcpToolAccess(sessionKey)) {
       return;
     }
 
-    const tools = await this.resolveProfileTools(profile, "acp_draft", {
+    let tools = await this.resolveProfileTools(profile, "acp_draft", {
       userId: null,
     });
+
+    // The chat's own list ends with this tool. Without it here, every chat
+    // that adopts a draft would have a changed list.
+    if (
+      tools.length > 0 &&
+      !platformToolsOff(profile, turnPolicy("acp_draft").tools)
+    ) {
+      tools = [
+        ...tools,
+        createReadSessionHistoryTool(this.db, orgId, sessionId),
+      ];
+    }
 
     // A turn may have built the chat while the tools resolved.
     if (!replace && hasAcpToolAccess(sessionKey)) {
@@ -4655,6 +4667,7 @@ export class AgentService {
 
     await this.registerAcpProfileTools(orgId, profile, sessionKey, {
       replace: false,
+      sessionId,
     });
 
     return acpOptionsForProfile(profile, sessionKey);
@@ -4662,7 +4675,11 @@ export class AgentService {
 
   private async acpDraftOptions(orgId: string, profile: StoredProfileRecord) {
     const key = acpDraftKey(orgId, profile.id);
-    await this.registerAcpProfileTools(orgId, profile, key, { replace: true });
+    // A draft has no session yet. The chat's own tools replace these.
+    await this.registerAcpProfileTools(orgId, profile, key, {
+      replace: true,
+      sessionId: key,
+    });
 
     return acpOptionsForProfile(profile, key);
   }

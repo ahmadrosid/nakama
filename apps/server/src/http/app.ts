@@ -18,12 +18,16 @@ import { createAuthMiddleware } from "./auth-middleware";
 import type { ServerOptions } from "./context";
 import { serializeHttpOpenApiSpec } from "./openapi";
 import { createOrgContextMiddleware } from "./org-middleware";
-import { createRateLimitMiddleware } from "./rate-limit-middleware";
+import {
+  createRateLimitMiddleware,
+  readPositiveEnv,
+} from "./rate-limit-middleware";
 import { MAX_HTTP_REQUEST_BODY_LIMIT_BYTES } from "./shared";
 
 export { MAX_HTTP_REQUEST_BODY_LIMIT_BYTES } from "./shared";
 
 import { registerEnterpriseRoutes } from "../enterprise";
+import { endAllAcpToolsWaits } from "../providers/acp/acp-mcp-tools";
 import { registerAcpMcpRoutes } from "./routes/acp-mcp";
 import { registerAgentGroupRoutes } from "./routes/agent-groups";
 import { registerArtifactShareRoutes } from "./routes/artifact-shares";
@@ -132,12 +136,6 @@ const SETUP_IMPORT_ROUTES = new Set([
   "/v1/auth/setup/import/restore",
 ]);
 
-function readPositiveEnv(name: string): number | undefined {
-  const parsed = Number(process.env[name]);
-
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-}
-
 export function createHonoApp(options: ServerOptions) {
   const app: HonoApp = new OpenAPIHono();
   let restoringData = false;
@@ -156,6 +154,8 @@ export function createHonoApp(options: ServerOptions) {
           throw new Error("Active requests must finish before restoring data.");
         }
 
+        // In the loop, so a wait that opens late ends too.
+        endAllAcpToolsWaits();
         await Bun.sleep(25);
       }
 

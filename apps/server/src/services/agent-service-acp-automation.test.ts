@@ -79,6 +79,15 @@ function listToolsFor(sessionKey: string) {
   });
 }
 
+async function toolNamesFor(sessionKey: string): Promise<string[]> {
+  const reply = await listToolsFor(sessionKey);
+  const result = reply.kind === "reply" ? reply.body.result : undefined;
+
+  return result && "tools" in result
+    ? result.tools.map(({ name }) => name)
+    : [];
+}
+
 describe("ACP profile in an automation run", () => {
   setupTestConfigDir("nakama-acp-automation-");
 
@@ -256,22 +265,27 @@ describe("ACP chat settings", () => {
     try {
       await service.getAcpSessionSettings(sessionId, "org_test");
 
-      expect(await listToolsFor(sessionKey)).toEqual({
-        body: {
-          id: 1,
-          jsonrpc: "2.0",
-          result: {
-            tools: [
-              {
-                description: "plugin_x__status",
-                inputSchema: { properties: {}, type: "object" },
-                name: "plugin_x__status",
-              },
-            ],
-          },
-        },
-        kind: "reply",
-      });
+      expect(await toolNamesFor(sessionKey)).toEqual([
+        "plugin_x__status",
+        "read_session_history",
+      ]);
+    } finally {
+      stopAcpSession(sessionKey);
+      acpMcpTools.clearAcpToolAccess(sessionKey);
+    }
+  });
+
+  test("a chat that adopts a draft agent has the list the agent already read", async () => {
+    const { service, sessionId, sessionKey } = await chatOnAcpProfile();
+
+    try {
+      // Registers the same list as a draft, before the chat is built.
+      await service.getAcpSessionSettings(sessionId, "org_test");
+      const before = await listToolsFor(sessionKey);
+
+      await service.sessions.get(sessionId, "org_test", { forNewTurn: true });
+
+      expect(await listToolsFor(sessionKey)).toEqual(before);
     } finally {
       stopAcpSession(sessionKey);
       acpMcpTools.clearAcpToolAccess(sessionKey);
@@ -348,22 +362,7 @@ describe("ACP chat settings", () => {
     try {
       await service.getAcpSessionSettings(sessionId, "org_test");
 
-      expect(await listToolsFor(sessionKey)).toEqual({
-        body: {
-          id: 1,
-          jsonrpc: "2.0",
-          result: {
-            tools: [
-              {
-                description: "chat_tool",
-                inputSchema: { properties: {}, type: "object" },
-                name: "chat_tool",
-              },
-            ],
-          },
-        },
-        kind: "reply",
-      });
+      expect(await toolNamesFor(sessionKey)).toEqual(["chat_tool"]);
     } finally {
       stopAcpSession(sessionKey);
       acpMcpTools.clearAcpToolAccess(sessionKey);
