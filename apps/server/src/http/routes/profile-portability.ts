@@ -15,7 +15,7 @@ import type { ServerOptions } from "../context";
 import { errorResponses, errorSchema } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
-  requireOrgMemberFromContext,
+  requireOrgMemberPermissionFromContext,
   requireProfileManageFromContext,
 } from "../org-guards";
 import { errorResponse, json, readJson } from "../shared";
@@ -165,7 +165,7 @@ export function registerProfilePortabilityRoutes(
   });
 
   app.post("/v1/profiles/pack/import/preview", async (c) => {
-    const auth = requireOrgMemberFromContext(c);
+    const auth = requireOrgMemberPermissionFromContext(c, "agents.create");
     const orgId = requireActiveOrgIdFromContext(c);
     const db = requireDatabase(options);
 
@@ -197,7 +197,7 @@ export function registerProfilePortabilityRoutes(
   });
 
   app.post("/v1/profiles/pack/import", async (c) => {
-    const auth = requireOrgMemberFromContext(c);
+    const auth = requireOrgMemberPermissionFromContext(c, "agents.create");
     const orgId = requireActiveOrgIdFromContext(c);
     const db = requireDatabase(options);
 

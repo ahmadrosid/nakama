@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import {
   CHATGPT_SIGN_IN_EXPIRED_CODE,
   NakamaApiError,
+  PROVIDER_UNAVAILABLE_CODE,
   type StreamEvent,
 } from "@nakama/core";
 import type { StoredSessionRecord } from "@nakama/db";
@@ -450,9 +451,54 @@ describe("TurnRunner", () => {
     const { run } = setup(fake, { firstTokenTimeoutMs: 20 });
     const startedAt = performance.now();
 
-    expect(await run()).toMatchObject({ reason: "stalled" });
+    expect(await run()).toMatchObject({
+      code: PROVIDER_UNAVAILABLE_CODE,
+      reason: "stalled",
+    });
     // The overall deadline is 5s, so this ended on the first-token one.
     expect(performance.now() - startedAt).toBeLessThan(2000);
+  });
+
+  test("a second provider request gets a whole first-token deadline", async () => {
+    const deadlineMs = 300_000;
+    const timeouts = spyOn(globalThis, "setTimeout");
+    const clears = spyOn(globalThis, "clearTimeout");
+    const events: string[] = [];
+
+    try {
+      const { fake } = chat(async (handlers) => {
+        handlers.onProviderRetry?.();
+
+        return "done";
+      });
+
+      // The chat fails its first request before it returns control.
+      const late: TurnChat = {
+        ...fake,
+        sendStream: async (...args) => {
+          await Promise.resolve();
+
+          return fake.sendStream(...args);
+        },
+      };
+
+      const { run } = setup(late, { firstTokenTimeoutMs: deadlineMs });
+
+      await run({ onEvent: (event) => events.push(event.type) });
+
+      const deadlines = timeouts.mock.calls.flatMap(([, delay], index) =>
+        delay === deadlineMs ? [timeouts.mock.results[index]?.value] : []
+      );
+
+      const cleared = clears.mock.calls.map(([timer]) => timer);
+
+      expect(events).toEqual(["provider_retry", "done"]);
+      expect(deadlines).toHaveLength(2);
+      expect(cleared).toEqual(expect.arrayContaining(deadlines));
+    } finally {
+      timeouts.mockRestore();
+      clears.mockRestore();
+    }
   });
 
   test("a provider that has produced output keeps the full deadline", async () => {

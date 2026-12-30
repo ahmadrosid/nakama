@@ -4,13 +4,16 @@ import { cn } from "@nakama/ui/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckListIcon, Wrench01Icon } from "hugeicons-react";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  CodeFolderPlace,
+  NewSessionBranch,
+} from "@/components/CodeModeBranches";
 import {
   AttachMenu,
   PermissionPicker,
   PICKER_CLASS,
   ProjectPicker,
-  RunsOnPicker,
 } from "@/components/CodeModeComposerMenus";
 import { ModelError, ModelPicker } from "@/components/CodeModeModelPicker";
 import {
@@ -19,15 +22,12 @@ import {
   type PastedImage,
   useModelChoice,
 } from "@/components/CodeModeNewSessionModel";
+import { NewSessionPanelButton } from "@/components/CodeModeNewSessionPanelButton";
+import { RunsOnPicker } from "@/components/CodeModeRunsOnPicker";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { TaskBox } from "@/components/CodeModeTaskBox";
-import {
-  CodePanelRows,
-  SidePanelToggle,
-} from "@/components/chat/attachment-detail-panel";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
 import { useAuth } from "@/context/use-auth";
-import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import type { FileUIPart } from "@/lib/ai-ui-types";
 import { matchComposerPlanCommand } from "@/lib/chat-composer-skills";
 import {
@@ -44,6 +44,7 @@ import {
   selectCodeProject,
   useCodeWorktree,
 } from "@/lib/code-mode";
+import { useWorktreeStart } from "@/lib/code-worktrees";
 import { queryKeys } from "@/lib/query-keys";
 import { readFileAsDataUrl } from "@/lib/read-file-as-data-url";
 
@@ -255,40 +256,6 @@ export function CodeModeNewSession() {
   );
 }
 
-/** Opens and closes the panel list. Its rows are off until a session starts. */
-function NewSessionPanelButton({
-  inPageHeader = false,
-}: {
-  /** Hides the button while a panel is open: the panel's header has it. */
-  inPageHeader?: boolean;
-}) {
-  const { hide, isOpen, show } = useChatAttachmentPanel();
-
-  if (!isCodeModeAvailable() || (inPageHeader && isOpen)) {
-    return null;
-  }
-
-  return (
-    <SidePanelToggle
-      isOpen={isOpen}
-      onClick={() =>
-        isOpen
-          ? hide()
-          : show({
-              bodyClassName: "flex min-h-0 flex-col p-0",
-              content: (
-                <CodePanelRows
-                  simulator={Boolean(window.nakamaDesktop?.codeSimulator)}
-                />
-              ),
-              id: "code-panels",
-              title: "Panels",
-            })
-      }
-    />
-  );
-}
-
 /**
  * The sent task and the composer, laid out as the chat page shows them, until
  * that page opens.
@@ -338,6 +305,15 @@ function StartingSession({
         </TaskBox>
         {/* The session already starts with these, so they only show. */}
         <div className="flex min-w-0 items-center gap-1 px-1 pt-1.5" inert>
+          {state.project ? (
+            <CodeFolderPlace
+              project={state.project.name}
+              worktree={state.runsInWorktree}
+            />
+          ) : null}
+          {state.project?.isGit && !state.worktree ? (
+            <NewSessionBranch picked={state.picked} project={state.project} />
+          ) : null}
           {codingAgentChoice(state.model) ? null : (
             <PermissionPicker
               canAsk={false}
@@ -363,7 +339,14 @@ function StartingSession({
 /** The state the new session page reads and sends on. */
 function useNewSessionState() {
   const { active, loading: projectsLoading, projects } = useCodeProjects();
-  const [pickedScratch, setPickedScratch] = useState(false);
+  const { key: visit } = useLocation();
+  // The visit it was picked in: "New session" on a project or a worktree is a
+  // new visit, and leaves it.
+  const [scratchVisit, setScratchVisit] = useState<string | null>(null);
+  const pickedScratch = scratchVisit === visit;
+
+  const setPickedScratch = (on: boolean) => setScratchVisit(on ? visit : null);
+
   // With no project yet, a session starts from scratch.
   const scratch = pickedScratch || (!projectsLoading && projects.length === 0);
   const { activeOrg, user } = useAuth();
@@ -409,7 +392,7 @@ function useNewSessionState() {
       task: string;
       previewUrl?: string;
       thinkingEffort?: string;
-      worktree: boolean;
+      worktree: boolean | { name: string };
     }) => {
       let projectPath = pickedPath;
 
@@ -468,8 +451,8 @@ function useNewSessionState() {
   });
 
   const project = scratch ? null : active;
-  const canUseWorktree = project?.isGit === true;
-  const worktree = useCodeWorktree() && canUseWorktree;
+  const { picked, pickWorktree } = useWorktreeStart(project);
+  const worktree = useCodeWorktree() && project?.isGit === true && !picked;
 
   // Until the model is ready, a session could start on the wrong one.
   const canStart =
@@ -498,7 +481,7 @@ function useNewSessionState() {
         task: planTask ?? task.trim(),
         // With no pick the session follows the profile's effort, so none is sent.
         thinkingEffort: pickedEffort && effort ? effort : undefined,
-        worktree,
+        worktree: picked ? { name: picked } : worktree,
       });
     }
   };
@@ -507,10 +490,11 @@ function useNewSessionState() {
     active,
     canPreview,
     canStart,
-    canUseWorktree,
     effort,
     files,
     followUp,
+    picked,
+    pickWorktree,
     model,
     modelError,
     modelOptions,
@@ -521,6 +505,7 @@ function useNewSessionState() {
     project,
     projects,
     retryModels,
+    runsInWorktree: worktree || Boolean(picked),
     scratch,
     setFiles,
     setFollowUp,
@@ -546,9 +531,10 @@ function NewSessionBody(state: NewSessionState) {
     active,
     canPreview,
     canStart,
-    canUseWorktree,
     effort,
     files,
+    picked,
+    pickWorktree,
     model,
     modelError,
     modelOptions,
@@ -602,7 +588,17 @@ function NewSessionBody(state: NewSessionState) {
             projects={projects}
             scratch={scratch}
           />
-          <RunsOnPicker canUseWorktree={canUseWorktree} worktree={worktree} />
+          <RunsOnPicker
+            key={project?.absolutePath}
+            onPick={pickWorktree}
+            picked={picked}
+            project={project}
+            task={task}
+            worktree={worktree}
+          />
+          {project?.isGit && !worktree ? (
+            <NewSessionBranch picked={picked} project={project} />
+          ) : null}
           <ModelPicker
             effort={effort}
             onChange={setPickedModel}

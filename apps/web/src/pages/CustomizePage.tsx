@@ -55,6 +55,7 @@ export function CustomizePage() {
   const items = visibleNavGroups({
     isPlatformAdmin: user?.isPlatformAdmin === true,
     orgRole: activeOrg?.role,
+    permissions: activeOrg?.permissions,
   }).flatMap((group) => group.items);
 
   const sections = [
@@ -93,7 +94,7 @@ export function CustomizePage() {
   sections.push({
     items: visibleIntegrationSections(
       user?.isPlatformAdmin === true,
-      activeOrg?.role
+      activeOrg
     ).map((item) => ({
       href: integrationSectionPath(item.id),
       icon: item.icon,

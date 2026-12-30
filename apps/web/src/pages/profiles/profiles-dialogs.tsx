@@ -258,6 +258,7 @@ function ProfileSkillDialogs(state: ProfilesPageState) {
     selectedId,
     handleCreateSkill,
     handleInstallSkill,
+    canAssignSkills,
     canManageProfile,
   } = state;
 
@@ -281,10 +282,10 @@ function ProfileSkillDialogs(state: ProfilesPageState) {
         busy={installSkillMutation.isPending || assignSkillMutation.isPending}
         onAssign={handleAssignSkill}
         onAssignBash={handleAssignBash}
-        onDelete={handleDeleteSkill}
-        onInstall={handleInstallSkill}
+        onDelete={canManageProfile ? handleDeleteSkill : undefined}
+        onInstall={canManageProfile ? handleInstallSkill : undefined}
         onOpenChange={setSkillInstallOpen}
-        open={skillInstallOpen && canManageProfile}
+        open={skillInstallOpen && canAssignSkills}
         orgId={activeOrg?.id ?? null}
         profileId={selectedId}
         skills={allSkills.filter((skill) => !skill.pluginId)}
@@ -333,6 +334,7 @@ export function ProfilesDialogs(state: ProfilesPageState) {
     handleRemoveAssignmentConfirm,
     profiles,
     acpAgentPresets,
+    canAssignSkills,
     canManageProfile,
   } = state;
 
@@ -409,7 +411,11 @@ export function ProfilesDialogs(state: ProfilesPageState) {
         }
         onCancel={() => setRemoveConfirm(null)}
         onConfirm={() => void handleRemoveAssignmentConfirm()}
-        removeConfirm={canManageProfile ? removeConfirm : null}
+        removeConfirm={
+          (removeConfirm?.kind === "skill" ? canAssignSkills : canManageProfile)
+            ? removeConfirm
+            : null
+        }
       />
     </>
   );

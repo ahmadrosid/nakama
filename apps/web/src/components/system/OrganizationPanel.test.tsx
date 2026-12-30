@@ -3379,8 +3379,13 @@ test.each([
     }
 
     if (scenario.shared || !scenario.platformAdmin) {
+      // Like the server, an org admin may change only the skills.
+      const allowed = scenario.shared ? [] : [assignSkill, unassignSkill];
+
       for (const request of requests) {
-        expect(request).not.toHaveBeenCalled();
+        expect(request).toHaveBeenCalledTimes(
+          allowed.some((entry) => entry === request) ? 1 : 0
+        );
       }
 
       expect(document.querySelector('[role="dialog"]')).toBeNull();

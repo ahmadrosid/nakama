@@ -929,10 +929,12 @@ export function registerSessionRoutes(
 
     // A branch of the chat can still work in the same worktree.
     const keptWorktree =
-      code &&
-      code.root !== code.project &&
-      !(await agent.isCodingWorkspaceInUse(code.root))
-        ? await removeSessionWorktree(code)
+      code && code.root !== code.project
+        ? await removeSessionWorktree({
+            isInUse: () => agent.isCodingWorkspaceInUse(code.root),
+            project: code.project,
+            root: code.root,
+          })
         : null;
 
     return keptWorktree

@@ -12,7 +12,7 @@ import {
   useSkillSuggestions,
 } from "@/hooks/use-skill-suggestions";
 import { formatError } from "@/lib/client";
-import { canAccessSystemPage } from "@/lib/navigation";
+import { hasOrgPermission } from "@/lib/org-roles";
 
 const POST_TURN_POLL_WINDOW_MS = 45_000;
 
@@ -156,10 +156,9 @@ export function usePostTurnSkillReviewOverlay({
     activeOrg?.skillsPostTurnReview ?? false
   );
 
-  const canReview = canAccessSystemPage(
-    user?.isPlatformAdmin === true,
-    activeOrg?.role
-  );
+  const canReview =
+    user?.isPlatformAdmin === true ||
+    hasOrgPermission(activeOrg, "skills.review");
 
   const canPoll =
     canReview &&

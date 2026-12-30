@@ -42,10 +42,14 @@ import {
   descriptionFromFilename,
 } from "@/lib/pasted-text";
 
-function downloadFile(file: DisplayDocument) {
-  const href = file.attachmentId
+function attachmentHref(file: DisplayDocument): string | undefined {
+  return file.attachmentId
     ? `${client.baseUrl}/v1/attachments/${encodeURIComponent(file.attachmentId)}/content`
     : file.url;
+}
+
+function downloadFile(file: DisplayDocument) {
+  const href = attachmentHref(file);
 
   if (!href) {
     return;
@@ -358,7 +362,7 @@ function DescriptionChip({
   );
 }
 
-/** Sent uploads use the same file cards and panel as saved artifacts. */
+/** Sent uploads show as small chips and open in the same panel as saved artifacts. */
 export function DocumentAttachmentPreview({
   document: file,
   className,
@@ -442,6 +446,7 @@ export function DocumentAttachmentPreview({
         sizeBytes: 0,
       }}
       className={className}
+      imageUrl={attachmentHref(file)}
       isImage={isImageArtifactMimeType(mime)}
       isVideo={isVideoArtifactMimeType(mime)}
       onOpen={onOpen}

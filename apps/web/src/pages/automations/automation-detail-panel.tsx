@@ -31,6 +31,7 @@ type DetailState = Pick<
   AutomationsPageState,
   | "selected"
   | "busy"
+  | "canManage"
   | "runningId"
   | "handleRun"
   | "handleToggleEnabled"
@@ -71,6 +72,7 @@ function Fact({
 function AutomationSummaryCard({
   selected,
   busy,
+  canManage,
   runningId,
   handleRun,
   handleToggleEnabled,
@@ -82,6 +84,7 @@ function AutomationSummaryCard({
 }: Pick<
   DetailState,
   | "busy"
+  | "canManage"
   | "runningId"
   | "handleRun"
   | "handleToggleEnabled"
@@ -117,7 +120,7 @@ function AutomationSummaryCard({
               <Switch
                 aria-label="Automation on"
                 checked={selected.enabled}
-                disabled={busy}
+                disabled={busy || !canManage}
                 onCheckedChange={(enabled) =>
                   void handleToggleEnabled(selected, enabled)
                 }
@@ -145,31 +148,35 @@ function AutomationSummaryCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-border border-t bg-muted/30 px-5 py-3">
-          <Button
-            className="px-3.5"
-            disabled={busy}
-            onClick={() => openEdit(selected)}
-            size="lg"
-            type="button"
-            variant="outline"
-          >
-            <PencilEdit02Icon aria-hidden className="size-4" />
-            Edit
-          </Button>
-          <Button
-            className="px-3.5"
-            disabled={busy || runningId !== null}
-            onClick={() => void handleRun(selected.id)}
-            size="lg"
-            type="button"
-          >
-            {runningId === selected.id ? (
-              <Spinner className="size-3.5" />
-            ) : (
-              <PlayIcon aria-hidden className="size-4" />
-            )}
-            Run now
-          </Button>
+          {canManage ? (
+            <>
+              <Button
+                className="px-3.5"
+                disabled={busy}
+                onClick={() => openEdit(selected)}
+                size="lg"
+                type="button"
+                variant="outline"
+              >
+                <PencilEdit02Icon aria-hidden className="size-4" />
+                Edit
+              </Button>
+              <Button
+                className="px-3.5"
+                disabled={busy || runningId !== null}
+                onClick={() => void handleRun(selected.id)}
+                size="lg"
+                type="button"
+              >
+                {runningId === selected.id ? (
+                  <Spinner className="size-3.5" />
+                ) : (
+                  <PlayIcon aria-hidden className="size-4" />
+                )}
+                Run now
+              </Button>
+            </>
+          ) : null}
           <div className="ml-auto flex items-center gap-2">
             <p className="text-muted-foreground text-sm">
               Done by{" "}
@@ -178,16 +185,18 @@ function AutomationSummaryCard({
               </span>
               {selected.toolLimit ? " · Limited tools" : null}
             </p>
-            <Button
-              className="px-3.5 text-destructive hover:text-destructive"
-              disabled={busy}
-              onClick={() => setDeleteTarget(selected)}
-              size="lg"
-              type="button"
-              variant="ghost"
-            >
-              Delete
-            </Button>
+            {canManage ? (
+              <Button
+                className="px-3.5 text-destructive hover:text-destructive"
+                disabled={busy}
+                onClick={() => setDeleteTarget(selected)}
+                size="lg"
+                type="button"
+                variant="ghost"
+              >
+                Delete
+              </Button>
+            ) : null}
           </div>
         </div>
       </CardContent>
@@ -355,10 +364,59 @@ function RunAsNotice({ automation }: { automation: StoredAutomation }) {
   );
 }
 
+function RunHistorySection({
+  busy,
+  onRerun,
+  profileId,
+  running,
+  runs,
+  runsLoading,
+}: Pick<DetailState, "busy" | "runs" | "runsLoading"> & {
+  onRerun?: () => void;
+  profileId: string;
+  running: boolean;
+}) {
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-medium text-muted-foreground text-sm">
+          Run history
+        </h3>
+        <p className="type-body text-xs">
+          {runsLoading
+            ? "Loading runs…"
+            : runs.length === 0
+              ? "No runs yet"
+              : `${runs.length} run${runs.length === 1 ? "" : "s"}`}
+        </p>
+      </div>
+
+      {runsLoading ? (
+        <ListSkeleton rows={3} />
+      ) : runs.length === 0 ? (
+        <Card className="min-h-[10rem] items-center justify-center shadow-none">
+          <p className="type-body text-muted-foreground text-xs">
+            No runs yet.
+          </p>
+        </Card>
+      ) : (
+        <RunHistoryList
+          busy={busy}
+          onRerun={onRerun}
+          profileId={profileId}
+          running={running}
+          runs={runs}
+        />
+      )}
+    </section>
+  );
+}
+
 export function AutomationDetailPanel(state: DetailState) {
   const {
     selected,
     busy,
+    canManage,
     runningId,
     handleRun,
     handleToggleEnabled,
@@ -376,10 +434,11 @@ export function AutomationDetailPanel(state: DetailState) {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-3xl space-y-8">
-      <RunAsNotice automation={selected} />
+      {canManage ? <RunAsNotice automation={selected} /> : null}
 
       <AutomationSummaryCard
         busy={busy}
+        canManage={canManage}
         handleRun={handleRun}
         handleToggleEnabled={handleToggleEnabled}
         openEdit={openEdit}
@@ -391,45 +450,21 @@ export function AutomationDetailPanel(state: DetailState) {
         setDeleteTarget={setDeleteTarget}
       />
 
-      {selected.trigger.type === "webhook" ? (
+      {canManage && selected.trigger.type === "webhook" ? (
         <WebhookCard
           automationId={selected.id}
           webhookUrl={selected.webhookUrl}
         />
       ) : null}
 
-      <section className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-medium text-muted-foreground text-sm">
-            Run history
-          </h3>
-          <p className="type-body text-xs">
-            {runsLoading
-              ? "Loading runs…"
-              : runs.length === 0
-                ? "No runs yet"
-                : `${runs.length} run${runs.length === 1 ? "" : "s"}`}
-          </p>
-        </div>
-
-        {runsLoading ? (
-          <ListSkeleton rows={3} />
-        ) : runs.length === 0 ? (
-          <Card className="min-h-[10rem] items-center justify-center shadow-none">
-            <p className="type-body text-muted-foreground text-xs">
-              No runs yet.
-            </p>
-          </Card>
-        ) : (
-          <RunHistoryList
-            busy={busy}
-            onRerun={() => void handleRun(selected.id)}
-            profileId={selected.profileId}
-            running={runningId === selected.id}
-            runs={runs}
-          />
-        )}
-      </section>
+      <RunHistorySection
+        busy={busy}
+        onRerun={canManage ? () => void handleRun(selected.id) : undefined}
+        profileId={selected.profileId}
+        running={runningId === selected.id}
+        runs={runs}
+        runsLoading={runsLoading}
+      />
     </div>
   );
 }

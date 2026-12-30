@@ -1274,8 +1274,9 @@ for (const kind of ["add", "invite", "update", "remove"] as const) {
           expect(read).toHaveBeenCalledTimes(fails ? 0 : 1);
         }
 
+        // An edit or removal in a parent can change its teams' people.
         expect(queryClient.getQueryState(otherMembers)?.isInvalidated).toBe(
-          false
+          !fails && (kind === "update" || kind === "remove")
         );
         expect(queryClient.getQueryState(otherMemory)?.isInvalidated).toBe(
           false

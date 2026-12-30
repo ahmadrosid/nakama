@@ -24,6 +24,7 @@ import { useAuth } from "@/context/use-auth";
 import { useOrgMemory, useUpdateOrgMemory } from "@/hooks/use-org-memory";
 import { useOrgMemoryProposals } from "@/hooks/use-org-memory-proposals";
 import { formatError } from "@/lib/client";
+import { hasOrgPermission } from "@/lib/org-roles";
 
 const MAX_BODY_BYTES = 256_000;
 
@@ -179,17 +180,17 @@ function orgMemoryStatusLine(
 function useOrgMemoryCard(org: AuthContextValue["activeOrg"]) {
   const [searchParams] = useSearchParams();
   const orgId = org?.id ?? null;
-  const isAdmin = org?.role === "admin";
+  const canReview = hasOrgPermission(org, "skills.review");
 
   const {
     data,
     isLoading,
     error: loadError,
     dataUpdatedAt,
-  } = useOrgMemory(isAdmin ? orgId : null);
+  } = useOrgMemory(canReview ? orgId : null);
 
   const { data: proposalsData } = useOrgMemoryProposals(
-    isAdmin ? orgId : null,
+    canReview ? orgId : null,
     "pending"
   );
 
@@ -228,7 +229,7 @@ function useOrgMemoryCard(org: AuthContextValue["activeOrg"]) {
     draftBytes,
     editOpen,
     formError,
-    isAdmin,
+    canReview,
     isLoading,
     liveContent,
     orgId,
@@ -391,7 +392,7 @@ export function OrgMemoryCard() {
 function OrgMemoryCardForOrg({ org }: { org: AuthContextValue["activeOrg"] }) {
   const card = useOrgMemoryCard(org);
 
-  if (!card.isAdmin) {
+  if (!card.canReview) {
     return null;
   }
 

@@ -27,6 +27,7 @@ import {
   createAutomationTestDb as createTestDb,
   ORG_ID,
   PROFILE_ID,
+  seedTestMembers,
 } from "./automation-test-fixtures";
 import { ManagedSecrets } from "./managed-secrets";
 import {
@@ -457,6 +458,7 @@ describe("AutomationService", () => {
       "profile_instance",
       now
     );
+    await seedTestMembers(db, "org_team", ["user_a"]);
 
     const service = new AutomationService(db, {
       getUserTimezone: async () => "UTC",

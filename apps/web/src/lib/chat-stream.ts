@@ -819,6 +819,27 @@ export function isAwaitingModelResponse(messages: ChatListItem[]): boolean {
   );
 }
 
+/**
+ * The message a silent model leaves last in the turn: a reply with nothing in
+ * it yet, or an ended tool. Null while a tool runs or output arrives.
+ */
+export function silentTurnMessage(
+  messages: ChatListItem[]
+): ChatListItem | null {
+  const turn = latestAssistantTurnMessages(messages);
+  const last = turn.at(-1);
+
+  if (!last || turn.some((message) => message.toolStatus === "running")) {
+    return null;
+  }
+
+  const silent =
+    last.role === "tool" ||
+    (last.streaming && !(last.content.trim() || last.thinking?.trim()));
+
+  return silent ? last : null;
+}
+
 export function awaitingModelLabel(
   messages: ChatListItem[]
 ): "Thinking…" | "Working…" {
@@ -881,6 +902,15 @@ export function buildStreamHandlers(
     onError: options.onError,
     onPermissionUpdated: options.onPermissionUpdated,
     onPlanUpdated: options.onPlanUpdated,
+    onProviderRetry: () => {
+      setMessages((current) =>
+        current.map((message, index) =>
+          index === current.length - 1
+            ? { ...message, providerRetrying: true }
+            : message
+        )
+      );
+    },
     onQuestionnaireUpdated: options.onQuestionnaireUpdated,
     onSubAgentActivity: (event) => {
       setMessages((current) =>
@@ -1001,7 +1031,14 @@ export function buildStreamHandlers(
       });
     },
     onUsage: (usage) => {
-      setMessages((current) => {
+      setMessages((messages) => {
+        // Usage ends a model request, also one that gave an empty reply.
+        const current = messages.map((message) =>
+          message.providerRetrying
+            ? { ...message, providerRetrying: undefined }
+            : message
+        );
+
         // Attach to the latest assistant message of the current turn; a
         // tool-call-only step has no text bubble, so its usage lands on the
         // shell that precedes it and the turn footer sums them all.

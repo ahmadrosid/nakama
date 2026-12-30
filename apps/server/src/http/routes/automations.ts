@@ -14,6 +14,7 @@ import { errorResponses } from "../openapi";
 import {
   requireActiveOrgIdFromContext,
   requireOrgMemberFromContext,
+  requireOrgMemberPermissionFromContext,
 } from "../org-guards";
 import {
   errorResponse,
@@ -350,7 +351,7 @@ export function registerAutomationRoutes(
   );
 
   app.post("/v1/automations/draft", async (c) => {
-    requireOrgMemberFromContext(c);
+    requireOrgMemberPermissionFromContext(c, "automations.manage");
     const body = await readJson(c.req.raw, draftAutomationSchema);
 
     const automation = await agent.draftAutomation(
@@ -499,11 +500,17 @@ export function registerAutomationRoutes(
       return errorResponse("Automation not found", 404);
     }
 
-    await automationService.assertCanAutomateMailbox(automation.profileId, {
+    const access = {
       isPlatformAdmin: auth.isPlatformAdmin,
       orgRole: auth.orgRole,
       userId: auth.user.id,
-    });
+    };
+
+    await automationService.assertCanManage(orgId, access);
+    await automationService.assertCanAutomateMailbox(
+      automation.profileId,
+      access
+    );
 
     const result = await agent.runAutomation(automationId);
 

@@ -10,9 +10,11 @@ import type {
   CodeSessionTurnFile,
   CodingAgentId,
   JsonSchema,
+  OrgAssignment,
   OrgPluginLifecycleState,
   OrgPluginSummary,
   OrgRole,
+  OrgRoleAssignment,
   PluginReleaseSummary,
   RegressionCaseRun,
   RegressionCaseSourceType,
@@ -274,6 +276,7 @@ export interface StoredSessionSummaryRecord {
   sortPosition: number | null;
   title: string | null;
   updatedAt: string;
+  worktree: { project: string; root: string } | null;
 }
 
 export interface StoredLlmUsageStatsRecord {
@@ -640,28 +643,25 @@ export interface StoredOrganizationRecord {
 }
 
 /** An accepted invite waiting for an org admin; not a member until approved. */
-export interface StoredOrgJoinRequestRecord {
+export interface StoredOrgJoinRequestRecord extends OrgRoleAssignment {
   createdAt: string;
   orgId: string;
-  role: OrgRole;
   userId: string;
 }
 
-export interface StoredOrgMemberRecord {
+export interface StoredOrgMemberRecord extends OrgRoleAssignment {
   createdAt: string;
   orgId: string;
-  role: OrgRole;
   userContext?: string | null;
   userId: string;
 }
 
-export interface StoredUserOrganizationRecord {
+export interface StoredUserOrganizationRecord extends OrgRoleAssignment {
   joinedAt: string;
   organization: StoredOrganizationRecord;
-  role: OrgRole;
 }
 
-export interface StoredOrgInviteRecord {
+export interface StoredOrgInviteRecord extends OrgRoleAssignment {
   acceptedAt: string | null;
   createdAt: string;
   email: string;
@@ -670,7 +670,6 @@ export interface StoredOrgInviteRecord {
   invitedByUserId: string;
   orgId: string;
   revokedAt: string | null;
-  role: OrgRole;
   tokenHash: string;
 }
 
@@ -1582,6 +1581,21 @@ export interface DatabaseAdapter {
 
   listSessions(): Promise<StoredSessionRecord[]>;
   listSessionsForUser(userId: string): Promise<StoredSessionRecord[]>;
+  listSessionsInFolder(
+    folder: string
+  ): Promise<
+    Pick<
+      StoredSessionRecord,
+      | "branchMessageIndex"
+      | "channel"
+      | "codingProjectRoot"
+      | "codingWorkspaceRoot"
+      | "id"
+      | "orgId"
+      | "parentSessionId"
+      | "userId"
+    >[]
+  >;
 
   listSkillProposals(
     orgId: string,
@@ -1807,7 +1821,9 @@ export interface DatabaseAdapter {
   updateOrgMemberRole(
     orgId: string,
     userId: string,
-    role: OrgRole
+    role: OrgRole,
+    /** Stored by the enterprise build only. */
+    assignment?: OrgAssignment
   ): Promise<boolean>;
   updateOrgMemoryProposalStatus(
     orgId: string,

@@ -1,6 +1,5 @@
 import { Tabs } from "@base-ui/react/tabs";
 import type {
-  OrgRole,
   OrgUsageLeader,
   OrgUsageSummaryResponse,
 } from "@nakama/core/contract";
@@ -26,9 +25,9 @@ import {
   OrgMemberInviteForm,
   OrgMemberPicker,
 } from "@/components/settings/org-member-dialogs";
-import { OrgMemberRoleCards } from "@/components/settings/org-member-role-select";
 import { OrgMembersTable } from "@/components/settings/org-members-table";
 import { useAuth } from "@/context/use-auth";
+import { RolePicker } from "@/enterprise";
 import {
   useAcpAgentPresetsQuery,
   useOrgProfilesQuery,
@@ -45,6 +44,7 @@ import {
 import { formatError } from "@/lib/client";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { canArchiveOrganization } from "@/lib/org-archive";
+import { hasOrgPermission, type OrgRoleChoice } from "@/lib/org-roles";
 import { queryKeys } from "@/lib/query-keys";
 import { SpendChart } from "@/pages/StatusPage";
 
@@ -101,10 +101,10 @@ function TeamCreateUserPane({
   role,
 }: {
   onClose: () => void;
-  onRoleChange: (role: OrgRole) => void;
+  onRoleChange: (role: OrgRoleChoice) => void;
   orgId: string;
   parentOrgId: string;
-  role: OrgRole;
+  role: OrgRoleChoice;
 }) {
   const queryClient = useQueryClient();
   const addMutation = useAddOrgMember(orgId);
@@ -131,7 +131,12 @@ function TeamCreateUserPane({
 
     setError(null);
     addMutation.mutate(
-      { email: trimmedEmail, name: trimmedName, phone: "", role },
+      {
+        email: trimmedEmail,
+        name: trimmedName,
+        phone: "",
+        ...role,
+      },
       {
         onError: (cause) => setError(formatError(cause)),
         onSuccess: (result) => {
@@ -212,7 +217,7 @@ function TeamCreateUserPane({
       </div>
       <div>
         <p className="mb-1.5 font-medium text-sm">Role</p>
-        <OrgMemberRoleCards onChange={onRoleChange} value={role} />
+        <RolePicker onChange={onRoleChange} orgId={orgId} value={role} />
       </div>
       {error && (
         <p className="text-destructive text-sm" role="alert">
@@ -246,7 +251,7 @@ function TeamAddPersonDialog({
   const addMutation = useAddOrgMember(orgId);
   const candidates = useParentOrgMembers(orgId, open);
   const [selected, setSelected] = useState("");
-  const [role, setRole] = useState<OrgRole>("member");
+  const [role, setRole] = useState<OrgRoleChoice>({ role: "member" });
   const [error, setError] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
   const [tab, setTab] = useState<"create" | "invite">("create");
@@ -271,7 +276,7 @@ function TeamAddPersonDialog({
 
     setError(null);
     inviteMutation.mutate(
-      { email, role },
+      { email, ...role },
       {
         onError: (cause) => setError(formatError(cause)),
         onSuccess: () => {
@@ -290,7 +295,7 @@ function TeamAddPersonDialog({
       setTab("create");
       setInviteEmail("");
       setSelected("");
-      setRole("member");
+      setRole({ role: "member" });
       setError(null);
     }
 
@@ -316,7 +321,7 @@ function TeamAddPersonDialog({
         email: person.email,
         name: person.name?.trim() || person.email,
         phone: "",
-        role,
+        ...role,
       },
       {
         onError: (cause) => setError(formatError(cause)),
@@ -370,6 +375,7 @@ function TeamAddPersonDialog({
               onInviteEmailChange={setInviteEmail}
               onInviteRoleChange={setRole}
               onSubmit={handleInvite}
+              orgId={orgId}
               pending={inviteMutation.isPending}
             />
           </div>
@@ -395,7 +401,7 @@ function TeamAddPersonDialog({
             />
             <div>
               <p className="mb-1.5 font-medium text-sm">Role</p>
-              <OrgMemberRoleCards onChange={setRole} value={role} />
+              <RolePicker onChange={setRole} orgId={orgId} value={role} />
             </div>
             {(error || candidates.isError) && (
               <p className="text-destructive text-sm" role="alert">
@@ -526,22 +532,24 @@ function ReadinessCard({
 
 function TeamPeopleAndAgents({
   canManage,
+  canManagePeople,
   onAddAgent,
   onAddPerson,
   orgId,
 }: {
   canManage: boolean;
+  canManagePeople: boolean;
   onAddAgent: () => void;
   onAddPerson: () => void;
   orgId: string;
 }) {
-  const { data: membersData } = useOrgMembers(canManage ? orgId : null);
+  const { data: membersData } = useOrgMembers(canManagePeople ? orgId : null);
   const { data: agents } = useOrgProfilesQuery(orgId);
   const { user } = useAuth();
 
   return (
     <>
-      {canManage && (
+      {canManagePeople && (
         <TeamList
           action="Add person"
           empty="No people yet"
@@ -632,7 +640,9 @@ function TeamStats({ usage }: { usage: OrgUsageSummaryResponse }) {
         </div>
       ) : null}
       <div className="grid divide-border border-border border-t sm:grid-cols-2 sm:divide-x">
-        <TeamLeaderboard leaders={usage.people} title="People" />
+        {usage.people.length > 0 ? (
+          <TeamLeaderboard leaders={usage.people} title="People" />
+        ) : null}
         <TeamLeaderboard leaders={usage.agents} title="Agents" />
       </div>
     </Card>
@@ -982,6 +992,45 @@ function useTeam(
   };
 }
 
+function teamSteps({
+  canManage,
+  canManagePeople,
+  onAddAgent,
+  onAddPerson,
+  team,
+}: {
+  canManage: boolean;
+  canManagePeople: boolean;
+  onAddAgent: () => void;
+  onAddPerson: () => void;
+  team: NonNullable<ReturnType<typeof useTeam>["team"]>;
+}): TeamStep[] {
+  return [
+    ...(canManagePeople
+      ? [
+          {
+            action: "Add person",
+            description: "So they can work with the team",
+            done: team.memberCount > 1,
+            onOpen: onAddPerson,
+            title: "Invite your teammates",
+          },
+        ]
+      : []),
+    ...(canManage
+      ? [
+          {
+            action: "Add agent",
+            description: "An AI helper that does tasks for the team",
+            done: team.localResourceCounts.agents > 0,
+            onOpen: onAddAgent,
+            title: "Add your first agent",
+          },
+        ]
+      : []),
+  ];
+}
+
 export function TeamDetailPage() {
   const { teamId } = useParams();
   const { activeOrg, orgs, switchOrg, user } = useAuth();
@@ -1003,38 +1052,25 @@ export function TeamDetailPage() {
 
   const canWork = team.isCurrent || team.canSwitch;
 
+  const membership = orgs.find((org) => org.id === team.id);
+
   const canManage =
-    user?.isPlatformAdmin === true ||
-    orgs.find((org) => org.id === team.id)?.role === "admin";
+    user?.isPlatformAdmin === true || membership?.role === "admin";
+
+  const canManagePeople =
+    canManage || hasOrgPermission(membership, "members.manage");
 
   const showAddPerson = () => setAddOpen(true);
   const showAddAgent = () => setAddAgentOpen(true);
   const addActions = { agent: showAddAgent, person: showAddPerson };
 
-  const steps: TeamStep[] = [
-    ...(canManage
-      ? [
-          {
-            action: "Add person",
-            description: "So they can work with the team",
-            done: team.memberCount > 1,
-            onOpen: showAddPerson,
-            title: "Invite your teammates",
-          },
-        ]
-      : []),
-    ...(canManage
-      ? [
-          {
-            action: "Add agent",
-            description: "An AI helper that does tasks for the team",
-            done: team.localResourceCounts.agents > 0,
-            onOpen: showAddAgent,
-            title: "Add your first agent",
-          },
-        ]
-      : []),
-  ];
+  const steps = teamSteps({
+    canManage,
+    canManagePeople,
+    onAddAgent: showAddAgent,
+    onAddPerson: showAddPerson,
+    team,
+  });
 
   const doneCount = steps.filter((step) => step.done).length + 1;
   const total = steps.length + 1;
@@ -1089,6 +1125,7 @@ export function TeamDetailPage() {
       {usage && <TeamStats usage={usage} />}
       <TeamPeopleAndAgents
         canManage={canManage}
+        canManagePeople={canManagePeople}
         onAddAgent={() => void openIn(addActions.agent)}
         onAddPerson={() => void openIn(addActions.person)}
         orgId={team.id}

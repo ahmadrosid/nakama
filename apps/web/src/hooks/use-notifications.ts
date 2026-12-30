@@ -4,6 +4,7 @@ import { useAutomationsQuery } from "@/hooks/use-automations";
 import { useOrgMemoryProposals } from "@/hooks/use-org-memory-proposals";
 import { useSkillProposals } from "@/hooks/use-skill-proposals";
 import { orgSkillProposalsPath, PAGE_PATHS } from "@/lib/navigation";
+import { hasOrgPermission } from "@/lib/org-roles";
 
 type NotificationKind =
   | "automation-run"
@@ -31,19 +32,19 @@ export function useNotifications(): {
   isLoading: boolean;
 } {
   const { activeOrg, isAuthenticated, isLoading: authLoading } = useAuth();
-  const isOrgAdmin = activeOrg?.role === "admin";
+  const canReview = hasOrgPermission(activeOrg, "skills.review");
   const orgId = activeOrg?.id ?? null;
 
   const { data: automationsData, isLoading: automationsLoading } =
     useAutomationsQuery();
 
   const { data: proposalsData, isLoading: proposalsLoading } =
-    useOrgMemoryProposals(isOrgAdmin ? orgId : null, "pending", {
+    useOrgMemoryProposals(canReview ? orgId : null, "pending", {
       refetchInterval: 60_000,
     });
 
   const { data: skillProposalsData, isLoading: skillProposalsLoading } =
-    useSkillProposals(isOrgAdmin ? orgId : null, {
+    useSkillProposals(canReview ? orgId : null, {
       refetchInterval: 60_000,
       status: "pending",
     });
@@ -126,7 +127,7 @@ export function useNotifications(): {
     authLoading ||
     !isAuthenticated ||
     automationsLoading ||
-    (isOrgAdmin && (proposalsLoading || skillProposalsLoading));
+    (canReview && (proposalsLoading || skillProposalsLoading));
 
   // oxlint-disable-next-line anti-slop/no-known-value-widening -- This public result intentionally keeps its documented broad return contract.
   return {
