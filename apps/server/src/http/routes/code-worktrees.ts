@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import {
   chmod,
   constants,
@@ -8,9 +9,17 @@ import {
   realpath,
   rm,
   stat,
+  writeFile,
 } from "node:fs/promises";
 import path from "node:path";
 import { NakamaApiError } from "@nakama/core";
+import {
+  branchHead,
+  currentBranch,
+  WORKTREES_DIR_NAME,
+  withFolderLock,
+  worktreePrefix,
+} from "../../services/code-folders";
 import { git, repoHasHead } from "../../services/code-git";
 import { homeDir, PROJECTS_DIR_NAME, shownPath } from "./code-projects";
 
@@ -18,19 +27,17 @@ import { homeDir, PROJECTS_DIR_NAME, shownPath } from "./code-projects";
 // connection.
 const WORKTREE_TIMEOUT_MS = 180_000;
 
-// Outside the config folder, which the bash tool refuses to touch.
-const WORKTREES_DIR_NAME = ".nakama-worktrees";
-
 const MAX_ENV_FILES = 20;
 
 const MAX_ENV_FILE_BYTES = 1024 * 1024;
 
 /** The commit a new worktree starts from: the latest default branch. */
 async function worktreeBase(top: string, signal: AbortSignal) {
+  const hasHead = await repoHasHead(top);
   const remotes = await git(top, ["remote"], false, { signal });
 
   if (!remotes.split(/\r?\n/).includes("origin")) {
-    return "HEAD";
+    return hasHead ? "HEAD" : null;
   }
 
   const network = {
@@ -46,6 +53,10 @@ async function worktreeBase(top: string, signal: AbortSignal) {
     false,
     network
   );
+
+  if (!(hasHead || head.trim())) {
+    return null;
+  }
 
   const branch = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(head)?.[1];
 
@@ -113,10 +124,77 @@ async function copyEnvFiles(from: string, to: string, signal: AbortSignal) {
   }
 }
 
+export function worktreesHome() {
+  return path.join(homeDir(), PROJECTS_DIR_NAME, WORKTREES_DIR_NAME);
+}
+
+const KEEP_MARKER = "nakama-keep";
+
+async function keepMarker(folder: string) {
+  const file = await git(folder, [
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-path",
+    KEEP_MARKER,
+  ]);
+
+  return file.trimEnd();
+}
+
+async function requireFreeName(project: string, name: string, folder: string) {
+  if (await branchHead(project, "nakama")) {
+    throw new NakamaApiError("Rename the branch nakama first.", 409);
+  }
+
+  if (existsSync(folder) || (await branchHead(project, `nakama/${name}`))) {
+    throw new NakamaApiError("This name is already used.", 409);
+  }
+}
+
+interface NamedWorktree {
+  base: string;
+  name: string;
+}
+
+export async function createNamedWorktree(
+  project: string,
+  named: NamedWorktree,
+  signal: AbortSignal
+) {
+  const folder = path.join(
+    worktreesHome(),
+    `${worktreePrefix(project)}${named.name}`
+  );
+
+  return withFolderLock(folder, async () => {
+    await requireFreeName(project, named.name, folder);
+
+    if (
+      !(await branchHead(project, named.base)) &&
+      ((await repoHasHead(project)) ||
+        named.base !== (await currentBranch(project)))
+    ) {
+      throw new NakamaApiError("This base branch is gone.", 409);
+    }
+
+    const created = await createWorktree(project, signal, named);
+
+    try {
+      await writeFile(await keepMarker(created.root), "");
+    } catch (error) {
+      await created.discard();
+      throw error;
+    }
+
+    return created;
+  });
+}
+
 /** Makes a worktree on a new branch. A failure leaves neither behind. */
 export async function createWorktree(
   project: string,
-  requestSignal: AbortSignal
+  requestSignal: AbortSignal,
+  named?: NamedWorktree
 ) {
   const signal = AbortSignal.any([
     requestSignal,
@@ -128,22 +206,21 @@ export async function createWorktree(
     await git(project, ["rev-parse", "--show-prefix"], false, { signal })
   ).trim();
 
-  if (!(await repoHasHead(project))) {
-    throw new NakamaApiError(
-      "Make a first commit in this project to use a worktree.",
-      409
-    );
-  }
+  const base =
+    named && (await branchHead(project, named.base))
+      ? `refs/heads/${named.base}`
+      : await worktreeBase(project, signal);
 
-  const base = await worktreeBase(project, signal);
-  const id = randomBytes(4).toString("hex");
+  const id = named?.name ?? randomBytes(4).toString("hex");
   const branch = `nakama/${id}`;
-  const name = path.basename(project).replace(/[^\w.-]+/g, "-");
-  const parent = path.join(homeDir(), PROJECTS_DIR_NAME, WORKTREES_DIR_NAME);
+  const parent = worktreesHome();
 
   await mkdir(parent, { recursive: true });
 
-  const folder = path.join(await realpath(parent), `${name}-${id}`);
+  const folder = path.join(
+    await realpath(parent),
+    `${worktreePrefix(project)}${id}`
+  );
 
   const discard = async () => {
     try {
@@ -165,12 +242,18 @@ export async function createWorktree(
   try {
     await git(
       project,
-      ["worktree", "add", "--no-track", "-b", branch, folder, base],
+      base
+        ? ["worktree", "add", "--no-track", "-b", branch, folder, base]
+        : ["worktree", "add", "--orphan", "-b", branch, folder],
       false,
       { failure: "Git could not make a worktree for this project.", signal }
     );
 
     const root = path.resolve(folder, prefix);
+
+    if (!base) {
+      await mkdir(root, { recursive: true });
+    }
 
     if (!(await stat(root).catch(() => null))?.isDirectory()) {
       throw new NakamaApiError(
@@ -200,9 +283,7 @@ export async function removeSessionWorktree({
   project: string;
   root: string;
 }): Promise<string | null> {
-  const parent = await realpath(
-    path.join(homeDir(), PROJECTS_DIR_NAME, WORKTREES_DIR_NAME)
-  ).catch(() => null);
+  const parent = await realpath(worktreesHome()).catch(() => null);
 
   const real = await realpath(root).catch(() => null);
 
@@ -215,6 +296,10 @@ export async function removeSessionWorktree({
   const folder = path.join(parent, name);
 
   try {
+    if (existsSync(await keepMarker(folder))) {
+      return null;
+    }
+
     // Commits on no branch would be lost with the worktree.
     if (!(await git(folder, ["symbolic-ref", "-q", "HEAD"], true)).trim()) {
       return shownPath(folder);

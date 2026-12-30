@@ -34,8 +34,10 @@ import {
   registerWorkerSettingsReadRoutes,
 } from "./routes/automation-worker-settings";
 import { registerAutomationRoutes } from "./routes/automations";
+import { registerCodeBranchRoutes } from "./routes/code-branches";
 import { registerCodeProjectRoutes } from "./routes/code-projects";
 import { registerCodeSessionRoutes } from "./routes/code-sessions";
+import { registerCodeWorktreeRoutes } from "./routes/code-worktree-manager";
 import {
   registerComposioOAuthRoutes,
   registerComposioRoutes,
@@ -521,6 +523,8 @@ export function createHonoApp(options: ServerOptions) {
   registerCodeProjectRoutes(app, options);
   registerGithubRepositoryRoutes(app);
   registerCodeSessionRoutes(app, options);
+  registerCodeBranchRoutes(app, options);
+  registerCodeWorktreeRoutes(app, options);
   registerGithubPullRequestRoutes(app);
   registerGithubPullRequestCompareRoutes(app);
   registerGithubPullRequestConflictRoutes(app);

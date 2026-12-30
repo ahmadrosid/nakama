@@ -1,4 +1,5 @@
 import type {
+  CodeFolderTarget,
   ListCodeIssuesParams,
   ListCodePullRequestsParams,
   ListCodeSuggestionsParams,
@@ -126,6 +127,16 @@ export const queryKeys = {
     orgId: string | undefined,
     sessionId: string
   ) => ["chatMessages", userId, orgId, sessionId] as const,
+  codeBranchCommits: (target: CodeFolderTarget, name: string, head: string) =>
+    ["codeBranchCommits", target, name, head] as const,
+  codeBranches: (target: CodeFolderTarget, query: string) =>
+    ["codeBranches", target, query] as const,
+  codeWorktrees: (projectPath: string) =>
+    ["codeWorktrees", projectPath] as const,
+  codeWorktreeStatus: (projectPath: string, name: string) =>
+    ["codeWorktreeStatus", projectPath, name] as const,
+  codeSessionFolder: (sessionId: string) =>
+    ["codeSessionFolder", sessionId] as const,
   codeSessionChanges: (sessionId: string) =>
     ["codeSessionChanges", sessionId] as const,
   codeSessionDiff: (sessionId: string, path: string) =>

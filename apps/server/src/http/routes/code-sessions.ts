@@ -8,6 +8,7 @@ import {
   type CodeSessionChangedFile,
   type CodeSessionChangesResponse,
   type CodeSessionDiffResponse,
+  type CodeSessionFolderResponse,
   type CodeSessionPullRequestsResponse,
   type CodeSessionTurnFilesResponse,
   type CodeTerminal,
@@ -21,6 +22,7 @@ import {
 } from "@nakama/core";
 import { THINKING_EFFORTS } from "@nakama/core/thinking-effort";
 import { WORKTREE_GONE } from "../../services/agent-service";
+import { worktreeName } from "../../services/code-folders";
 import { git, repoHasHead } from "../../services/code-git";
 import { OrgUsageQuotaService } from "../../services/org-usage-quota-service";
 import { isDesktopCodeMode } from "../../tools/bash";
@@ -34,6 +36,7 @@ import {
 import { errorResponse, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 import { findSavedCodeProject } from "./code-projects";
+import { requireWorktreeFolder } from "./code-worktree-manager";
 import { createWorktree } from "./code-worktrees";
 import { readCodingAgentPlan } from "./coding-agent-plans";
 import { readPullRequestStates } from "./github-pull-request-states";
@@ -55,8 +58,10 @@ const createCodeSessionSchema = z
     planMode: z.boolean().optional(),
     projectPath: z.string().min(1),
     thinkingEffort: z.enum(THINKING_EFFORTS).optional(),
-    /** Works in a new Git worktree of the project, on a new branch. */
-    worktree: z.boolean().optional(),
+    /** True works in a new Git worktree of the project, on a new branch. */
+    worktree: z
+      .union([z.boolean(), z.object({ name: z.string().min(1) })])
+      .optional(),
   })
   .refine((body) => !(body.codingAgent && body.model), {
     message: "Pick a model or a coding agent, not both.",
@@ -74,7 +79,7 @@ const createCodeTerminalSchema = z.object({
   rows: z.number().int().optional(),
 });
 
-async function requireCodeProject(path = "") {
+export async function requireCodeProject(path = "") {
   if (!isDesktopCodeMode()) {
     throw new NakamaApiError("Not found", 404);
   }
@@ -88,49 +93,47 @@ async function requireCodeProject(path = "") {
   return project;
 }
 
+// The session's project, only for a code chat whose folder is still saved.
+export async function requireCodeSessionRoot(
+  agent: ServerOptions["agent"],
+  c: Parameters<typeof requireActiveOrgIdFromContext>[0],
+  sessionId = c.req.param("sessionId") ?? ""
+) {
+  const auth = requireOrgMemberFromContext(c);
+  const orgId = requireActiveOrgIdFromContext(c);
+
+  if (!isDesktopCodeMode()) {
+    throw new NakamaApiError("Not found", 404);
+  }
+
+  const session = await agent.getCodeSession(sessionId, orgId, auth);
+
+  if (!session) {
+    throw new NakamaApiError("Session not found", 404);
+  }
+
+  if (!(await findSavedCodeProject(session.project))) {
+    throw new NakamaApiError(
+      "This project is gone or no longer in Code mode.",
+      409
+    );
+  }
+
+  if (
+    session.root !== session.project &&
+    !(await stat(session.root).catch(() => null))?.isDirectory()
+  ) {
+    throw new NakamaApiError(WORKTREE_GONE, 409);
+  }
+
+  return { auth, orgId, ...session };
+}
+
 export function registerCodeSessionRoutes(
   app: HonoApp,
   options: ServerOptions
 ): void {
   const { agent } = options;
-
-  // The session's project, only for a code chat whose folder is still saved.
-  const requireCodeSessionRoot = async (
-    c: Parameters<typeof requireActiveOrgIdFromContext>[0]
-  ) => {
-    const auth = requireOrgMemberFromContext(c);
-    const orgId = requireActiveOrgIdFromContext(c);
-
-    if (!isDesktopCodeMode()) {
-      throw new NakamaApiError("Not found", 404);
-    }
-
-    const session = await agent.getCodeSession(
-      c.req.param("sessionId") ?? "",
-      orgId,
-      auth
-    );
-
-    if (!session) {
-      throw new NakamaApiError("Session not found", 404);
-    }
-
-    if (!(await findSavedCodeProject(session.project))) {
-      throw new NakamaApiError(
-        "This project is gone or no longer in Code mode.",
-        409
-      );
-    }
-
-    if (
-      session.root !== session.project &&
-      !(await stat(session.root).catch(() => null))?.isDirectory()
-    ) {
-      throw new NakamaApiError(WORKTREE_GONE, 409);
-    }
-
-    return { auth, orgId, ...session };
-  };
 
   app.post("/v1/code/sessions/:sessionId/simulator-grant", async (c) => {
     if (!isDesktopSimulatorAvailable()) {
@@ -139,7 +142,7 @@ export function registerCodeSessionRoutes(
 
     const auth = requireOrgAdminFromContext(c);
     const orgId = requireActiveOrgIdFromContext(c);
-    await requireCodeSessionRoot(c);
+    await requireCodeSessionRoot(agent, c);
 
     const { challenge } = await readJson(
       c.req.raw,
@@ -177,9 +180,17 @@ export function registerCodeSessionRoutes(
       return errorResponse("Add this folder to Code mode first.", 400);
     }
 
-    const worktree = body.worktree
-      ? await createWorktree(project.path, c.req.raw.signal)
-      : null;
+    const sharedRoot =
+      body.worktree && body.worktree !== true
+        ? await requireWorktreeFolder(project.path, body.worktree.name)
+        : null;
+
+    const created =
+      body.worktree === true
+        ? await createWorktree(project.path, c.req.raw.signal)
+        : null;
+
+    const worktreeRoot = sharedRoot ?? created?.root;
 
     let sessionId: string;
 
@@ -191,8 +202,8 @@ export function registerCodeSessionRoutes(
         auth.user.id,
         {
           codingAgent: body.codingAgent,
-          codingProjectRoot: worktree ? project.path : undefined,
-          codingWorkspaceRoot: worktree?.root ?? project.path,
+          codingProjectRoot: worktreeRoot ? project.path : undefined,
+          codingWorkspaceRoot: worktreeRoot ?? project.path,
           isPlatformAdmin: auth.isPlatformAdmin,
           model: body.model,
           orgRole: auth.orgRole,
@@ -201,7 +212,7 @@ export function registerCodeSessionRoutes(
         }
       );
     } catch (error) {
-      await worktree?.discard();
+      await created?.discard();
       throw error;
     }
 
@@ -211,14 +222,14 @@ export function registerCodeSessionRoutes(
 
     // A new chat has no messages, so the session summary routes do not list
     // it yet: answer with the profile the chat page needs.
-    const created = await agent.getCodeSession(sessionId, orgId, auth);
+    const session = await agent.getCodeSession(sessionId, orgId, auth);
 
-    if (!created) {
+    if (!session) {
       throw new NakamaApiError("Session not found", 404);
     }
 
     return json<CreateCodeSessionResponse>(
-      { profileId: created.profileId, sessionId },
+      { profileId: session.profileId, sessionId },
       201
     );
   });
@@ -362,8 +373,31 @@ export function registerCodeSessionRoutes(
     });
   });
 
+  app.get("/v1/code/sessions/:sessionId/folder", async (c) => {
+    const { project, root } = await requireCodeSessionRoot(agent, c);
+
+    const branch = await git(
+      root,
+      ["symbolic-ref", "--short", "-q", "HEAD"],
+      true
+    ).catch((error) => {
+      if (error instanceof NakamaApiError && error.status === 409) {
+        return null;
+      }
+
+      throw error;
+    });
+
+    return json<CodeSessionFolderResponse>({
+      branch: branch?.trim() || null,
+      isGit: branch !== null,
+      project: path.basename(project),
+      worktree: root === project ? null : worktreeName(root, project),
+    });
+  });
+
   app.get("/v1/code/sessions/:sessionId/changes", async (c) => {
-    const { root, turnChanges } = await requireCodeSessionRoot(c);
+    const { root, turnChanges } = await requireCodeSessionRoot(agent, c);
 
     // A new repository has no commit yet: then every file is new.
     const hasHead = await repoHasHead(root);
@@ -433,7 +467,7 @@ export function registerCodeSessionRoutes(
   });
 
   app.get("/v1/code/sessions/:sessionId/changes/turn", async (c) => {
-    await requireCodeSessionRoot(c);
+    await requireCodeSessionRoot(agent, c);
 
     return json<CodeSessionTurnFilesResponse>({
       files: await agent.getCodeTurnFiles(c.req.param("sessionId")),
@@ -441,7 +475,7 @@ export function registerCodeSessionRoutes(
   });
 
   app.get("/v1/code/sessions/:sessionId/changes/diff", async (c) => {
-    const { root } = await requireCodeSessionRoot(c);
+    const { root } = await requireCodeSessionRoot(agent, c);
     const file = path.normalize(c.req.query("path") ?? "");
 
     if (
@@ -517,7 +551,7 @@ export function registerCodeSessionRoutes(
   ) => {
     requireOrgAdminFromContext(c);
 
-    const { root } = await requireCodeSessionRoot(c);
+    const { root } = await requireCodeSessionRoot(agent, c);
 
     if (!options.codeTerminals) {
       throw new NakamaApiError("Not found", 404);
@@ -533,7 +567,11 @@ export function registerCodeSessionRoutes(
   // An artifact of a code chat. The agent writes artifacts/ in the project,
   // so that folder comes first; save_artifact files are in the profile's.
   app.get("/v1/code/sessions/:sessionId/artifacts/content", async (c) => {
-    const { auth, orgId, profileId, root } = await requireCodeSessionRoot(c);
+    const { auth, orgId, profileId, root } = await requireCodeSessionRoot(
+      agent,
+      c
+    );
+
     const artifactPath = c.req.query("path");
 
     if (!artifactPath) {

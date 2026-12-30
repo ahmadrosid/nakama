@@ -25,6 +25,7 @@ import {
 } from "@tanstack/react-query";
 import { useCallback, useContext, useMemo } from "react";
 import { CodeArtifactSessionContext } from "@/context/chat-attachment-panel-context-shared";
+import { useFinishedSessionsStore } from "@/context/finished-sessions-store";
 import { useRunningTurnsStore } from "@/context/running-turns-store";
 import { useAuth } from "@/context/use-auth";
 import { forgetChat, HISTORY_SESSION_CHANNELS } from "@/lib/chat-history";
@@ -221,12 +222,19 @@ export function useDeleteSessionMutation() {
     mutationFn: (sessionId: string) => client.deleteSession(sessionId),
     onSuccess: (data, sessionId) => {
       forgetChat(queryClient, sessionId);
+      useFinishedSessionsStore.getState().clear(sessionId);
 
       if (data?.keptWorktree) {
         toast(`Worktree kept in ${data.keptWorktree}`);
       }
 
-      return invalidateQueries(queryClient, ["sessions"], ["codeSessions"]);
+      return invalidateQueries(
+        queryClient,
+        ["sessions"],
+        ["codeSessions"],
+        ["codeWorktrees"],
+        ["codeBranches"]
+      );
     },
   });
 }

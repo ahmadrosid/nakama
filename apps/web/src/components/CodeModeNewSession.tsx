@@ -6,11 +6,14 @@ import { CheckListIcon, Wrench01Icon } from "hugeicons-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  CodeFolderPlace,
+  NewSessionBranch,
+} from "@/components/CodeModeBranches";
+import {
   AttachMenu,
   PermissionPicker,
   PICKER_CLASS,
   ProjectPicker,
-  RunsOnPicker,
 } from "@/components/CodeModeComposerMenus";
 import { ModelError, ModelPicker } from "@/components/CodeModeModelPicker";
 import {
@@ -19,6 +22,7 @@ import {
   type PastedImage,
   useModelChoice,
 } from "@/components/CodeModeNewSessionModel";
+import { RunsOnPicker } from "@/components/CodeModeRunsOnPicker";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { TaskBox } from "@/components/CodeModeTaskBox";
 import {
@@ -44,6 +48,7 @@ import {
   selectCodeProject,
   useCodeWorktree,
 } from "@/lib/code-mode";
+import { useWorktreeStart } from "@/lib/code-worktrees";
 import { queryKeys } from "@/lib/query-keys";
 import { readFileAsDataUrl } from "@/lib/read-file-as-data-url";
 
@@ -338,6 +343,15 @@ function StartingSession({
         </TaskBox>
         {/* The session already starts with these, so they only show. */}
         <div className="flex min-w-0 items-center gap-1 px-1 pt-1.5" inert>
+          {state.project ? (
+            <CodeFolderPlace
+              project={state.project.name}
+              worktree={state.runsInWorktree}
+            />
+          ) : null}
+          {state.project?.isGit && !state.worktree ? (
+            <NewSessionBranch picked={state.picked} project={state.project} />
+          ) : null}
           {codingAgentChoice(state.model) ? null : (
             <PermissionPicker
               canAsk={false}
@@ -409,7 +423,7 @@ function useNewSessionState() {
       task: string;
       previewUrl?: string;
       thinkingEffort?: string;
-      worktree: boolean;
+      worktree: boolean | { name: string };
     }) => {
       let projectPath = pickedPath;
 
@@ -468,8 +482,8 @@ function useNewSessionState() {
   });
 
   const project = scratch ? null : active;
-  const canUseWorktree = project?.isGit === true;
-  const worktree = useCodeWorktree() && canUseWorktree;
+  const { picked, pickWorktree } = useWorktreeStart(project?.path);
+  const worktree = useCodeWorktree() && project?.isGit === true && !picked;
 
   // Until the model is ready, a session could start on the wrong one.
   const canStart =
@@ -498,7 +512,7 @@ function useNewSessionState() {
         task: planTask ?? task.trim(),
         // With no pick the session follows the profile's effort, so none is sent.
         thinkingEffort: pickedEffort && effort ? effort : undefined,
-        worktree,
+        worktree: picked ? { name: picked } : worktree,
       });
     }
   };
@@ -507,10 +521,11 @@ function useNewSessionState() {
     active,
     canPreview,
     canStart,
-    canUseWorktree,
     effort,
     files,
     followUp,
+    picked,
+    pickWorktree,
     model,
     modelError,
     modelOptions,
@@ -521,6 +536,7 @@ function useNewSessionState() {
     project,
     projects,
     retryModels,
+    runsInWorktree: worktree || Boolean(picked),
     scratch,
     setFiles,
     setFollowUp,
@@ -546,9 +562,10 @@ function NewSessionBody(state: NewSessionState) {
     active,
     canPreview,
     canStart,
-    canUseWorktree,
     effort,
     files,
+    picked,
+    pickWorktree,
     model,
     modelError,
     modelOptions,
@@ -602,7 +619,17 @@ function NewSessionBody(state: NewSessionState) {
             projects={projects}
             scratch={scratch}
           />
-          <RunsOnPicker canUseWorktree={canUseWorktree} worktree={worktree} />
+          <RunsOnPicker
+            key={project?.absolutePath}
+            onPick={pickWorktree}
+            picked={picked}
+            project={project}
+            task={task}
+            worktree={worktree}
+          />
+          {project?.isGit && !worktree ? (
+            <NewSessionBranch picked={picked} project={project} />
+          ) : null}
           <ModelPicker
             effort={effort}
             onChange={setPickedModel}
