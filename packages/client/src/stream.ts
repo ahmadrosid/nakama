@@ -159,6 +159,10 @@ export async function readStreamEvents(
         handlers.onQuestionnaireUpdated?.(payload.questionnaire);
       }
 
+      if (payload.type === "provider_retry") {
+        handlers.onProviderRetry?.();
+      }
+
       if (payload.type === "usage") {
         handlers.onUsage?.(payload.usage);
       }

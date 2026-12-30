@@ -91,6 +91,8 @@ const chatRequestSchema = z.object({
         .optional(),
     })
     .optional(),
+  /** Set by a desktop that can read `retry` frames; an older one cannot. */
+  retryEvents: z.boolean().optional(),
   system: z.string(),
   tools: z
     .array(
@@ -127,7 +129,11 @@ export type LlmStreamEvent =
   | { data: HandlerEvent<"onToolInputDelta">; type: "toolInputDelta" }
   | { data: HandlerEvent<"onToolStart">; type: "toolStart" }
   | { data: ChatCompletionResult; type: "result" }
-  | { data: { message: string; status: number }; type: "error" };
+  | { type: "retry" }
+  | {
+      data: { code?: string; message: string; status: number };
+      type: "error";
+    };
 
 function asError(caught: Error | string): Error {
   return caught instanceof Error ? caught : new Error(caught);
@@ -464,6 +470,9 @@ export function registerLlmRoutes(app: HonoApp, options: ServerOptions): void {
           void harness.provider
             .streamChat(input, {
               onChunk: (data) => send({ data, type: "chunk" }),
+              onRetry: body.retryEvents
+                ? () => send({ type: "retry" })
+                : undefined,
               onThinking: (data) => send({ data, type: "thinking" }),
               onToolEnd: (data) => send({ data, type: "toolEnd" }),
               onToolInputDelta: (data) =>

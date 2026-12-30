@@ -145,6 +145,25 @@ describe("readStreamEvents", () => {
     ]);
   });
 
+  test("dispatches provider_retry events", async () => {
+    let retries = 0;
+
+    await readStreamEvents(
+      streamFromChunks([
+        'data: {"type":"provider_retry"}\n\n',
+        'data: {"type":"done","reply":"ok"}\n\n',
+      ]),
+      {
+        onChunk: () => {},
+        onProviderRetry: () => {
+          retries += 1;
+        },
+      }
+    );
+
+    expect(retries).toBe(1);
+  });
+
   test("dispatches sub_agent_activity events", async () => {
     const events: Array<{ parentToolCallId: string; label: string }> = [];
 

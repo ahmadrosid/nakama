@@ -5,6 +5,7 @@ import {
   type ChatTurnUsage,
   formatServerError,
   NakamaApiError,
+  ProviderStalledError,
   reportError,
   resolveChatFirstTokenTimeoutMs,
   resolveChatStreamTimeoutMs,
@@ -152,6 +153,7 @@ function agentHandlers(
         sessionId: event.sessionId,
         type: "sub_agent_activity",
       }),
+    onProviderRetry: () => send({ type: "provider_retry" }),
     onThinking: (delta) => send({ delta, type: "thinking" }),
     onToolEnd: (event) => {
       send({
@@ -393,29 +395,42 @@ export class TurnRunner {
     // A deadline aborts the turn too, so the signal alone cannot tell a
     // cancel from a timeout.
     let timedOut: "stalled" | "timeout" | null = null;
-    const deadlines: ReturnType<typeof setTimeout>[] = [];
+    let turnTimer: ReturnType<typeof setTimeout> | undefined;
 
-    const failAfter = (
-      ms: number,
-      message: string,
-      reason: "stalled" | "timeout",
-      when?: () => boolean
-    ) =>
-      new Promise<never>((_, reject) => {
-        deadlines.push(
-          setTimeout(() => {
-            if (when && !when()) {
-              return;
-            }
+    const failTurn = (
+      reject: (error: NakamaApiError) => void,
+      error: NakamaApiError,
+      reason: "stalled" | "timeout"
+    ) => {
+      timedOut = reason;
+      reject(error);
+      // After rejecting, so the race reports the timeout and not the
+      // abort. Nothing else stops the open provider request.
+      abort.abort();
+    };
 
-            timedOut = reason;
-            reject(new NakamaApiError(message, 504));
-            // After rejecting, so the race reports the timeout and not the
-            // abort. Nothing else stops the open provider request.
-            abort.abort();
-          }, ms)
-        );
-      });
+    const firstToken = Promise.withResolvers<never>();
+    let firstTokenTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const startFirstTokenDeadline = () => {
+      clearTimeout(firstTokenTimer);
+
+      if (this.firstTokenTimeoutMs <= 0 || sawOutput) {
+        return;
+      }
+
+      firstTokenTimer = setTimeout(() => {
+        if (!sawOutput) {
+          failTurn(
+            firstToken.reject,
+            new ProviderStalledError(
+              `The provider sent nothing for ${Math.round(this.firstTokenTimeoutMs / 1000)}s. Try another model or check provider settings.`
+            ),
+            "stalled"
+          );
+        }
+      }, this.firstTokenTimeoutMs);
+    };
 
     let end: TurnEnd;
 
@@ -433,7 +448,13 @@ export class TurnRunner {
         chat.sendStream(
           input,
           agentHandlers((event) => {
-            sawOutput = true;
+            if (event.type === "provider_retry") {
+              // A new request, so it gets the whole first-token deadline.
+              startFirstTokenDeadline();
+            } else {
+              sawOutput = true;
+            }
+
             send(event);
           }),
           {
@@ -448,23 +469,24 @@ export class TurnRunner {
             whatsappMessage: options.whatsappMessage,
           }
         ),
-        failAfter(
-          timeoutMs,
-          `Chat timed out after ${Math.round(timeoutMs / 1000)}s waiting for the provider. Try another model or check provider settings.`,
-          "timeout"
-        ),
+        new Promise<never>((_, reject) => {
+          turnTimer = setTimeout(
+            () =>
+              failTurn(
+                reject,
+                new NakamaApiError(
+                  `Chat timed out after ${Math.round(timeoutMs / 1000)}s waiting for the provider. Try another model or check provider settings.`,
+                  504
+                ),
+                "timeout"
+              ),
+            timeoutMs
+          );
+        }),
+        firstToken.promise,
       ];
 
-      if (this.firstTokenTimeoutMs > 0) {
-        raced.push(
-          failAfter(
-            this.firstTokenTimeoutMs,
-            `The provider accepted the request but sent nothing for ${Math.round(this.firstTokenTimeoutMs / 1000)}s. Try another model or check provider settings.`,
-            "stalled",
-            () => !sawOutput
-          )
-        );
-      }
+      startFirstTokenDeadline();
 
       const reply = await Promise.race(raced);
 
@@ -512,9 +534,8 @@ export class TurnRunner {
             usage,
           };
     } finally {
-      for (const handle of deadlines) {
-        clearTimeout(handle);
-      }
+      clearTimeout(turnTimer);
+      clearTimeout(firstTokenTimer);
 
       stopWatching?.();
 

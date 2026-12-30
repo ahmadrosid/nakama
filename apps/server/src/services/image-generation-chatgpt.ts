@@ -14,7 +14,8 @@ import {
   refreshChatgptOAuthToken,
 } from "../providers/chatgpt/oauth";
 import { getDefaultModel } from "../providers/models";
-import { buildProviderHttpError, readSseEvents } from "../providers/shared";
+import { buildProviderHttpError } from "../providers/shared";
+import { readSseEvents } from "../providers/sse";
 import {
   decodeImageBase64,
   type GenerateImageInput,

@@ -70,15 +70,18 @@ describe("agent chat provider retry", () => {
     );
 
     const session = createAgentChatSession({ provider });
+    const onProviderRetry = mock(() => undefined);
     let reply = "";
 
     await session.sendStream("Hello", {
       onChunk(chunk) {
         reply += chunk;
       },
+      onProviderRetry,
     });
 
     expect(reply).toBe("Recovered");
+    expect(onProviderRetry).toHaveBeenCalledTimes(1);
     expect(getCallCount()).toBe(2);
     expect(session.getHistory()).toEqual([
       { content: "Hello", role: "user" },
@@ -100,6 +103,21 @@ describe("agent chat provider retry", () => {
     await expect(
       session.sendStream("Hello", { onChunk() {} })
     ).rejects.toBeInstanceOf(NakamaApiError);
+    expect(getCallCount()).toBe(2);
+  });
+
+  test("announces the retry of a stream that broke before any output", async () => {
+    const { provider, getCallCount } = createFlakyProvider(
+      [new ProviderStreamInterruptedError("Netra stream ended.")],
+      ["Recovered"]
+    );
+
+    const session = createAgentChatSession({ provider });
+    const onProviderRetry = mock(() => undefined);
+
+    await session.sendStream("Hello", { onChunk() {}, onProviderRetry });
+
+    expect(onProviderRetry).toHaveBeenCalledTimes(1);
     expect(getCallCount()).toBe(2);
   });
 
