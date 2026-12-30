@@ -1,12 +1,16 @@
+import type { OrgPermission } from "@nakama/core/contract";
 import { Spinner } from "@nakama/ui/spinner";
 import { Navigate, Outlet } from "react-router-dom";
 import { useAuth } from "@/context/use-auth";
-import { canAccessSystemPage } from "@/lib/navigation";
+import { hasOrgPermission } from "@/lib/org-roles";
 
 export function PlatformAdminGuard({
   allowOrgAdmin = false,
+  permission,
 }: {
   allowOrgAdmin?: boolean;
+  /** Also admits people whose role has this permission. */
+  permission?: OrgPermission;
 } = {}) {
   const { user, activeOrg, isLoading } = useAuth();
 
@@ -18,9 +22,10 @@ export function PlatformAdminGuard({
     );
   }
 
-  const allowed = allowOrgAdmin
-    ? canAccessSystemPage(user?.isPlatformAdmin === true, activeOrg?.role)
-    : user?.isPlatformAdmin === true;
+  const allowed =
+    user?.isPlatformAdmin === true ||
+    (allowOrgAdmin && activeOrg?.role === "admin") ||
+    (permission !== undefined && hasOrgPermission(activeOrg, permission));
 
   if (!allowed) {
     return <Navigate replace to="/chat" />;

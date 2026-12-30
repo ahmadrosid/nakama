@@ -143,6 +143,10 @@ export class SessionTurnRegistry {
     return this.turns.size > 0;
   }
 
+  activeSessionIds(): string[] {
+    return [...this.turns.keys()];
+  }
+
   beginTurn(sessionId: string): BeginTurnResult {
     if (this.turns.has(sessionId)) {
       return { started: false };
@@ -211,6 +215,12 @@ export class SessionTurnRegistry {
 
     if (!turn) {
       return;
+    }
+
+    // The provider answered since, so a tab that joins now must not show it.
+    if (turn.events.at(-1)?.type === "provider_retry") {
+      const answered = removeEventAt(turn, turn.events.length - 1);
+      turn.bufferBytes -= estimateEventBytes(answered);
     }
 
     const key = publishSnapshotKey(event);

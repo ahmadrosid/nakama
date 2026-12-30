@@ -1,6 +1,7 @@
 import {
   canReadOrgSharedSet,
   NakamaApiError,
+  type OrgPermission,
   type ProfileResponse,
 } from "@nakama/core";
 import type { Context } from "hono";
@@ -17,6 +18,60 @@ export function requireOrgMember(auth: RequestAuthContext): void {
   if (auth.orgRole !== "admin" && auth.orgRole !== "member") {
     throw new NakamaApiError("Forbidden", 403);
   }
+}
+
+export function hasOrgPermission(
+  auth: RequestAuthContext,
+  permission: OrgPermission
+): boolean {
+  return auth.orgPermissions?.includes(permission) ?? false;
+}
+
+/**
+ * `allowPlatformAdmin` admits a platform admin who has no membership in the
+ * org. Leave it out on routes that only the org's own people may use.
+ */
+export function requireOrgPermissionFromContext(
+  c: Context<AppEnv>,
+  permission: OrgPermission,
+  options: { allowPlatformAdmin?: boolean } = {}
+): RequestAuthContext {
+  const auth = getRequestAuth(c);
+
+  if (
+    !(
+      hasOrgPermission(auth, permission) ||
+      (options.allowPlatformAdmin && auth.isPlatformAdmin)
+    )
+  ) {
+    throw new NakamaApiError("Forbidden", 403);
+  }
+
+  return auth;
+}
+
+/** A member of the org with a power that members have by default. */
+export function requireOrgMemberPermissionFromContext(
+  c: Context<AppEnv>,
+  permission: OrgPermission
+): RequestAuthContext {
+  requireOrgMemberFromContext(c);
+
+  return requireOrgPermissionFromContext(c, permission, {
+    allowPlatformAdmin: true,
+  });
+}
+
+/** `agents.manage` reaches the agents the org shares, never a private one or Super Nakama. */
+export function canManageSharedAgent(
+  auth: RequestAuthContext,
+  agent: { isSuper: boolean; sharedWithTeam: boolean }
+): boolean {
+  return (
+    hasOrgPermission(auth, "agents.manage") &&
+    agent.sharedWithTeam &&
+    !agent.isSuper
+  );
 }
 
 export function requirePlatformAdmin(auth: RequestAuthContext): void {
@@ -108,12 +163,17 @@ interface ProfileOwnerLookup {
   getProfileAccess(
     orgId: string,
     profileId: string
-  ): Promise<{ isSuper: boolean; ownerUserId: string | null } | null>;
+  ): Promise<{
+    isSuper: boolean;
+    ownerUserId: string | null;
+    sharedWithTeam: boolean;
+  } | null>;
 }
 
 /**
  * Platform admins manage every agent, and org admins too when `allowOrgAdmin`
- * is set. Members manage only the agents they created.
+ * is set. Where org admins may, so may a member with `agents.manage`, but
+ * only on shared agents. Members manage only the agents they created.
  */
 export async function requireProfileManageFromContext(
   c: Context<AppEnv>,
@@ -137,6 +197,10 @@ export async function requireProfileManageFromContext(
     requireActiveOrgIdFromContext(c),
     options.profileId ?? decodeURIComponent(c.req.param("profileId") ?? "")
   );
+
+  if (found && options.allowOrgAdmin && canManageSharedAgent(auth, found)) {
+    return auth;
+  }
 
   if (!found || found.isSuper || found.ownerUserId !== auth.user.id) {
     throw new NakamaApiError("Forbidden", 403);

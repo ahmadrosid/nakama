@@ -90,6 +90,7 @@ import {
   isAwaitingModelResponse,
   parseGroupCreatedResult,
   parseProfileCreatedResult,
+  silentTurnMessage,
 } from "@/lib/chat-stream";
 import {
   buildGenerateImageToolState,
@@ -100,6 +101,7 @@ import { formatError } from "@/lib/client";
 import { formatElapsedSeconds, useElapsedSeconds } from "@/lib/elapsed-time";
 import { readRecord, readString } from "@/lib/json-readers";
 import { parseMcpServerProposal } from "@/lib/mcp-config-import";
+import { hasOrgPermission } from "@/lib/org-roles";
 import { canManageAgent } from "@/lib/profiles";
 import { invalidateQueries } from "@/lib/query-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -780,6 +782,7 @@ function AssistantTurn({
       {showAwaiting && !segments.some((segment) => segment.kind === "work") ? (
         <TurnAwaitingElapsed startedAt={turnStartedAt} />
       ) : null}
+      <SilentModelNotice active={workStreamActive} messages={turnMessages} />
       <TurnQuestionnaire
         actionsDisabled={actionsDisabled}
         answers={questionnaireAnswers}
@@ -1081,7 +1084,12 @@ function describeComposioApp(
   toolkits: ListComposioToolkitsResponse | undefined,
   toolkitSlug: string,
   displayName: string,
-  access: { canManage: boolean; isOrgAdmin: boolean; onAgent: boolean },
+  access: {
+    canConnect: boolean;
+    canManage: boolean;
+    isOrgAdmin: boolean;
+    onAgent: boolean;
+  },
   agent: { error: Error | null; loaded: boolean }
 ) {
   const catalogItem = toolkits?.catalog.find(
@@ -1101,6 +1109,8 @@ function describeComposioApp(
 
   if (unknownApp) {
     blockedReason = `${name} is not in Composio.`;
+  } else if (!access.canConnect) {
+    blockedReason = "Your role cannot connect accounts.";
   } else if (!(access.isOrgAdmin || orgToolkit?.status === "enabled")) {
     blockedReason = `Ask an org admin to turn on ${name}.`;
   } else if (!(access.canManage || access.onAgent)) {
@@ -1151,7 +1161,8 @@ function ComposioConnectCard({
 }) {
   const { activeOrg, user } = useAuth();
   const queryClient = useQueryClient();
-  const isOrgAdmin = activeOrg?.role === "admin";
+  const isOrgAdmin = hasOrgPermission(activeOrg, "integrations.manage");
+  const canConnect = hasOrgPermission(activeOrg, "connections.manage");
 
   const [pollUntil, setPollUntil] = useState(0);
 
@@ -1171,7 +1182,7 @@ function ComposioConnectCard({
     message: string;
   } | null>(null);
 
-  const canManage = canManageAgent(profile, user, isOrgAdmin);
+  const canManage = canManageAgent(profile, user, activeOrg);
 
   // Only managers can read the agent's apps; a click can add one, so read live.
   const { data: agentApps } = useQuery({
@@ -1188,7 +1199,7 @@ function ComposioConnectCard({
       toolkits,
       toolkitSlug,
       displayName,
-      { canManage, isOrgAdmin, onAgent },
+      { canConnect, canManage, isOrgAdmin, onAgent },
       { error: profileError, loaded: !profileId || Boolean(profile) }
     );
 
@@ -1329,6 +1340,47 @@ function TurnAwaitingElapsed({ startedAt }: { startedAt?: string | null }) {
   );
 }
 
+const SLOW_REPLY_MS = 15_000;
+
+function SilentModelNotice({
+  active,
+  messages,
+}: {
+  active: boolean;
+  messages: ChatListItem[];
+}) {
+  const silent = active ? silentTurnMessage(messages) : null;
+
+  // The key restarts the wait for each model request.
+  return silent ? (
+    <SlowReplyNotice
+      key={silent.id}
+      retrying={silent.providerRetrying === true}
+    />
+  ) : null;
+}
+
+/** Says a silent model is slow, or that its request runs again. */
+function SlowReplyNotice({ retrying }: { retrying: boolean }) {
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), SLOW_REPLY_MS);
+
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  return (
+    <p className="text-[13px] text-muted-foreground empty:hidden" role="status">
+      {retrying
+        ? "No response yet. Trying again…"
+        : slow
+          ? "The AI is taking longer than usual…"
+          : null}
+    </p>
+  );
+}
+
 function ChatMessageRow({
   message,
   busy = false,
@@ -1417,7 +1469,7 @@ function ChatMessageRow({
 
   return (
     <Message
-      className="mr-0 ml-auto min-w-0 max-w-full items-end justify-end overflow-visible"
+      className="mr-0 ml-auto min-w-0 max-w-full items-end justify-end gap-1.5 overflow-visible"
       from="user"
     >
       <UserMessageAttachments message={message} />
@@ -1674,61 +1726,52 @@ function UserMessageAttachments({ message }: { message: ChatListItem }) {
   }
 
   return (
-    <div className="ml-auto flex w-full max-w-sm flex-col gap-2">
-      {message.imageAttachments?.length ? (
-        <div className="flex w-full min-w-0 flex-col gap-2">
-          {message.imageAttachments.map((image, index) =>
-            image.url ? (
-              <div className="space-y-2" key={image.url}>
-                <DocumentAttachmentPreview
-                  document={{
-                    filename: `Image ${index + 1}`,
-                    mediaType: image.mediaType,
-                    url: image.url,
-                  }}
-                />
-                {image.description?.trim() ? (
-                  <p className="whitespace-pre-wrap text-sm">
-                    {image.description.trim()}
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <ImageAttachmentPreview
-                description={image.description}
-                key={image.description}
-              />
-            )
-          )}
-        </div>
-      ) : null}
-      {message.images?.length ? (
-        <div className="flex w-full min-w-0 flex-col gap-2">
-          {message.images.map((image, index) => (
+    <div className="ml-auto flex max-w-full flex-wrap items-end justify-end gap-1.5">
+      {message.imageAttachments?.map((image, index) =>
+        image.url ? (
+          <div
+            className="flex max-w-sm flex-col items-end gap-1.5"
+            key={image.url}
+          >
             <DocumentAttachmentPreview
               document={{
-                attachmentId: /^\/v1\/attachments\/([^/]+)\/content$/.exec(
-                  image.url
-                )?.[1],
                 filename: `Image ${index + 1}`,
                 mediaType: image.mediaType,
                 url: image.url,
               }}
-              key={image.url}
             />
-          ))}
-        </div>
-      ) : null}
-      {otherDocuments.length ? (
-        <div className="flex w-full min-w-0 flex-col gap-2">
-          {otherDocuments.map((document) => (
-            <DocumentAttachmentPreview
-              document={document}
-              key={document.attachmentId ?? document.url ?? document.filename}
-            />
-          ))}
-        </div>
-      ) : null}
+            {image.description?.trim() ? (
+              <p className="whitespace-pre-wrap text-sm">
+                {image.description.trim()}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <ImageAttachmentPreview
+            description={image.description}
+            key={image.description}
+          />
+        )
+      )}
+      {message.images?.map((image, index) => (
+        <DocumentAttachmentPreview
+          document={{
+            attachmentId: /^\/v1\/attachments\/([^/]+)\/content$/.exec(
+              image.url
+            )?.[1],
+            filename: `Image ${index + 1}`,
+            mediaType: image.mediaType,
+            url: image.url,
+          }}
+          key={image.url}
+        />
+      ))}
+      {otherDocuments.map((document) => (
+        <DocumentAttachmentPreview
+          document={document}
+          key={document.attachmentId ?? document.url ?? document.filename}
+        />
+      ))}
     </div>
   );
 }

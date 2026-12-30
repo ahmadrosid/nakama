@@ -18,6 +18,23 @@ import {
 import { AutomationsListSidebar } from "@/pages/automations/automations-list-sidebar";
 import type { AutomationsPageState } from "@/pages/automations/use-automations-page";
 
+function NoAutomations({
+  canManage,
+  goToCreateAutomation,
+}: Pick<AutomationsPageState, "canManage" | "goToCreateAutomation">) {
+  return (
+    <AutomationPanelPlaceholder>
+      {canManage ? (
+        <AutomationExample
+          onUse={(draft) => goToCreateAutomation(draft, { send: true })}
+        />
+      ) : (
+        "No automations yet."
+      )}
+    </AutomationPanelPlaceholder>
+  );
+}
+
 export function AutomationsPageLayout(state: AutomationsPageState) {
   const {
     automations,
@@ -25,6 +42,7 @@ export function AutomationsPageLayout(state: AutomationsPageState) {
     selectedId,
     setSelectedId,
     busy,
+    canManage,
     searchQuery,
     setSearchQuery,
     loading,
@@ -90,14 +108,16 @@ export function AutomationsPageLayout(state: AutomationsPageState) {
               </SelectContent>
             </Select>
 
-            <Button
-              onClick={() => goToCreateAutomation()}
-              size="sm"
-              type="button"
-            >
-              <Message01Icon aria-hidden className="size-4" />
-              Create automation
-            </Button>
+            {canManage ? (
+              <Button
+                onClick={() => goToCreateAutomation()}
+                size="sm"
+                type="button"
+              >
+                <Message01Icon aria-hidden className="size-4" />
+                Create automation
+              </Button>
+            ) : null}
           </div>
 
           <AutomationSearch
@@ -120,11 +140,10 @@ export function AutomationsPageLayout(state: AutomationsPageState) {
             {loading ? (
               <AutomationDetailSkeleton />
             ) : showEmptyState ? (
-              <AutomationPanelPlaceholder>
-                <AutomationExample
-                  onUse={(draft) => goToCreateAutomation(draft, { send: true })}
-                />
-              </AutomationPanelPlaceholder>
+              <NoAutomations
+                canManage={canManage}
+                goToCreateAutomation={goToCreateAutomation}
+              />
             ) : selected ? (
               <AutomationDetailPanel key={selected.id} {...state} />
             ) : (

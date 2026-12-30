@@ -25,6 +25,7 @@ import {
   useState,
 } from "react";
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
+import { CodeSessionFolder } from "@/components/CodeModeBranches";
 import {
   CodeChangesCard,
   CodeChangesTab,
@@ -308,6 +309,11 @@ export function ChatPageContent({
         thinkingEffortDisabled={thinkingEffortDisabled}
         thinkingEffortOptions={thinkingEffortOptions}
         thinkingEffortVisible={thinkingEffortVisible}
+      />
+      <SessionFolder
+        busy={busy}
+        channel={sessionChannel}
+        sessionId={session?.id}
       />
     </>
   );
@@ -773,6 +779,27 @@ function ChatConversation({
       </ChatAttachmentPanelProvider>
     </ChatStatusProvider>
   );
+}
+
+function SessionFolder({
+  busy,
+  channel,
+  sessionId,
+}: {
+  busy: boolean;
+  channel: ChatPageState["sessionChannel"];
+  sessionId: string | undefined;
+}) {
+  const showChanges = useShowChangesPanel(sessionId ?? "");
+
+  return sessionId && channel === "code" && isCodeModeAvailable() ? (
+    <CodeSessionFolder
+      busy={busy}
+      key={sessionId}
+      onViewChanges={showChanges}
+      sessionId={sessionId}
+    />
+  ) : null;
 }
 
 type CodePlanProps = ReturnType<typeof useCodePlanProps>;

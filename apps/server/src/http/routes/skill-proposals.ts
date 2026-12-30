@@ -11,8 +11,9 @@ import {
 import type { ServerOptions } from "../context";
 import { errorResponses } from "../openapi";
 import {
-  requireOrgAdminFromContext,
+  hasOrgPermission,
   requireOrgMemberFromContext,
+  requireOrgPermissionFromContext,
   resolvePathOrgId,
 } from "../org-guards";
 import { json, parseOptionalQueryEnum } from "../shared";
@@ -86,9 +87,11 @@ export function registerSkillProposalRoutes(
 
     const profileId = c.req.query("profileId");
     const sessionId = c.req.query("sessionId");
-    const isOrgAdmin = auth.orgRole === "admin" || auth.isPlatformAdmin;
 
-    if (!(isOrgAdmin || sessionId)) {
+    const canReview =
+      hasOrgPermission(auth, "skills.review") || auth.isPlatformAdmin;
+
+    if (!(canReview || sessionId)) {
       throw new NakamaApiError("Forbidden", 403);
     }
 
@@ -131,7 +134,7 @@ export function registerSkillProposalRoutes(
   );
 
   app.post("/v1/orgs/:orgId/skill-proposals/:proposalId/approve", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "skills.review");
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const proposalId = decodeURIComponent(c.req.param("proposalId"));
     const service = requireService();
@@ -172,7 +175,7 @@ export function registerSkillProposalRoutes(
   );
 
   app.post("/v1/orgs/:orgId/skill-proposals/:proposalId/reject", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "skills.review");
     const orgId = resolvePathOrgId(c, auth.activeOrgId ?? "");
     const proposalId = decodeURIComponent(c.req.param("proposalId"));
     const service = requireService();

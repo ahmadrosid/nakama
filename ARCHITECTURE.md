@@ -124,7 +124,7 @@ Prompt layers, in order: soul content, skills catalog, org memory from `~/.nakam
 1. The runner finds the session record, then takes the session's turn lock. A session that another turn holds answers busy.
 2. It reopens a closed chat, checks the shared agent and the model, and gets the chat from the session runtime.
 3. It sends the message with one abort signal. A closed request, a stopped parent, or `close_session` aborts it.
-4. It ends the turn on the overall deadline, or on the first-token deadline if the provider sends nothing.
+4. It ends the turn on the overall deadline, or on the first-token deadline if the provider sends nothing. A Netra request that stays silent for 45 seconds is sent once more first.
 5. It publishes every event to [`session-turn-registry.ts`](./apps/server/src/services/session-turn-registry.ts), so another tab can follow the turn.
 6. It frees the lock, then schedules the title. After a successful turn that is not in a child chat, it also schedules the skill review.
 

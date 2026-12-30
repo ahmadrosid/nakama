@@ -95,7 +95,8 @@ export function AutomationListItem({
   busy: boolean;
   running: boolean;
   onSelect: () => void;
-  onDelete: (automation: StoredAutomation) => void;
+  /** Without it the row has no delete button. */
+  onDelete?: (automation: StoredAutomation) => void;
 }) {
   return (
     <div
@@ -148,17 +149,19 @@ export function AutomationListItem({
         </div>
       </button>
 
-      <Button
-        aria-label={`Delete ${automation.name}`}
-        className="mt-2 mr-2 shrink-0 text-destructive opacity-0 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
-        disabled={busy}
-        onClick={() => onDelete(automation)}
-        size="icon-sm"
-        type="button"
-        variant="ghost"
-      >
-        <Delete02Icon aria-hidden className="size-3.5" />
-      </Button>
+      {onDelete ? (
+        <Button
+          aria-label={`Delete ${automation.name}`}
+          className="mt-2 mr-2 shrink-0 text-destructive opacity-0 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
+          disabled={busy}
+          onClick={() => onDelete(automation)}
+          size="icon-sm"
+          type="button"
+          variant="ghost"
+        >
+          <Delete02Icon aria-hidden className="size-3.5" />
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -1099,7 +1102,8 @@ function RunDetailPopup({
   busy: boolean;
   running: boolean;
   profileId: string;
-  onRerun: () => void;
+  /** Without it a failed run has no rerun button. */
+  onRerun?: () => void;
 }) {
   // Tied to the run it came from, so switching runs closes it
   const [caseRunId, setCaseRunId] = useState<string | null>(null);
@@ -1136,7 +1140,7 @@ function RunDetailPopup({
             <TestTube01Icon aria-hidden className="size-4" />
           </Button>
         ) : null}
-        {selectedRun?.status === "failed" ? (
+        {onRerun && selectedRun?.status === "failed" ? (
           <Button
             disabled={busy || running}
             onClick={onRerun}
@@ -1371,7 +1375,8 @@ export function RunHistoryList({
   busy: boolean;
   running: boolean;
   profileId: string;
-  onRerun: () => void;
+  /** Without it a failed run has no rerun button. */
+  onRerun?: () => void;
 }) {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);

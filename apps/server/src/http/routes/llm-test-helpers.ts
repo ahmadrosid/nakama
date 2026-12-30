@@ -13,7 +13,10 @@ import { seedOrgAdmin } from "../test-session-helpers";
 
 /** Shared setup for the /v1/llm route tests: a member, a computer, a pass. */
 
-export const eventSchema = z.object({ data: z.unknown(), type: z.string() });
+export const eventSchema = z.object({
+  data: z.unknown().optional(),
+  type: z.string(),
+});
 
 export async function setup() {
   const databaseAdapter = createInMemoryDatabaseAdapter();

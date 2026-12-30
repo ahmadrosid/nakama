@@ -23,8 +23,8 @@ import {
   notifyToolInputDelta,
   parseJsonRecord,
   readRecord,
-  readSseEvents,
 } from "../shared";
+import { readSseEvents } from "../sse";
 import { openAIModelSupportsThinking } from "./thinking";
 
 const responseContentPartSchema = z

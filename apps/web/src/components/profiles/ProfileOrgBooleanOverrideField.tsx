@@ -13,6 +13,7 @@ import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { useAuth } from "@/context/use-auth";
 import { useUpdateProfileMutation } from "@/hooks/use-resource-mutations";
 import { formatError } from "@/lib/client";
+import { canAdministerAgent } from "@/lib/org-roles";
 import { isProfileOwner } from "@/lib/profiles";
 
 type OverrideField = keyof Pick<
@@ -215,7 +216,8 @@ function useProfileBooleanOverride(
 
   async function persist(next: boolean | null) {
     const canEdit =
-      activeOrg?.role === "admin" || isProfileOwner(profile, user?.id);
+      canAdministerAgent(profile, activeOrg) ||
+      isProfileOwner(profile, user?.id);
 
     if (profile.sharedAgent || !canEdit) {
       return;

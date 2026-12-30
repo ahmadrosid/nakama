@@ -5,6 +5,7 @@ import {
   sign,
   verify,
 } from "node:crypto";
+import { PROVIDER_UNAVAILABLE_CODE } from "@nakama/core";
 import { z } from "zod";
 import {
   computerTokenPayload,
@@ -33,6 +34,8 @@ function fakeCloud(options: {
   /** Ends the stream with a result frame that is not a ChatCompletionResult. */
   badResult?: boolean;
   refuseTokens?: () => boolean;
+  /** Sends a retry, then says that the provider is down. */
+  unavailable?: boolean;
   slow?: boolean;
 }) {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
@@ -104,9 +107,23 @@ function fakeCloud(options: {
         },
       ];
 
-      const sent = options.badResult
+      const down = [
+        { type: "retry" },
+        {
+          data: {
+            code: PROVIDER_UNAVAILABLE_CODE,
+            message: "The provider is down.",
+            status: 502,
+          },
+          type: "error",
+        },
+      ];
+
+      const answered = options.badResult
         ? [frames[0], { data: { content: 5 }, type: "result" }]
         : frames;
+
+      const sent = options.unavailable ? down : answered;
 
       const encoder = new TextEncoder();
 
@@ -186,6 +203,21 @@ test("a turn replays the cloud's events and returns its result, with one pass fo
     (await provider.generateText({ prompt: "Title?", system: "" })).content
   ).toBe("A title");
   expect(state.issued).toBe(1);
+});
+
+test("a retry and an unavailable provider in the cloud reach the chat", async () => {
+  const { provider } = fakeCloud({ unavailable: true });
+  let retries = 0;
+
+  await expect(
+    provider.streamChat(input, {
+      onChunk: () => undefined,
+      onRetry: () => {
+        retries += 1;
+      },
+    })
+  ).rejects.toMatchObject({ code: PROVIDER_UNAVAILABLE_CODE, status: 502 });
+  expect(retries).toBe(1);
 });
 
 test("after a cloud restart the old pass fails once, and the provider gets a new one", async () => {

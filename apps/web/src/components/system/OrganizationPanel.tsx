@@ -60,6 +60,7 @@ import {
   skillDetailPath,
   teamDetailPath,
 } from "@/lib/navigation";
+import { hasOrgPermission } from "@/lib/org-roles";
 import { queryKeys } from "@/lib/query-keys";
 
 const RESOURCE_ROWS = [
@@ -1206,8 +1207,7 @@ export function OrganizationOverview() {
                       activeOrg.parentOrgId &&
                       user &&
                       (user.isPlatformAdmin ||
-                        activeOrg.role === "admin" ||
-                        activeOrg.role === "member") ? (
+                        hasOrgPermission(activeOrg, "agents.create")) ? (
                       <SharedAgentButton
                         key={`${activeOrg.id}:${user.id}:${resource.id}`}
                         orgId={activeOrg.id}
@@ -1382,7 +1382,9 @@ export function OrganizationPanel() {
   return (
     <div className="min-w-0 space-y-8">
       <OrganizationOverview />
-      {canAccessSystemPage(user?.isPlatformAdmin === true, activeOrg?.role) && (
+      {(canAccessSystemPage(user?.isPlatformAdmin === true, activeOrg?.role) ||
+        hasOrgPermission(activeOrg, "members.manage") ||
+        hasOrgPermission(activeOrg, "skills.review")) && (
         <>
           <h2 className="mb-3 font-medium text-muted-foreground text-sm">
             {activeOrg?.parentOrgId

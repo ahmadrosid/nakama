@@ -1,4 +1,7 @@
-import { CHATGPT_SIGN_IN_EXPIRED_CODE } from "@nakama/core/api-error";
+import {
+  CHATGPT_SIGN_IN_EXPIRED_CODE,
+  PROVIDER_UNAVAILABLE_CODE,
+} from "@nakama/core/api-error";
 import { Button } from "@nakama/ui/button";
 import {
   Dialog,
@@ -237,6 +240,68 @@ function ReconnectChatgptButton({
   );
 }
 
+function failedTurnTitle(
+  code: string | undefined,
+  modelLabel: string | null
+): string {
+  if (code === CHATGPT_SIGN_IN_EXPIRED_CODE) {
+    return "The ChatGPT sign-in expired";
+  }
+
+  if (code === PROVIDER_UNAVAILABLE_CODE) {
+    return "The AI service isn't responding";
+  }
+
+  return modelLabel
+    ? `${modelLabel} could not finish the reply`
+    : "The reply stopped before it finished";
+}
+
+function FailedTurnReason({
+  canReconnect,
+  message,
+  modelLabel,
+}: {
+  canReconnect: boolean;
+  message: ChatListItem;
+  modelLabel: string | null;
+}) {
+  if (message.failedCode === CHATGPT_SIGN_IN_EXPIRED_CODE) {
+    return canReconnect ? null : (
+      <p className="text-[13px] text-muted-foreground">
+        Ask an admin to reconnect it.
+      </p>
+    );
+  }
+
+  if (message.failedCode === PROVIDER_UNAVAILABLE_CODE) {
+    return (
+      <div className="text-[13px] text-muted-foreground">
+        <p>
+          This is a temporary problem on the provider's side. Your message is
+          saved.
+        </p>
+        <details>
+          <summary className="w-fit cursor-pointer">Details</summary>
+          <p className="break-words font-mono">
+            {modelLabel ? `${modelLabel}: ` : null}
+            {message.content}
+          </p>
+        </details>
+      </div>
+    );
+  }
+
+  return (
+    <p
+      className="truncate font-mono text-[13px] text-muted-foreground"
+      title={message.content || undefined}
+    >
+      {message.content || "The model did not respond."}
+    </p>
+  );
+}
+
 /**
  * The last turn's failure, above the composer. Give it the failed message's id
  * as key, so a new failure starts fresh.
@@ -259,11 +324,7 @@ export function FailedTurnCard({
   const signInExpired = message.failedCode === CHATGPT_SIGN_IN_EXPIRED_CODE;
   const canReconnect = signInExpired && user?.isPlatformAdmin === true;
 
-  const title = signInExpired
-    ? "The ChatGPT sign-in expired"
-    : modelLabel
-      ? `${modelLabel} could not finish the reply`
-      : "The reply stopped before it finished";
+  const title = failedTurnTitle(message.failedCode, modelLabel);
 
   return (
     <section
@@ -281,20 +342,11 @@ export function FailedTurnCard({
           />
           <span className="min-w-0 break-words">{title}</span>
         </p>
-        {signInExpired ? (
-          canReconnect ? null : (
-            <p className="text-[13px] text-muted-foreground">
-              Ask an admin to reconnect it.
-            </p>
-          )
-        ) : (
-          <p
-            className="truncate font-mono text-[13px] text-muted-foreground"
-            title={message.content || undefined}
-          >
-            {message.content || "The model did not respond."}
-          </p>
-        )}
+        <FailedTurnReason
+          canReconnect={canReconnect}
+          message={message}
+          modelLabel={modelLabel}
+        />
       </div>
       <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
         {switchModel}

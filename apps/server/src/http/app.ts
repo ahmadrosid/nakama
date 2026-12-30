@@ -23,6 +23,7 @@ import { MAX_HTTP_REQUEST_BODY_LIMIT_BYTES } from "./shared";
 
 export { MAX_HTTP_REQUEST_BODY_LIMIT_BYTES } from "./shared";
 
+import { registerEnterpriseRoutes } from "../enterprise";
 import { registerAcpMcpRoutes } from "./routes/acp-mcp";
 import { registerAgentGroupRoutes } from "./routes/agent-groups";
 import { registerArtifactShareRoutes } from "./routes/artifact-shares";
@@ -33,8 +34,10 @@ import {
   registerWorkerSettingsReadRoutes,
 } from "./routes/automation-worker-settings";
 import { registerAutomationRoutes } from "./routes/automations";
+import { registerCodeBranchRoutes } from "./routes/code-branches";
 import { registerCodeProjectRoutes } from "./routes/code-projects";
 import { registerCodeSessionRoutes } from "./routes/code-sessions";
+import { registerCodeWorktreeRoutes } from "./routes/code-worktree-manager";
 import {
   registerComposioOAuthRoutes,
   registerComposioRoutes,
@@ -520,6 +523,8 @@ export function createHonoApp(options: ServerOptions) {
   registerCodeProjectRoutes(app, options);
   registerGithubRepositoryRoutes(app);
   registerCodeSessionRoutes(app, options);
+  registerCodeBranchRoutes(app, options);
+  registerCodeWorktreeRoutes(app, options);
   registerGithubPullRequestRoutes(app);
   registerGithubPullRequestCompareRoutes(app);
   registerGithubPullRequestConflictRoutes(app);
@@ -531,6 +536,7 @@ export function createHonoApp(options: ServerOptions) {
   registerPlatformOrgRoutes(app, options);
   registerDataPortabilityRoutes(app, options);
   registerOrgMemberRoutes(app, options);
+  registerEnterpriseRoutes(app, options);
   registerOrgMemoryRoutes(app, options);
   registerOrgCuratorRoutes(app, options);
   registerSkillProposalRoutes(app, options);

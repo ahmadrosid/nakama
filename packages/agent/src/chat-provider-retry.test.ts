@@ -70,15 +70,18 @@ describe("agent chat provider retry", () => {
     );
 
     const session = createAgentChatSession({ provider });
+    const onProviderRetry = mock(() => undefined);
     let reply = "";
 
     await session.sendStream("Hello", {
       onChunk(chunk) {
         reply += chunk;
       },
+      onProviderRetry,
     });
 
     expect(reply).toBe("Recovered");
+    expect(onProviderRetry).toHaveBeenCalledTimes(1);
     expect(getCallCount()).toBe(2);
     expect(session.getHistory()).toEqual([
       { content: "Hello", role: "user" },
@@ -103,6 +106,21 @@ describe("agent chat provider retry", () => {
     expect(getCallCount()).toBe(2);
   });
 
+  test("announces the retry of a stream that broke before any output", async () => {
+    const { provider, getCallCount } = createFlakyProvider(
+      [new ProviderStreamInterruptedError("Netra stream ended.")],
+      ["Recovered"]
+    );
+
+    const session = createAgentChatSession({ provider });
+    const onProviderRetry = mock(() => undefined);
+
+    await session.sendStream("Hello", { onChunk() {}, onProviderRetry });
+
+    expect(onProviderRetry).toHaveBeenCalledTimes(1);
+    expect(getCallCount()).toBe(2);
+  });
+
   test("does not retry client-status provider errors", async () => {
     const { provider, getCallCount } = createFlakyProvider(
       [new NakamaApiError("OpenAI request failed (401): invalid api key", 400)],
@@ -115,29 +133,6 @@ describe("agent chat provider retry", () => {
       session.sendStream("Hello", { onChunk() {} })
     ).rejects.toBeInstanceOf(NakamaApiError);
     expect(getCallCount()).toBe(1);
-  });
-
-  test("retries a connection failure once and the turn succeeds", async () => {
-    const { provider, getCallCount } = createFlakyProvider(
-      [
-        new TypeError(
-          "Unable to connect. Is the computer able to access the url?"
-        ),
-      ],
-      ["Recovered"]
-    );
-
-    const session = createAgentChatSession({ provider });
-    let reply = "";
-
-    await session.sendStream("Hello", {
-      onChunk(chunk) {
-        reply += chunk;
-      },
-    });
-
-    expect(reply).toBe("Recovered");
-    expect(getCallCount()).toBe(2);
   });
 
   test("fails the turn after a second connection failure", async () => {

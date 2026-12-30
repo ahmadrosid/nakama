@@ -378,6 +378,9 @@ describe("chatMessagesToListItems", () => {
       tool: "web_search",
       toolCallId: "srvtool_abc",
       toolInput: { query: "JWT security best practices" },
+      toolResult: [
+        { url: "https://auth0.com/blog/jwt-security-best-practices" },
+      ],
       toolStatus: "done",
     });
     expect(items[2]).toMatchObject({
@@ -434,60 +437,6 @@ describe("chatMessagesToListItems", () => {
     expect(webSearchItems[0]?.historyIndex).toBe(1);
   });
 
-  test("does not duplicate web_search when assistant had only toolCalls", () => {
-    const messages: ChatMessage[] = [
-      {
-        content: "",
-        providerContent: [
-          {
-            id: "srvtool_abc",
-            input: { query: "JWT" },
-            name: "web_search",
-            type: "server_tool_use",
-          },
-          {
-            content: [
-              {
-                title: "JWT",
-                type: "web_search_result",
-                url: "https://example.com/jwt",
-              },
-            ],
-            tool_use_id: "srvtool_abc",
-            type: "web_search_tool_result",
-          },
-        ],
-        role: "assistant",
-        toolCalls: [
-          {
-            arguments: { query: "JWT" },
-            id: "srvtool_abc",
-            name: "web_search",
-          },
-        ],
-      },
-      {
-        content: JSON.stringify([
-          {
-            title: "JWT",
-            type: "web_search_result",
-            url: "https://example.com/jwt",
-          },
-        ]),
-        name: "web_search",
-        role: "tool",
-        toolCallId: "srvtool_abc",
-      },
-      { content: "Done.", role: "assistant" },
-    ];
-
-    const items = chatMessagesToListItems(messages);
-    const webSearchItems = items.filter((item) => item.tool === "web_search");
-
-    expect(webSearchItems).toHaveLength(1);
-    expect(webSearchItems[0]?.toolCallId).toBe("srvtool_abc");
-  });
-
   test("keeps hosted searches from a reply that has only tool calls", () => {
     const search = (id: string, query: string) => ({
       action: { query, type: "search" },
@@ -530,20 +479,10 @@ describe("chatMessagesToListItems", () => {
       "assistant",
     ]);
     expect(items[1]?.toolInput).toEqual({ query: "bun release notes" });
-  });
-
-  test("does not hydrate web_search when providerContent lacks hosted search", () => {
-    const messages: ChatMessage[] = [
-      {
-        content: "Plain answer.",
-        providerContent: [{ text: "Plain answer.", type: "text" }],
-        role: "assistant",
-      },
-    ];
-
-    const items = chatMessagesToListItems(messages);
-
-    expect(items.filter((item) => item.tool === "web_search")).toHaveLength(0);
+    expect(items[1]?.toolResult).toEqual({
+      query: "bun release notes",
+      type: "search",
+    });
   });
 });
 

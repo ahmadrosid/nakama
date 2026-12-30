@@ -12,8 +12,10 @@ import { resolveComposioCallbackBaseUrl } from "../../services/composio-callback
 import { isSameSiteReturnPath } from "../../services/composio-service";
 import type { ServerOptions } from "../context";
 import {
-  requireOrgAdminFromContext,
+  hasOrgPermission,
   requireOrgMemberFromContext,
+  requireOrgMemberPermissionFromContext,
+  requireOrgPermissionFromContext,
   requireProfileManageFromContext,
 } from "../org-guards";
 import {
@@ -126,7 +128,7 @@ export function registerComposioRoutes(
   });
 
   app.post("/v1/composio/toolkits/:toolkitSlug/enable", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "integrations.manage");
 
     try {
       return json<ComposioToolkitSummary>(
@@ -147,7 +149,7 @@ export function registerComposioRoutes(
   });
 
   app.post("/v1/composio/toolkits/:toolkitSlug/disable", async (c) => {
-    const auth = requireOrgAdminFromContext(c);
+    const auth = requireOrgPermissionFromContext(c, "integrations.manage");
 
     try {
       return json<ComposioToolkitSummary>(
@@ -169,7 +171,7 @@ export function registerComposioRoutes(
   });
 
   app.post("/v1/composio/toolkits/:toolkitSlug/connect", async (c) => {
-    const auth = requireOrgMemberFromContext(c);
+    const auth = requireOrgMemberPermissionFromContext(c, "connections.manage");
 
     try {
       const body = await readOptionalJson<ComposioConnectRequest>(
@@ -197,7 +199,7 @@ export function registerComposioRoutes(
     } catch (error) {
       return memberSafeErrorResponse(
         error instanceof Error ? error : new Error(String(error)),
-        auth.orgRole === "admin",
+        hasOrgPermission(auth, "integrations.manage"),
         "start sign-in"
       );
     }
@@ -217,14 +219,14 @@ export function registerComposioRoutes(
     } catch (error) {
       return memberSafeErrorResponse(
         error instanceof Error ? error : new Error(String(error)),
-        auth.orgRole === "admin",
+        hasOrgPermission(auth, "integrations.manage"),
         "disconnect the app"
       );
     }
   });
 
   app.post("/v1/composio/toolkits/:toolkitSlug/sync", async (c) => {
-    const auth = requireOrgMemberFromContext(c);
+    const auth = requireOrgMemberPermissionFromContext(c, "connections.manage");
 
     try {
       return json<ComposioToolkitSummary>(
@@ -237,7 +239,7 @@ export function registerComposioRoutes(
     } catch (error) {
       return memberSafeErrorResponse(
         error instanceof Error ? error : new Error(String(error)),
-        auth.orgRole === "admin",
+        hasOrgPermission(auth, "integrations.manage"),
         "sync the app"
       );
     }

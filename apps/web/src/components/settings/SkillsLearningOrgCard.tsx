@@ -9,6 +9,7 @@ import { SkillsPostTurnReviewOrgCard } from "@/components/settings/SkillsPostTur
 import { SkillsWriteApprovalOrgCard } from "@/components/settings/SkillsWriteApprovalOrgCard";
 import { useAuth } from "@/context/use-auth";
 import { formatError } from "@/lib/client";
+import { hasOrgPermission } from "@/lib/org-roles";
 
 type Preset = "off" | "ask" | "auto";
 
@@ -72,8 +73,14 @@ export function SkillsLearningOrgCard() {
     }
   }, [location]);
 
-  if (!activeOrg || activeOrg.role !== "admin") {
-    return null;
+  if (activeOrg?.role !== "admin") {
+    // Each card shows only the part that `skills.review` opens.
+    return hasOrgPermission(activeOrg, "skills.review") ? (
+      <div className="flex flex-col gap-4">
+        <SkillsWriteApprovalOrgCard />
+        <SkillsCuratorOrgCard />
+      </div>
+    ) : null;
   }
 
   const current = PRESETS.find(
