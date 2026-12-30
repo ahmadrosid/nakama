@@ -42,19 +42,41 @@ export async function currentBranch(root: string) {
   );
 }
 
-export async function changedFiles(root: string) {
-  const status = await git(root, [
-    "status",
-    "--porcelain",
-    "-z",
-    "--no-renames",
-  ]);
+// About 200,000 paths: a node_modules that Git does not ignore still fits.
+const MAX_EVERY_FILE_BYTES = 16 * 1024 * 1024;
+
+/**
+ * The files with changes. A new folder is one entry, or every file in it with
+ * `everyFile`. The user's own `status.showUntrackedFiles` can hide new files,
+ * so the mode is always set.
+ */
+export async function changedFiles(root: string, everyFile = false) {
+  const status = await git(
+    root,
+    [
+      "status",
+      "--porcelain",
+      "-z",
+      "--no-renames",
+      `--untracked-files=${everyFile ? "all" : "normal"}`,
+    ],
+    false,
+    everyFile ? { maxOutputBytes: MAX_EVERY_FILE_BYTES } : undefined
+  );
 
   return status
     .split("\0")
     .filter(Boolean)
     .map((record) => record.slice(3));
 }
+
+/** Without the config, Git deletes new files that the user's config hides. */
+export const REMOVE_WORKTREE = [
+  "-c",
+  "status.showUntrackedFiles=all",
+  "worktree",
+  "remove",
+];
 
 export async function commitsOnNoBranch(root: string): Promise<number> {
   const count = await git(root, [

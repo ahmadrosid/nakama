@@ -4,7 +4,7 @@ import { cn } from "@nakama/ui/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckListIcon, Wrench01Icon } from "hugeicons-react";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   CodeFolderPlace,
   NewSessionBranch,
@@ -22,16 +22,12 @@ import {
   type PastedImage,
   useModelChoice,
 } from "@/components/CodeModeNewSessionModel";
+import { NewSessionPanelButton } from "@/components/CodeModeNewSessionPanelButton";
 import { RunsOnPicker } from "@/components/CodeModeRunsOnPicker";
 import { useCodeProjects } from "@/components/CodeModeSidebar";
 import { TaskBox } from "@/components/CodeModeTaskBox";
-import {
-  CodePanelRows,
-  SidePanelToggle,
-} from "@/components/chat/attachment-detail-panel";
 import { ChatAttachmentPanelProvider } from "@/context/chat-attachment-panel-context";
 import { useAuth } from "@/context/use-auth";
-import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import type { FileUIPart } from "@/lib/ai-ui-types";
 import { matchComposerPlanCommand } from "@/lib/chat-composer-skills";
 import {
@@ -260,40 +256,6 @@ export function CodeModeNewSession() {
   );
 }
 
-/** Opens and closes the panel list. Its rows are off until a session starts. */
-function NewSessionPanelButton({
-  inPageHeader = false,
-}: {
-  /** Hides the button while a panel is open: the panel's header has it. */
-  inPageHeader?: boolean;
-}) {
-  const { hide, isOpen, show } = useChatAttachmentPanel();
-
-  if (!isCodeModeAvailable() || (inPageHeader && isOpen)) {
-    return null;
-  }
-
-  return (
-    <SidePanelToggle
-      isOpen={isOpen}
-      onClick={() =>
-        isOpen
-          ? hide()
-          : show({
-              bodyClassName: "flex min-h-0 flex-col p-0",
-              content: (
-                <CodePanelRows
-                  simulator={Boolean(window.nakamaDesktop?.codeSimulator)}
-                />
-              ),
-              id: "code-panels",
-              title: "Panels",
-            })
-      }
-    />
-  );
-}
-
 /**
  * The sent task and the composer, laid out as the chat page shows them, until
  * that page opens.
@@ -377,7 +339,14 @@ function StartingSession({
 /** The state the new session page reads and sends on. */
 function useNewSessionState() {
   const { active, loading: projectsLoading, projects } = useCodeProjects();
-  const [pickedScratch, setPickedScratch] = useState(false);
+  const { key: visit } = useLocation();
+  // The visit it was picked in: "New session" on a project or a worktree is a
+  // new visit, and leaves it.
+  const [scratchVisit, setScratchVisit] = useState<string | null>(null);
+  const pickedScratch = scratchVisit === visit;
+
+  const setPickedScratch = (on: boolean) => setScratchVisit(on ? visit : null);
+
   // With no project yet, a session starts from scratch.
   const scratch = pickedScratch || (!projectsLoading && projects.length === 0);
   const { activeOrg, user } = useAuth();
@@ -482,7 +451,7 @@ function useNewSessionState() {
   });
 
   const project = scratch ? null : active;
-  const { picked, pickWorktree } = useWorktreeStart(project?.path);
+  const { picked, pickWorktree } = useWorktreeStart(project);
   const worktree = useCodeWorktree() && project?.isGit === true && !picked;
 
   // Until the model is ready, a session could start on the wrong one.

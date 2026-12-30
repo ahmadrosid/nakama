@@ -46,6 +46,7 @@ import type {
   ListCodePullRequestsParams,
   ListCodeSuggestionsParams,
   ListSessionsResponse,
+  RemoveCodeWorktreeResponse,
   ThinkingEffort,
 } from "@nakama/core/contract";
 import { NakamaClientCore } from "./client-core";
@@ -533,8 +534,8 @@ export class CodeClient extends NakamaClientCore {
     projectPath: string,
     name: string,
     snapshot: string
-  ): Promise<void> {
-    return this.request<void>(
+  ): Promise<RemoveCodeWorktreeResponse> {
+    return this.request<RemoveCodeWorktreeResponse>(
       `/v1/code/worktrees?${new URLSearchParams({ name, projectPath, snapshot })}`,
       { method: "DELETE" }
     );

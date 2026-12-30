@@ -1,11 +1,16 @@
 import type {
+  CodeProject,
   CodeSessionWorktree,
   CodeWorktree,
   SessionSummary,
 } from "@nakama/core/contract";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { client } from "@/lib/client";
 import { setCodeWorktree } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
+import { queryKeys } from "@/lib/query-keys";
 
 export interface SessionGroup {
   sessions: SessionSummary[];
@@ -57,11 +62,35 @@ export interface CodeWorktreeStart {
   worktree: { name: string; projectPath: string };
 }
 
-export function useWorktreeStart(projectPath: string | undefined) {
+export function useWorktreeStart(project: CodeProject | null) {
+  const projectPath = project?.path;
+  const folder = project?.absolutePath ?? "";
   const { state }: { state: Partial<CodeWorktreeStart> | null } = useLocation();
   const navigate = useNavigate();
   const start = state?.worktree;
-  const picked = start?.projectPath === projectPath ? start?.name : undefined;
+  const named = start?.projectPath === projectPath ? start?.name : undefined;
+
+  const trees = useQuery({
+    enabled: Boolean(folder && named),
+    queryFn: ({ signal }) => client.listCodeWorktrees(folder, signal),
+    queryKey: queryKeys.codeWorktrees(folder),
+    staleTime: 0,
+  });
+
+  // Removed here, in the sidebar or in a terminal: a task cannot start in it.
+  const gone =
+    named !== undefined &&
+    trees.isSuccess &&
+    !trees.isFetching &&
+    !trees.data.worktrees.some((tree) => tree.name === named && !tree.missing);
+
+  const picked = gone ? undefined : named;
+
+  useEffect(() => {
+    if (gone) {
+      navigate(PAGE_PATHS.chat, { replace: true });
+    }
+  }, [gone, navigate]);
 
   const pickWorktree = (name: string | null) => {
     if (name && projectPath) {

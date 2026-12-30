@@ -203,15 +203,13 @@ function WorktreeDialog({
   kind,
   onClose,
   onPick,
-  picked,
   task,
   worktrees,
 }: {
   folder: string;
   kind: "manage" | "new";
   onClose: () => void;
-  onPick: (name: string | null) => void;
-  picked: string | undefined;
+  onPick: (name: string) => void;
   task: string;
   worktrees: CodeWorktree[];
 }) {
@@ -230,11 +228,6 @@ function WorktreeDialog({
     <ManageWorktreesDialog
       folder={folder}
       onClose={onClose}
-      onRemove={(name) => {
-        if (name === picked) {
-          onPick(null);
-        }
-      }}
       trees={worktrees}
     />
   );
@@ -406,7 +399,6 @@ export function RunsOnPicker({
           kind={dialog}
           onClose={() => setDialog(null)}
           onPick={onPick}
-          picked={picked}
           task={task}
           worktrees={worktrees}
         />

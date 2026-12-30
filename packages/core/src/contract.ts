@@ -2475,6 +2475,11 @@ export interface CodeWorktreeStatusResponse {
   submodules: boolean;
 }
 
+export interface RemoveCodeWorktreeResponse {
+  /** The chats that went with it. */
+  sessionIds: string[];
+}
+
 export interface CodeSessionWorktree {
   name: string;
   path: string;

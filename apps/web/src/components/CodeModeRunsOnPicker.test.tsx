@@ -83,7 +83,7 @@ beforeEach(() => {
   });
   create.mockResolvedValue(undefined);
   getStatus.mockResolvedValue(status);
-  remove.mockResolvedValue(undefined);
+  remove.mockResolvedValue({ sessionIds: [] });
   init.mockResolvedValue({ project });
   picks = [];
   container = document.createElement("div");
@@ -237,7 +237,7 @@ test("a new worktree takes its name from the task and its base from the list", a
   expect(picks).toEqual(["fix-the-retry-loop"]);
 });
 
-test("Remove shows what is lost first, and leaves a removed worktree", async () => {
+test("Remove shows what is lost first, and picks nothing itself", async () => {
   await open("login");
   const item = await option("Manage worktrees");
   await act(async () => item.click());
@@ -257,7 +257,7 @@ test("Remove shows what is lost first, and leaves a removed worktree", async () 
 
   const confirm = await button("Remove");
   await act(async () => confirm.click());
-  await waitFor(() => picks.length > 0);
+  await waitFor(() => remove.mock.calls.length > 0);
   expect(remove).toHaveBeenCalledWith("/repo/app", "login", "seen");
-  expect(picks).toEqual([null]);
+  expect(picks).toEqual([]);
 });

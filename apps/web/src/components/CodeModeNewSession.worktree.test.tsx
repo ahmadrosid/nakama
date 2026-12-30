@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { CodeModeNewSession } from "@/components/CodeModeNewSession";
 import { AppContext } from "@/context/app-context-shared";
 import {
@@ -11,6 +11,7 @@ import {
 } from "@/context/auth-context-shared";
 import { client } from "@/lib/client";
 import { selectCodeProject, setCodeWorktree } from "@/lib/code-mode";
+import { queryKeys } from "@/lib/query-keys";
 
 // SAFETY: the model picker reads only activeOrg and user from the auth context.
 const auth = {
@@ -30,6 +31,15 @@ const shared = {
   worktree: { name: "app-1234", projectPath: "~/app" },
 };
 
+const tree = {
+  absolutePath: "/worktrees/app-1234",
+  branch: "nakama/app-1234",
+  missing: false,
+  name: "app-1234",
+  running: false,
+  sessionCount: 1,
+};
+
 const create = spyOn(client, "createCodeSession");
 
 const list = spyOn(client, "listCodeProjects");
@@ -42,9 +52,19 @@ let container: HTMLDivElement;
 
 let root: Root;
 
+let queryClient: QueryClient;
+
+let navigate: ReturnType<typeof useNavigate>;
+
+function Navigate() {
+  navigate = useNavigate();
+
+  return null;
+}
+
 beforeEach(() => {
   create.mockImplementation(() => new Promise(() => undefined));
-  trees.mockResolvedValue({ worktrees: [] });
+  trees.mockResolvedValue({ worktrees: [tree] });
   list.mockResolvedValue({ projects: [project] });
   branches.mockResolvedValue({
     branches: [],
@@ -54,6 +74,7 @@ beforeEach(() => {
     main: "main",
     running: false,
   });
+  queryClient = new QueryClient();
   selectCodeProject("~/app");
   container = document.createElement("div");
   document.body.append(container);
@@ -96,7 +117,7 @@ const button = (label: string) =>
 async function mount(state: typeof shared | null) {
   await act(async () => {
     root.render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={queryClient}>
         <AppContext.Provider
           value={
             /* SAFETY: The composer reads only models from the app context. */
@@ -105,6 +126,7 @@ async function mount(state: typeof shared | null) {
         >
           <AuthContext.Provider value={auth}>
             <MemoryRouter initialEntries={[{ pathname: "/chat", state }]}>
+              <Navigate />
               <CodeModeNewSession />
             </MemoryRouter>
           </AuthContext.Provider>
@@ -176,4 +198,49 @@ test("a Local session shows its project and branch while it starts", async () =>
       container.querySelector('[title="main"]') &&
       container.querySelector('[title="Local"]')
   );
+});
+
+test("a removed worktree is no longer picked, and the setting stays", async () => {
+  setCodeWorktree(true);
+  await mount(shared);
+  await button("Runs on: app-1234");
+  await waitFor(() => trees.mock.calls.length > 0);
+
+  trees.mockResolvedValue({ worktrees: [] });
+  await act(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.codeWorktrees(project.absolutePath),
+    });
+  });
+  await button("Runs on: Worktree");
+
+  await start();
+  expect(create.mock.calls[0]?.at(-1)).toBe(true);
+});
+
+test("a new session in a worktree replaces Start from scratch", async () => {
+  await mount(null);
+
+  const picker = await waitFor(() =>
+    [...container.querySelectorAll("button")].find(
+      (item) => item.textContent === "app"
+    )
+  );
+
+  await act(async () => picker.click());
+
+  const scratch = await waitFor(() =>
+    [...document.querySelectorAll<HTMLElement>("[role=option]")].find(
+      (item) => item.textContent === "Start from scratch"
+    )
+  );
+
+  await act(async () => scratch.click());
+  await waitFor(() => !container.querySelector('[aria-label^="Branch:"]'));
+
+  await act(async () => navigate("/chat", { state: shared }));
+  await button("Runs on: app-1234");
+  await start();
+  expect(create.mock.calls[0]?.[0]).toBe("/repo/app");
+  expect(create.mock.calls[0]?.at(-1)).toEqual({ name: "app-1234" });
 });

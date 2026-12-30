@@ -6,6 +6,7 @@ import {
   copyFile,
   mkdir,
   readdir,
+  readFile,
   realpath,
   rm,
   stat,
@@ -16,6 +17,7 @@ import { NakamaApiError } from "@nakama/core";
 import {
   branchHead,
   currentBranch,
+  REMOVE_WORKTREE,
   WORKTREES_DIR_NAME,
   withFolderLock,
   worktreePrefix,
@@ -130,15 +132,50 @@ export function worktreesHome() {
 
 const KEEP_MARKER = "nakama-keep";
 
-async function keepMarker(folder: string) {
+/** Holds the path of the project that the worktree is for. */
+const OWNER_MARKER = "nakama-project";
+
+async function markerFile(folder: string, marker: string) {
   const file = await git(folder, [
     "rev-parse",
     "--path-format=absolute",
     "--git-path",
-    KEEP_MARKER,
+    marker,
   ]);
 
   return file.trimEnd();
+}
+
+/**
+ * The project of each worktree, by folder. It reads Git's own records, so it
+ * also knows a worktree whose folder is gone. One from before the marker is
+ * not in the map.
+ */
+export async function worktreeOwners(project: string) {
+  const common = await git(project, [
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-common-dir",
+  ]);
+
+  const records = path.join(common.trimEnd(), "worktrees");
+  const owners = new Map<string, string>();
+
+  for (const id of existsSync(records) ? await readdir(records) : []) {
+    const record = path.join(records, id);
+    const marker = path.join(record, OWNER_MARKER);
+
+    if (existsSync(marker)) {
+      const gitFile = await readFile(path.join(record, "gitdir"), "utf8");
+
+      owners.set(
+        path.dirname(path.resolve(record, gitFile.trimEnd())),
+        await readFile(marker, "utf8")
+      );
+    }
+  }
+
+  return owners;
 }
 
 async function requireFreeName(project: string, name: string, folder: string) {
@@ -180,7 +217,7 @@ export async function createNamedWorktree(
     const created = await createWorktree(project, signal, named);
 
     try {
-      await writeFile(await keepMarker(created.root), "");
+      await writeFile(await markerFile(created.root, KEEP_MARKER), "");
     } catch (error) {
       await created.discard();
       throw error;
@@ -249,6 +286,8 @@ export async function createWorktree(
       { failure: "Git could not make a worktree for this project.", signal }
     );
 
+    await writeFile(await markerFile(folder, OWNER_MARKER), project);
+
     const root = path.resolve(folder, prefix);
 
     if (!base) {
@@ -277,9 +316,12 @@ export async function createWorktree(
  * folder when it stays because it holds work that is not committed.
  */
 export async function removeSessionWorktree({
+  isInUse,
   project,
   root,
 }: {
+  /** Asked with the folder locked, so no chat can start in it after. */
+  isInUse: () => Promise<boolean>;
   project: string;
   root: string;
 }): Promise<string | null> {
@@ -296,22 +338,27 @@ export async function removeSessionWorktree({
   const folder = path.join(parent, name);
 
   try {
-    if (existsSync(await keepMarker(folder))) {
+    return await withFolderLock(folder, async () => {
+      if (
+        (await isInUse()) ||
+        existsSync(await markerFile(folder, KEEP_MARKER))
+      ) {
+        return null;
+      }
+
+      // Commits on no branch would be lost with the worktree.
+      if (!(await git(folder, ["symbolic-ref", "-q", "HEAD"], true)).trim()) {
+        return shownPath(folder);
+      }
+
+      // With no --force, Git refuses when a file is changed or untracked.
+      // It also deletes ignored files, such as a large node_modules.
+      await git(project, [...REMOVE_WORKTREE, folder], false, {
+        signal: AbortSignal.timeout(WORKTREE_TIMEOUT_MS),
+      });
+
       return null;
-    }
-
-    // Commits on no branch would be lost with the worktree.
-    if (!(await git(folder, ["symbolic-ref", "-q", "HEAD"], true)).trim()) {
-      return shownPath(folder);
-    }
-
-    // With no --force, Git refuses when a file is changed or untracked.
-    // It also deletes ignored files, such as a large node_modules.
-    await git(project, ["worktree", "remove", folder], false, {
-      signal: AbortSignal.timeout(WORKTREE_TIMEOUT_MS),
     });
-
-    return null;
   } catch (error) {
     // The chat is already deleted: say where its folder is.
     console.error("[code-sessions] worktree kept", error);

@@ -1,11 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  expect,
-  setDefaultTimeout,
-  test,
-} from "bun:test";
-import { execFileSync } from "node:child_process";
+import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -24,11 +17,15 @@ import { sessionTurnRegistry } from "../../services/session-turn-registry";
 import { setupTestConfigDir } from "../../test-config-dir";
 import {
   createScenario,
-  restore,
   tempFolder,
-  tempRepo,
   useCodeModeTestEnv,
 } from "./code-session-test-helpers";
+import {
+  commit,
+  git,
+  scenario,
+  useWorktreeTestHome,
+} from "./code-worktree-test-helpers";
 
 setDefaultTimeout(30_000);
 
@@ -36,117 +33,7 @@ setupTestConfigDir("nakama-code-worktree-manager-test-");
 
 useCodeModeTestEnv();
 
-const savedHome = process.env.HOME;
-
-let home = "";
-
-beforeEach(() => {
-  home = tempFolder();
-  process.env.HOME = home;
-});
-
-afterEach(() => restore("HOME", savedHome));
-
-function git(cwd: string, ...args: string[]) {
-  return execFileSync(
-    "git",
-    ["-c", "user.email=t@t", "-c", "user.name=t", ...args],
-    { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
-  ).trim();
-}
-
-function commit(cwd: string, file: string) {
-  mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
-  writeFileSync(path.join(cwd, file), file);
-  git(cwd, "add", file);
-  git(cwd, "commit", "-qm", file);
-}
-
-async function scenario(subfolder = "") {
-  const repo = tempRepo();
-  git(repo, "branch", "-M", "main");
-
-  if (subfolder) {
-    commit(repo, `${subfolder}/a.txt`);
-  }
-
-  const project = path.join(repo, subfolder);
-  const base = await createScenario();
-  await base.addProject(project);
-  const query = `projectPath=${encodeURIComponent(project)}`;
-
-  const folderOf = (name: string) =>
-    path.join(
-      home,
-      "code",
-      ".nakama-worktrees",
-      `${path.basename(project)}-${name}`
-    );
-
-  const create = (name: string, from = "main") =>
-    base.call("/v1/code/worktrees", "POST", {
-      base: from,
-      name,
-      projectPath: project,
-    });
-
-  const list = async () => {
-    const response = await base.call(`/v1/code/worktrees?${query}`);
-    expect(response.status).toBe(200);
-    const body: CodeWorktreesResponse = await response.json();
-
-    return body.worktrees;
-  };
-
-  const status = async (name: string) => {
-    const response = await base.call(
-      `/v1/code/worktrees/status?${query}&name=${name}`
-    );
-
-    expect(response.status).toBe(200);
-    const body: CodeWorktreeStatusResponse = await response.json();
-
-    return body;
-  };
-
-  const remove = async (name: string, snapshot?: string) =>
-    base.call(
-      `/v1/code/worktrees?${query}&name=${name}&snapshot=${snapshot ?? (await status(name)).snapshot}`,
-      "DELETE"
-    );
-
-  const startIn = (name: string, folder = project) =>
-    base.call("/v1/code/sessions", "POST", {
-      projectPath: folder,
-      worktree: { name },
-    });
-
-  const sessionIn = async (name: string) => {
-    const response = await startIn(name);
-    expect(response.status).toBe(201);
-    const { sessionId }: { sessionId: string } = await response.json();
-
-    return sessionId;
-  };
-
-  const purge = (sessionId: string) =>
-    base.call(`/v1/sessions/${sessionId}?purge=true`, "DELETE");
-
-  return {
-    ...base,
-    create,
-    folderOf,
-    list,
-    project,
-    purge,
-    query,
-    remove,
-    repo,
-    sessionIn,
-    startIn,
-    status,
-  };
-}
+useWorktreeTestHome();
 
 test("makes a named worktree from the picked branch, and keeps it with no session", async () => {
   const { call, create, folderOf, list, project, purge, query, sessionIn } =
@@ -240,14 +127,14 @@ test("a project with no commit starts in an empty worktree, also with files", as
   expect(await create("first", "gone")).toBe(409);
   expect(await create("first")).toBe(204);
   expect(await create("unused")).toBe(204);
-  expect(await remove("unused")).toEqual({ branch: null, code: 204 });
+  expect(await remove("unused")).toEqual({ branch: null, code: 200 });
 
   const root = (await list())[0]?.absolutePath ?? "";
   expect(readdirSync(root)).toEqual([".git"]);
   commit(root, "a.txt");
   expect(git(root, "branch", "--show-current")).toBe("nakama/first");
   expect(await create("second", "nakama/first")).toBe(204);
-  expect(await remove("first")).toEqual({ branch: "nakama/first", code: 204 });
+  expect(await remove("first")).toEqual({ branch: "nakama/first", code: 200 });
 
   const started = await call("/v1/code/sessions", "POST", {
     projectPath: project,
@@ -337,7 +224,7 @@ test("Remove deletes the confirmed files and sessions, and keeps the branch", as
   });
 
   codeTerminals.create(sessionId, root, {});
-  expect((await remove("one")).status).toBe(204);
+  expect((await remove("one")).status).toBe(200);
   expect(codeTerminals.list(sessionId)).toEqual([]);
   expect(existsSync(root)).toBe(false);
   expect(await databaseAdapter.getSession(sessionId)).toBeNull();
@@ -411,7 +298,7 @@ test("a worktree deleted in the terminal shows as missing, and Remove deletes it
 
   git(project, "worktree", "prune");
   expect(await list()).toMatchObject([{ missing: true, sessionCount: 1 }]);
-  expect((await remove("one")).status).toBe(204);
+  expect((await remove("one")).status).toBe(200);
   expect(await databaseAdapter.getSession(sessionId)).toBeNull();
   expect(await list()).toEqual([]);
 });
@@ -449,8 +336,92 @@ test("a project in a subfolder works in the same folder of the worktree", async 
   expect(await list()).toMatchObject([
     { absolutePath: folder, name: "one", sessionCount: 1 },
   ]);
-  expect((await remove("one")).status).toBe(204);
+  expect((await remove("one")).status).toBe(200);
   expect(existsSync(folderOf("one"))).toBe(false);
+});
+
+test("Remove refuses a file added to a new folder after the check", async () => {
+  const { create, folderOf, remove, status } = await scenario();
+  await create("one");
+  const drafts = path.join(folderOf("one"), "drafts");
+  mkdirSync(drafts);
+  writeFileSync(path.join(drafts, "a.txt"), "a");
+
+  const seen = await status("one");
+  expect(seen.changedFiles).toEqual(["drafts/a.txt"]);
+  writeFileSync(path.join(drafts, "b.txt"), "b");
+  expect((await remove("one", seen.snapshot)).status).toBe(409);
+  expect(existsSync(path.join(drafts, "b.txt"))).toBe(true);
+});
+
+test("a Git config that hides new files does not lose them", async () => {
+  const { call, create, folderOf, project, purge, status } = await scenario();
+  git(project, "config", "status.showUntrackedFiles", "no");
+  await create("one");
+  writeFileSync(path.join(folderOf("one"), "draft.txt"), "draft");
+  expect((await status("one")).changedFiles).toEqual(["draft.txt"]);
+
+  const started = await call("/v1/code/sessions", "POST", {
+    projectPath: project,
+    worktree: true,
+  });
+
+  const { sessionId }: { sessionId: string } = await started.json();
+
+  const [root = ""] = readdirSync(path.dirname(folderOf("one")))
+    .map((name) => path.join(path.dirname(folderOf("one")), name))
+    .filter((folder) => folder !== folderOf("one"));
+
+  const draft = path.join(root, "draft.txt");
+  writeFileSync(draft, "draft");
+  expect((await purge(sessionId)).status).toBe(200);
+  expect(existsSync(draft)).toBe(true);
+});
+
+test("no session starts in a worktree while it is removed", async () => {
+  const { agent, call, databaseAdapter, list, project, purge, startIn } =
+    await scenario();
+
+  const started = await call("/v1/code/sessions", "POST", {
+    projectPath: project,
+    worktree: true,
+  });
+
+  const { sessionId }: { sessionId: string } = await started.json();
+  const name = (await list())[0]?.name ?? "";
+  const during: number[] = [];
+
+  const inUse = spyOn(agent, "isCodingWorkspaceInUse").mockImplementation(
+    async () => {
+      during.push((await startIn(name)).status);
+
+      return false;
+    }
+  );
+
+  expect((await purge(sessionId)).status).toBe(204);
+  inUse.mockRestore();
+  expect(during).toEqual([409]);
+  expect(await list()).toEqual([]);
+  expect(await databaseAdapter.listSessions()).toEqual([]);
+});
+
+test("a session saved after its worktree went is taken back", async () => {
+  const { agent, create, databaseAdapter, folderOf, project, startIn } =
+    await scenario();
+
+  await create("one");
+  const save = agent.createSession.bind(agent);
+
+  const slow = spyOn(agent, "createSession").mockImplementation((...args) => {
+    git(project, "worktree", "remove", folderOf("one"));
+
+    return save(...args);
+  });
+
+  expect((await startIn("one")).status).toBe(409);
+  slow.mockRestore();
+  expect(await databaseAdapter.listSessions()).toEqual([]);
 });
 
 test("a worktree name comes from the first line of the text", () => {

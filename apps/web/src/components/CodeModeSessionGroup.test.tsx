@@ -287,6 +287,61 @@ test("a new session from the Local group works in the project", async () => {
   expect(newWorktree).toBe(false);
 });
 
+test("Remove worktree leaves an open chat that the sidebar does not show", async () => {
+  const status = spyOn(client, "getCodeWorktreeStatus").mockResolvedValue({
+    branch: "nakama/1234",
+    changedFiles: [],
+    changedFilesCount: 0,
+    commitsOnNoBranch: 0,
+    missing: false,
+    running: false,
+    sessionCount: 2,
+    snapshot: "seen",
+    submodules: false,
+  });
+
+  const remove = spyOn(client, "removeCodeWorktree").mockResolvedValue({
+    sessionIds: ["one", "hidden"],
+  });
+
+  const find = async (text: string) => {
+    let found: HTMLElement | undefined;
+    await waitFor(() => {
+      found = [
+        ...document.querySelectorAll<HTMLElement>("button, [role=menuitem]"),
+      ].find(
+        (item) => item.textContent === text && !item.hasAttribute("disabled")
+      );
+
+      return found !== undefined;
+    });
+
+    return found;
+  };
+
+  await show([session("one", { worktree })]);
+  await mount("/chat/p1/hidden");
+  await act(async () => setCodeGroups(true));
+
+  const title = container.querySelector(`span[title="${worktree.path}"]`);
+
+  await act(async () =>
+    title?.dispatchEvent(
+      new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true })
+    )
+  );
+
+  for (const text of ["Remove worktree", "Remove"]) {
+    const item = await find(text);
+    await act(async () => item?.click());
+  }
+
+  await waitFor(() => location.pathname === "/chat");
+  expect(remove).toHaveBeenCalledWith("/repo/app", worktree.name, "seen");
+  status.mockRestore();
+  remove.mockRestore();
+});
+
 test("a session that finishes out of view gets a dot until it opens", async () => {
   await show([session("one", { active: true })]);
   await mount("/chat");

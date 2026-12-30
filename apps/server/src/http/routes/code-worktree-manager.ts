@@ -9,6 +9,7 @@ import {
   type CodeWorktreesResponse,
   cleanWorktreeName,
   NakamaApiError,
+  type RemoveCodeWorktreeResponse,
 } from "@nakama/core";
 import { stopAcpSession } from "../../providers/acp/acp-provider";
 import { type AgentService, WORKTREE_GONE } from "../../services/agent-service";
@@ -17,6 +18,7 @@ import {
   changedFiles,
   commitsOnNoBranch,
   currentBranch,
+  REMOVE_WORKTREE,
   withFolderLock,
   worktreeName,
   worktreePrefix,
@@ -32,7 +34,11 @@ import { json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 import { readStoredProjects } from "./code-projects";
 import { requireCodeProject } from "./code-sessions";
-import { createNamedWorktree, worktreesHome } from "./code-worktrees";
+import {
+  createNamedWorktree,
+  worktreeOwners,
+  worktreesHome,
+} from "./code-worktrees";
 
 type Database = NonNullable<ServerOptions["databaseAdapter"]>;
 
@@ -58,9 +64,14 @@ async function managedHome() {
   return existsSync(home) ? realpath(home) : home;
 }
 
+// The ID of a worktree that Nakama named. Those from before the owner marker
+// all have one, so `app` does not take `app-web-1a2b3c4d` for its own.
+const GENERATED_NAME = /^[0-9a-f]{8}$/;
+
 async function linkedWorktrees(project: string) {
   const home = await managedHome();
   const prefix = worktreePrefix(project);
+  const owners = await worktreeOwners(project);
   const list = await git(project, ["worktree", "list", "--porcelain"]);
 
   return list.split(/\r?\n\r?\n/).flatMap((record) => {
@@ -74,6 +85,13 @@ async function linkedWorktrees(project: string) {
       return [];
     }
 
+    const owner = owners.get(root);
+    const name = worktreeName(root, project);
+
+    if (owner === undefined ? !GENERATED_NAME.test(name) : owner !== project) {
+      return [];
+    }
+
     const branch = fields.find((field) =>
       field.startsWith("branch refs/heads/")
     );
@@ -82,15 +100,18 @@ async function linkedWorktrees(project: string) {
       {
         branch: branch?.slice("branch refs/heads/".length) ?? null,
         locked: fields.some((field) => /^locked( |$)/.test(field)),
-        name: worktreeName(root, project),
+        name,
         root,
       },
     ];
   });
 }
 
-async function projectPrefix(project: string) {
-  return (await git(project, ["rev-parse", "--show-prefix"])).trimEnd();
+/** The project's folder in its repository. Empty at the root. */
+export async function projectPrefix(project: string) {
+  return (await git(project, ["rev-parse", "--show-prefix"]))
+    .trimEnd()
+    .replace(/\/$/, "");
 }
 
 export async function requireWorktreeFolder(project: string, name: string) {
@@ -196,9 +217,15 @@ async function readWorktree(
     linked?.root ??
     path.join(await managedHome(), `${worktreePrefix(project)}${name}`);
 
-  const sessions = (await database.listSessionsInFolder(root)).filter(
-    (session) => session.channel === "code"
-  );
+  const inFolder = await database.listSessionsInFolder(root);
+
+  // Another project can have a chat here: two projects with the same folder
+  // name share the paths of their worktrees.
+  const isOwn = ({ codingProjectRoot }: FolderSession) =>
+    codingProjectRoot === project || (linked && codingProjectRoot === null);
+
+  const own = inFolder.filter(isOwn);
+  const sessions = own.filter((session) => session.channel === "code");
 
   if (!linked && sessions.length === 0) {
     throw new NakamaApiError(WORKTREE_GONE, 404);
@@ -207,7 +234,7 @@ async function readWorktree(
   const missing = !(linked && existsSync(root));
   const hasHead = !missing && (await repoHasHead(root));
   const branch = hasHead ? await currentBranch(root) : null;
-  const files = missing ? [] : await changedFiles(root);
+  const files = missing ? [] : await changedFiles(root, true);
   const loose = !hasHead || branch ? 0 : await commitsOnNoBranch(root);
 
   const submodules =
@@ -242,7 +269,14 @@ async function readWorktree(
     submodules,
   };
 
-  return { linked, root, sessions, status };
+  return {
+    linked,
+    own,
+    root,
+    sessions,
+    shared: own.length < inFolder.length,
+    status,
+  };
 }
 
 export function registerCodeWorktreeRoutes(
@@ -332,13 +366,20 @@ export function registerCodeWorktreeRoutes(
         throw new NakamaApiError("This worktree changed. Check it again.", 409);
       }
 
+      if (tree.linked ? tree.shared : existsSync(tree.root)) {
+        throw new NakamaApiError(
+          "Another project uses this worktree's folder.",
+          409
+        );
+      }
+
       return tree;
     };
 
     const { root } = await readWorktree(agent, database, project, name);
 
-    await withFolderLock(root, async () => {
-      const { linked, sessions } = await read();
+    const sessionIds = await withFolderLock(root, async () => {
+      const { linked, own, sessions } = await read();
 
       if (
         sessions.some(
@@ -365,7 +406,7 @@ export function registerCodeWorktreeRoutes(
         }
       }
 
-      for (const session of await database.listSessionsInFolder(root)) {
+      for (const session of own) {
         options.codeTerminals?.closeSession(session.id);
         agent.backgroundJobs?.closeSession(session.id);
         stopAcpSession(`${session.orgId}:${session.id}`);
@@ -377,8 +418,7 @@ export function registerCodeWorktreeRoutes(
         await git(
           project,
           [
-            "worktree",
-            "remove",
+            ...REMOVE_WORKTREE,
             ...(status.changedFilesCount > 0 || status.submodules
               ? ["--force"]
               : []),
@@ -396,8 +436,10 @@ export function registerCodeWorktreeRoutes(
       for (const session of sessions) {
         await agent.purgeSession(session.id, orgId);
       }
+
+      return sessions.map((session) => session.id);
     });
 
-    return new Response(null, { status: 204 });
+    return json<RemoveCodeWorktreeResponse>({ sessionIds });
   });
 }

@@ -26,7 +26,7 @@ import { json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 import { shownPath } from "./code-projects";
 import { requireCodeProject, requireCodeSessionRoot } from "./code-sessions";
-import { requireWorktreeFolder } from "./code-worktree-manager";
+import { projectPrefix, requireWorktreeFolder } from "./code-worktree-manager";
 
 const MAX_BRANCHES = 200;
 
@@ -67,6 +67,27 @@ async function requireBranch(root: string, name: string) {
   }
 
   return head;
+}
+
+/**
+ * Refuses a branch without the project's folder: Git would delete the folder,
+ * and the app could not switch back.
+ */
+async function assertKeepsProject(root: string, prefix: string, name: string) {
+  const hasFolder = async (commit: string) =>
+    (await git(root, ["ls-tree", "-d", commit, "--", prefix])).trim() !== "";
+
+  // A folder that is not in HEAD is ignored or new, and a switch leaves it.
+  if (
+    prefix &&
+    (await hasFolder("HEAD")) &&
+    !(await hasFolder(`refs/heads/${name}`))
+  ) {
+    throw new NakamaApiError(
+      "This project's folder is not on that branch.",
+      409
+    );
+  }
 }
 
 async function mainBranch(root: string, current: string | null) {
@@ -241,26 +262,25 @@ export function registerCodeBranchRoutes(
   app: HonoApp,
   { agent }: ServerOptions
 ): void {
-  const requireRoot = async (
+  const requireFolder = async (
     c: Parameters<typeof requireActiveOrgIdFromContext>[0],
     target: { projectPath?: string; sessionId?: string; worktree?: string }
   ) => {
     requireActiveOrgIdFromContext(c);
 
     if (target.sessionId) {
-      return gitRoot(
-        (await requireCodeSessionRoot(agent, c, target.sessionId)).root
-      );
+      return (await requireCodeSessionRoot(agent, c, target.sessionId)).root;
     }
 
     const project = await requireCodeProject(target.projectPath);
 
-    return gitRoot(
-      target.worktree
-        ? await requireWorktreeFolder(project.path, target.worktree)
-        : project.path
-    );
+    return target.worktree
+      ? requireWorktreeFolder(project.path, target.worktree)
+      : project.path;
   };
+
+  const requireRoot = async (...args: Parameters<typeof requireFolder>) =>
+    gitRoot(await requireFolder(...args));
 
   const queryTarget = (
     c: Parameters<typeof requireActiveOrgIdFromContext>[0]
@@ -305,7 +325,8 @@ export function registerCodeBranchRoutes(
       branchCreateSchema
     );
 
-    const root = await requireRoot(c, target);
+    const folder = await requireFolder(c, target);
+    const root = await gitRoot(folder);
 
     await withFolderLock(root, async () => {
       await assertCanMoveHead(agent, root);
@@ -314,6 +335,7 @@ export function registerCodeBranchRoutes(
 
       if (base && base !== (await currentBranch(root))) {
         await requireBranch(root, base);
+        await assertKeepsProject(root, await projectPrefix(folder), base);
         await assertNothingLost(root);
         from.push(`refs/heads/${base}`);
       }
@@ -330,11 +352,13 @@ export function registerCodeBranchRoutes(
   app.post("/v1/code/branches/switch", async (c) => {
     requireOrgAdminFromContext(c);
     const { name, ...target } = await readJson(c.req.raw, branchChangeSchema);
-    const root = await requireRoot(c, target);
+    const folder = await requireFolder(c, target);
+    const root = await gitRoot(folder);
 
     await withFolderLock(root, async () => {
       await assertCanMoveHead(agent, root);
       await requireBranch(root, name);
+      await assertKeepsProject(root, await projectPrefix(folder), name);
       await assertNothingLost(root);
       await git(root, ["switch", "--no-guess", name], false, {
         failure:
@@ -352,7 +376,17 @@ export function registerCodeBranchRoutes(
     const name = c.req.query("name") ?? "";
     const head = await requireBranch(root, name);
 
-    if (name === (await mainBranch(root, await currentBranch(root)))) {
+    const main = await mainBranch(root, await currentBranch(root));
+
+    // Nothing to compare with, so commits could go with no warning.
+    if (!main) {
+      throw new NakamaApiError(
+        "This repository has no main branch. Switch to a branch first.",
+        409
+      );
+    }
+
+    if (name === main) {
       throw new NakamaApiError("The main branch cannot be deleted.", 409);
     }
 

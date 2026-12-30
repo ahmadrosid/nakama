@@ -11,8 +11,6 @@ import {
   type CodeSessionFolderResponse,
   type CodeSessionPullRequestsResponse,
   type CodeSessionTurnFilesResponse,
-  type CodeTerminal,
-  type CodeTerminalsResponse,
   type CodingAgentUsageResponse,
   type CreateCodeSessionResponse,
   type ListSessionsResponse,
@@ -36,6 +34,7 @@ import {
 import { errorResponse, json, readJson } from "../shared";
 import type { HonoApp } from "../types";
 import { findSavedCodeProject } from "./code-projects";
+import { registerCodeTerminalRoutes } from "./code-session-terminals";
 import { requireWorktreeFolder } from "./code-worktree-manager";
 import { createWorktree } from "./code-worktrees";
 import { readCodingAgentPlan } from "./coding-agent-plans";
@@ -70,14 +69,6 @@ const createCodeSessionSchema = z
   .refine((body) => !(body.codingAgent && body.thinkingEffort), {
     message: "Send a coding agent's effort in codingAgent.effort.",
   });
-
-// The service clamps the size; out-of-range numbers are not an error.
-const createCodeTerminalSchema = z.object({
-  cols: z.number().int().optional(),
-  /** One command to run in place of a plain shell. */
-  command: z.string().trim().min(1).max(16_000).optional(),
-  rows: z.number().int().optional(),
-});
 
 export async function requireCodeProject(path = "") {
   if (!isDesktopCodeMode()) {
@@ -180,10 +171,12 @@ export function registerCodeSessionRoutes(
       return errorResponse("Add this folder to Code mode first.", 400);
     }
 
-    const sharedRoot =
-      body.worktree && body.worktree !== true
-        ? await requireWorktreeFolder(project.path, body.worktree.name)
-        : null;
+    const shared =
+      body.worktree && body.worktree !== true ? body.worktree.name : null;
+
+    const sharedRoot = shared
+      ? await requireWorktreeFolder(project.path, shared)
+      : null;
 
     const created =
       body.worktree === true
@@ -214,6 +207,16 @@ export function registerCodeSessionRoutes(
     } catch (error) {
       await created?.discard();
       throw error;
+    }
+
+    if (shared) {
+      // A remove that began before the session was saved did not see it.
+      try {
+        await requireWorktreeFolder(project.path, shared);
+      } catch (error) {
+        await agent.purgeSession(sessionId, orgId);
+        throw error;
+      }
     }
 
     if (body.planMode) {
@@ -545,25 +548,6 @@ export function registerCodeSessionRoutes(
     return json<CodeSessionDiffResponse>({ diff });
   });
 
-  // A shell can do anything this computer's user can, so only admins get one.
-  const requireTerminals = async (
-    c: Parameters<typeof requireActiveOrgIdFromContext>[0]
-  ) => {
-    requireOrgAdminFromContext(c);
-
-    const { root } = await requireCodeSessionRoot(agent, c);
-
-    if (!options.codeTerminals) {
-      throw new NakamaApiError("Not found", 404);
-    }
-
-    return {
-      root,
-      sessionId: c.req.param("sessionId") ?? "",
-      terminals: options.codeTerminals,
-    };
-  };
-
   // An artifact of a code chat. The agent writes artifacts/ in the project,
   // so that folder comes first; save_artifact files are in the profile's.
   app.get("/v1/code/sessions/:sessionId/artifacts/content", async (c) => {
@@ -625,58 +609,5 @@ export function registerCodeSessionRoutes(
     });
   });
 
-  app.get("/v1/code/sessions/:sessionId/terminals", async (c) => {
-    const { sessionId, terminals } = await requireTerminals(c);
-
-    return json<CodeTerminalsResponse>({
-      terminals: terminals.list(sessionId),
-    });
-  });
-
-  app.post("/v1/code/sessions/:sessionId/terminals", async (c) => {
-    const { root, sessionId, terminals } = await requireTerminals(c);
-    const body = await readJson(c.req.raw, createCodeTerminalSchema);
-
-    const terminal = terminals.create(sessionId, root, {
-      cols: body.cols,
-      rows: body.rows,
-      run: body.command,
-    });
-
-    if (!terminal) {
-      return errorResponse(
-        "Close a terminal first. Up to 8 can run at once.",
-        429
-      );
-    }
-
-    return json<CodeTerminal>(terminal, 201);
-  });
-
-  app.delete(
-    "/v1/code/sessions/:sessionId/terminals/:terminalId",
-    async (c) => {
-      const { sessionId, terminals } = await requireTerminals(c);
-
-      if (!terminals.close(sessionId, c.req.param("terminalId"))) {
-        return errorResponse("Terminal not found", 404);
-      }
-
-      return new Response(null, { status: 204 });
-    }
-  );
-
-  app.get(
-    "/v1/code/sessions/:sessionId/terminals/:terminalId/connect",
-    async (c) => {
-      const { sessionId, terminals } = await requireTerminals(c);
-
-      return terminals.upgrade(
-        c.req.raw,
-        c.env?.server,
-        sessionId,
-        c.req.param("terminalId")
-      );
-    }
-  );
+  registerCodeTerminalRoutes(app, options);
 }

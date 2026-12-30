@@ -67,12 +67,10 @@ export function NewWorktreeDialog({
 export function ManageWorktreesDialog({
   folder,
   onClose,
-  onRemove,
   trees,
 }: {
   folder: string;
   onClose: () => void;
-  onRemove: (name: string) => void;
   trees: CodeWorktree[];
 }) {
   const [target, setTarget] = useState<string | null>(null);
@@ -83,7 +81,6 @@ export function ManageWorktreesDialog({
         folder={folder}
         name={target}
         onClose={() => setTarget(null)}
-        onRemove={onRemove}
       />
     );
   }
@@ -259,7 +256,8 @@ export function RemoveWorktreeDialog({
   folder: string;
   name: string;
   onClose: () => void;
-  onRemove: (name: string) => void;
+  /** Gets the chats that went with the worktree. */
+  onRemove?: (sessionIds: string[]) => void;
 }) {
   const cache = useQueryClient();
 
@@ -284,8 +282,8 @@ export function RemoveWorktreeDialog({
       void status.refetch();
       void reload();
     },
-    onSuccess: async () => {
-      onRemove(name);
+    onSuccess: async ({ sessionIds }) => {
+      onRemove?.(sessionIds);
       await reload();
       onClose();
     },

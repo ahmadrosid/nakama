@@ -204,6 +204,36 @@ test("a project below the repository's root shares its lock and its turns", asyn
   expect((await switchTo("feature")).status).toBe(204);
 });
 
+test("a switch that would delete the project's folder is refused", async () => {
+  const { addProject, call, project, switchTo } = await scenario();
+  const sub = path.join(project, "packages");
+  mkdirSync(sub);
+  commit(project, "packages/a.txt");
+  git(project, "branch", "with-folder");
+  await addProject(sub);
+
+  expect((await switchTo("feature", sub)).status).toBe(409);
+
+  const created = await call("/v1/code/branches", "POST", {
+    base: "feature",
+    name: "new",
+    projectPath: sub,
+  });
+
+  expect(created.status).toBe(409);
+  expect(branchOf(project)).toBe("main");
+  expect(existsSync(path.join(sub, "a.txt"))).toBe(true);
+  expect((await switchTo("with-folder", sub)).status).toBe(204);
+
+  // Ignored by Git, so a switch leaves it.
+  const ignored = path.join(project, "local");
+  mkdirSync(ignored);
+  writeFileSync(path.join(project, ".git", "info", "exclude"), "local\n");
+  await addProject(ignored);
+  expect((await switchTo("feature", ignored)).status).toBe(204);
+  expect(existsSync(ignored)).toBe(true);
+});
+
 test("a worktree session switches its own folder only", async () => {
   const { call, project } = await scenario();
 
@@ -313,6 +343,29 @@ test("deletes only a branch that is not main, not open and not changed", async (
   expect((await remove("feature", old)).status).toBe(409);
   expect((await remove("feature", await headOf("feature"))).status).toBe(204);
   expect(await headOf("feature")).toBe("");
+});
+
+test("with no main branch and a detached HEAD, no branch is deleted", async () => {
+  const { list, project, remove } = await scenario();
+  git(project, "branch", "-M", "main", "develop");
+  git(project, "switch", "-q", "--detach");
+
+  const head = async (name: string) => {
+    const { branches, main } = await list();
+
+    return { head: branches.find((item) => item.name === name)?.head, main };
+  };
+
+  for (const name of ["feature", "develop"]) {
+    const { head: seen = "", main } = await head(name);
+    expect(main).toBeNull();
+    expect((await remove(name, seen)).status).toBe(409);
+    expect((await head(name)).head).toBe(seen);
+  }
+
+  git(project, "switch", "-q", "develop");
+  const { head: seen = "" } = await head("feature");
+  expect((await remove("feature", seen)).status).toBe(204);
 });
 
 test("a folder without Git still names its project", async () => {

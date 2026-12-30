@@ -18,7 +18,6 @@ import {
   FolderMenuItems,
 } from "@/components/CodeModeProjectMenu";
 import { RemoveWorktreeDialog } from "@/components/CodeModeWorktrees";
-import { buildChatPath } from "@/lib/chat-history";
 import { selectCodeProject, setCodeWorktree } from "@/lib/code-mode";
 import type { CodeWorktreeStart, SessionGroup } from "@/lib/code-worktrees";
 import { PAGE_PATHS } from "@/lib/navigation";
@@ -108,12 +107,9 @@ export function CodeModeSessionGroup({
           folder={project.absolutePath}
           name={worktree.name}
           onClose={() => setRemoving(false)}
-          onRemove={() => {
-            if (
-              sessions.some(
-                ({ id, profileId }) => pathname === buildChatPath(profileId, id)
-              )
-            ) {
+          onRemove={(sessionIds) => {
+            // `sessions` can lack the open chat: a search or filter hides it.
+            if (sessionIds.some((id) => pathname.endsWith(`/${id}`))) {
               navigate(PAGE_PATHS.chat, { replace: true });
             }
           }}
