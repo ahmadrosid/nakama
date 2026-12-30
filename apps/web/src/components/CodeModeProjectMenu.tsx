@@ -7,7 +7,7 @@ import {
 import { toast } from "@nakama/ui/toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { Copy01Icon, Delete02Icon, Folder01Icon } from "hugeicons-react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { client, formatError } from "@/lib/client";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -20,6 +20,78 @@ function showInFolderLabel() {
   }
 
   return platform === "win32" ? "Show in File Explorer" : "Show in folder";
+}
+
+export function FolderMenuItem({
+  children,
+  icon: Icon,
+  onClick,
+}: {
+  children: ReactNode;
+  icon: typeof Folder01Icon;
+  onClick: () => void;
+}) {
+  return (
+    <DropdownMenuItem className="h-8 gap-2.5 px-2" onClick={onClick}>
+      <Icon aria-hidden className="text-muted-foreground" strokeWidth={1.75} />
+      {children}
+    </DropdownMenuItem>
+  );
+}
+
+export function FolderMenuItems({ path }: { path: string }) {
+  const desktop = window.nakamaDesktop;
+
+  async function showInFolder() {
+    try {
+      await desktop?.showInFolder(path);
+    } catch (cause) {
+      toast(formatError(cause));
+    }
+  }
+
+  async function copyPath() {
+    try {
+      await navigator.clipboard.writeText(path);
+      toast("Path copied");
+    } catch {
+      toast("Could not copy path");
+    }
+  }
+
+  return (
+    <>
+      {desktop ? (
+        <FolderMenuItem icon={Folder01Icon} onClick={() => void showInFolder()}>
+          {showInFolderLabel()}
+        </FolderMenuItem>
+      ) : null}
+      <FolderMenuItem icon={Copy01Icon} onClick={() => void copyPath()}>
+        Copy path
+      </FolderMenuItem>
+    </>
+  );
+}
+
+export function FolderMenu({
+  children,
+  trigger,
+}: {
+  children: ReactNode;
+  trigger: ReactElement;
+}) {
+  return (
+    <ContextMenu.Root>
+      <ContextMenu.Trigger render={trigger} />
+      <ContextMenu.Portal>
+        <ContextMenu.Positioner className="isolate z-50 outline-none">
+          <ContextMenu.Popup className="z-50 w-58 rounded-lg bg-popover p-1 text-popover-foreground shadow-md outline-none ring-1 ring-foreground/10">
+            {children}
+          </ContextMenu.Popup>
+        </ContextMenu.Positioner>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  );
 }
 
 /**
@@ -36,24 +108,6 @@ export function CodeModeProjectMenu({
   project: CodeProject;
 }) {
   const queryClient = useQueryClient();
-  const desktop = window.nakamaDesktop;
-
-  async function showInFolder() {
-    try {
-      await desktop?.showInFolder(project.absolutePath);
-    } catch (cause) {
-      toast(formatError(cause));
-    }
-  }
-
-  async function copyPath() {
-    try {
-      await navigator.clipboard.writeText(project.absolutePath);
-      toast("Path copied");
-    } catch {
-      toast("Could not copy path");
-    }
-  }
 
   async function removeProject() {
     try {
@@ -67,47 +121,17 @@ export function CodeModeProjectMenu({
   }
 
   return (
-    <ContextMenu.Root>
-      <ContextMenu.Trigger render={children} />
-      <ContextMenu.Portal>
-        <ContextMenu.Positioner className="isolate z-50 outline-none">
-          <ContextMenu.Popup className="z-50 w-58 rounded-lg bg-popover p-1 text-popover-foreground shadow-md outline-none ring-1 ring-foreground/10">
-            {desktop ? (
-              <DropdownMenuItem
-                className="h-8 gap-2.5 px-2"
-                onClick={() => void showInFolder()}
-              >
-                <Folder01Icon
-                  aria-hidden
-                  className="text-muted-foreground"
-                  strokeWidth={1.75}
-                />
-                {showInFolderLabel()}
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem
-              className="h-8 gap-2.5 px-2"
-              onClick={() => void copyPath()}
-            >
-              <Copy01Icon
-                aria-hidden
-                className="text-muted-foreground"
-                strokeWidth={1.75}
-              />
-              Copy path
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="h-8 gap-2.5 px-2"
-              onClick={() => void removeProject()}
-              variant="destructive"
-            >
-              <Delete02Icon aria-hidden strokeWidth={1.75} />
-              Remove project
-            </DropdownMenuItem>
-          </ContextMenu.Popup>
-        </ContextMenu.Positioner>
-      </ContextMenu.Portal>
-    </ContextMenu.Root>
+    <FolderMenu trigger={children}>
+      <FolderMenuItems path={project.absolutePath} />
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        className="h-8 gap-2.5 px-2"
+        onClick={() => void removeProject()}
+        variant="destructive"
+      >
+        <Delete02Icon aria-hidden strokeWidth={1.75} />
+        Remove project
+      </DropdownMenuItem>
+    </FolderMenu>
   );
 }

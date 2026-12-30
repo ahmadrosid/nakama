@@ -115,9 +115,11 @@ describe("disableBunIdleTimeoutForLongHeldRequest", () => {
   });
 });
 
-test("a Code mode clone stays open until git ends", () => {
+test("a Code mode clone and worktree remove stay open until git ends", () => {
   for (const [path, method, expected] of [
     ["/v1/code/github/clone", "POST", [0]],
+    ["/v1/code/worktrees?name=one", "DELETE", [0]],
+    ["/v1/code/worktrees", "GET", []],
     ["/v1/code/github/repositories", "GET", []],
   ] as const) {
     const calls: number[] = [];

@@ -143,6 +143,10 @@ export class SessionTurnRegistry {
     return this.turns.size > 0;
   }
 
+  activeSessionIds(): string[] {
+    return [...this.turns.keys()];
+  }
+
   beginTurn(sessionId: string): BeginTurnResult {
     if (this.turns.has(sessionId)) {
       return { started: false };

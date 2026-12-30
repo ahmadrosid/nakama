@@ -6,7 +6,8 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { buildChatPath } from "@/lib/chat-history";
 import { client } from "@/lib/client";
-import { codeSessionTitle, isPrimaryKey } from "@/lib/code-mode";
+import { codeSessionTitle, isPrimaryKey, useCodeGroups } from "@/lib/code-mode";
+import { sessionsInSidebarOrder } from "@/lib/code-worktrees";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 
@@ -60,10 +61,14 @@ export function CodeModeSessionSwitcher({
     queryKey: queryKeys.codeSessions(projectPath ?? ""),
   });
 
-  const chats = (data?.sessions ?? []).map((session) => ({
-    path: buildChatPath(session.profileId, session.id),
-    title: codeSessionTitle(session),
-  }));
+  const grouped = useCodeGroups();
+
+  const chats = sessionsInSidebarOrder(data?.sessions ?? [], grouped).map(
+    (session) => ({
+      path: buildChatPath(session.profileId, session.id),
+      title: codeSessionTitle(session),
+    })
+  );
 
   // Empty too when a refresh took the picked chat off the list.
   const pickedChat = chats.find((chat) => chat.path === picked);
