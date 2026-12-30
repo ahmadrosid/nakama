@@ -112,6 +112,13 @@ test("an unavailable provider keeps its technical error under Details", async ()
 
     expect(details?.textContent).toContain(`DeepSeek V4.1 Flash: ${error}`);
 
+    // The error opens right after Details, before the card's actions.
+    const cardText = container.textContent ?? "";
+    expect(cardText.indexOf(error)).toBeGreaterThan(
+      cardText.indexOf("Details")
+    );
+    expect(cardText.indexOf(error)).toBeLessThan(cardText.indexOf("Retry"));
+
     await act(async () => toggle?.click());
     expect(container.textContent).not.toContain(error);
     expect(onRetry).not.toHaveBeenCalled();
