@@ -6,6 +6,7 @@ export interface RoleOption {
   source?: string;
 }
 
+// oxlint-disable-next-line react-doctor/only-export-components -- The enterprise build imports it from this file.
 export const BUILT_IN_ROLES: readonly RoleOption[] = [
   { hint: "Manages members and settings", id: "admin", name: "Admin" },
   { hint: "Chats and uses agents", id: "member", name: "Member" },

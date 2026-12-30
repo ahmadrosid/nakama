@@ -18,13 +18,13 @@ import { PULL_REQUEST_STATES } from "@/lib/code-mode";
 import { PAGE_PATHS } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query-keys";
 import { Avatar } from "@/pages/CodeGithubParts";
-import { StateIcon, verdict } from "@/pages/CodePullRequestMergeCard";
+import { StateIcon } from "@/pages/CodePullRequestMergeCard";
 import { Changes } from "@/pages/CodePullRequestsList";
 import {
   ChatStatusRow,
   ChatStatusSection,
 } from "@/pages/chat/chat-status-panel";
-import { pollInterval } from "@/pages/code-pull-request.shared";
+import { pollInterval, verdict } from "@/pages/code-pull-request.shared";
 
 const PULL_REQUEST_LINK = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/;
 

@@ -170,6 +170,72 @@ export function plural(count: number, text: string) {
   return `${count} ${text}${count === 1 ? "" : "s"}`;
 }
 
+export type CheckState = CodePullRequestCheck["state"] | "waiting";
+
+interface Verdict {
+  ready?: boolean;
+  state: CheckState;
+  text: string;
+}
+
+export function countChecks(
+  { checks, hiddenCheckStates }: CodePullRequestDetail,
+  ...states: CheckState[]
+) {
+  return states.reduce(
+    (total, state) =>
+      total +
+      (state === "waiting" ? 0 : (hiddenCheckStates[state] ?? 0)) +
+      checks.filter((check) => check.state === state).length,
+    0
+  );
+}
+
+export function verdict(pullRequest: CodePullRequestDetail): Verdict {
+  const { base, isDraft, mergeStatus, reviewers } = pullRequest;
+
+  if (isDraft) {
+    return { state: "skipped", text: "Still a draft" };
+  }
+
+  if (mergeStatus === "conflicts") {
+    return { state: "failure", text: `Conflicts with ${base}` };
+  }
+
+  if (mergeStatus === "unknown") {
+    return { state: "waiting", text: "Checking merge status" };
+  }
+
+  const failed = countChecks(pullRequest, "failure");
+
+  if (failed > 0) {
+    return {
+      state: "failure",
+      text: `${plural(failed, "check")} failed`,
+    };
+  }
+
+  if (reviewers.some(({ state }) => state === "changes-requested")) {
+    return { state: "failure", text: "Changes requested" };
+  }
+
+  if (countChecks(pullRequest, "running", "pending") > 0) {
+    return { state: "running", text: "Checks are running" };
+  }
+
+  if (mergeStatus === "blocked") {
+    return { state: "failure", text: "Merge is blocked" };
+  }
+
+  if (mergeStatus === "behind") {
+    return { state: "failure", text: `Behind ${base}` };
+  }
+
+  return mergeStatus === "unstable"
+    ? { state: "cancelled", text: "Some checks did not pass" }
+    : { ready: true, state: "success", text: "Ready to merge" };
+}
+
 export function requireReady(
   queryKey: readonly unknown[],
   status: string,
