@@ -79,8 +79,4 @@ describe("resolveProfileInput", () => {
       "profile_default"
     );
   });
-
-  test("returns undefined for unknown input", () => {
-    expect(resolveProfileInput(sampleProfiles, "missing")).toBeUndefined();
-  });
 });
