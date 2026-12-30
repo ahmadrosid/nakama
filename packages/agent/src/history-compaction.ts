@@ -1,9 +1,11 @@
 import type {
+  ChatCompletionResult,
   ChatMessage,
   CompactionResponse,
   LlmToolDefinition,
   ProviderClient,
   ProviderName,
+  ToolContext,
 } from "@nakama/core";
 import {
   estimateUserContentTokens,
@@ -93,6 +95,8 @@ export interface CompactHistoryInput {
   force?: boolean;
   history: ChatMessage[];
   provider: ProviderClient;
+  /** The organization's monthly quota, which also pays for the summary. */
+  quota?: Pick<ToolContext, "assertCanStartLlmTurn" | "recordTurnUsage">;
   signal?: AbortSignal;
   systemPrompt: string;
   tools?: LlmToolDefinition[];
@@ -515,14 +519,45 @@ export async function compactHistory(
   const previousSummary = findPreviousSummary(head);
   const compactionPrompt = buildCompactionPrompt(previousSummary);
 
-  const result = await input.provider.generateChat({
-    messages: [
-      ...stripImagesForCompaction(head),
-      { content: compactionPrompt, role: "user" },
-    ],
-    signal: input.signal,
-    system: COMPACTION_SYSTEM,
-  });
+  const messages: ChatMessage[] = [
+    ...stripImagesForCompaction(head),
+    { content: compactionPrompt, role: "user" },
+  ];
+
+  const releaseReservation = await input.quota?.assertCanStartLlmTurn?.(
+    estimateHistoryTokens(
+      messages,
+      COMPACTION_SYSTEM,
+      undefined,
+      replaysThinking
+    ) + input.compaction.maxOutputTokens
+  );
+
+  let result: ChatCompletionResult;
+
+  try {
+    result = await input.provider.generateChat({
+      messages,
+      signal: input.signal,
+      system: COMPACTION_SYSTEM,
+    });
+
+    try {
+      // The user did not send a message for this call, so it is not a turn.
+      input.quota?.recordTurnUsage?.({
+        estimated: Boolean(result.usage?.estimated ?? !result.usage),
+        inputTokens: result.usage?.inputTokens ?? 0,
+        outputTokens: result.usage?.outputTokens ?? 0,
+        turns: 0,
+      });
+    } catch {
+      // never let accounting break a turn
+    }
+  } finally {
+    await releaseReservation?.().catch(() => {
+      // Safe to drop: a hold that is not released stops counting after an hour.
+    });
+  }
 
   const summary =
     result.content.trim() || result.assistantMessage.content.trim();

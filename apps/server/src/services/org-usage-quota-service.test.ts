@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createAgentChatSession } from "@nakama/agent";
+import type { ChatCompletionResult, ChatMessage } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import { OrgUsageQuotaService } from "./org-usage-quota-service";
 
@@ -19,6 +20,88 @@ async function tokenLimitedOrg(orgId: string, now?: () => Date) {
 }
 
 const quotaReached = { status: 429 };
+
+/** Each turn is about 8,000 tokens. Compaction starts at 32,000 of 40,000. */
+async function longChat(
+  orgId: string,
+  input: {
+    summarize?: () => Promise<ChatCompletionResult>;
+    turns: number;
+    usedTokens?: number;
+  }
+) {
+  const { db, quota } = await tokenLimitedOrg(orgId);
+  const calls = { chat: 0, summary: 0 };
+
+  if (input.usedTokens) {
+    await db.incrementLlmTurnUsage(orgId, {
+      estimated: false,
+      inputTokens: input.usedTokens,
+      outputTokens: 0,
+      turns: 0,
+    });
+  }
+
+  const reply = (
+    content: string,
+    inputTokens: number,
+    outputTokens: number
+  ): ChatCompletionResult => ({
+    assistantMessage: { content, role: "assistant" },
+    content,
+    toolCalls: [],
+    usage: {
+      inputTokens,
+      outputTokens,
+      totalTokens: inputTokens + outputTokens,
+    },
+  });
+
+  const initialHistory = Array.from(
+    { length: input.turns },
+    (_, index): ChatMessage[] => [
+      { content: `${index}${"x".repeat(8000 * 4)}`, role: "user" },
+      { content: `answer ${index}`, role: "assistant" },
+    ]
+  ).flat();
+
+  const session = createAgentChatSession(
+    {
+      provider: {
+        // Only the summary uses generateChat when the turn is streamed.
+        generateChat: () => {
+          calls.summary += 1;
+
+          return (
+            input.summarize?.() ??
+            Promise.resolve(reply("summary", 30_000, 500))
+          );
+        },
+        generateText: () => Promise.resolve({ content: "" }),
+        name: "openai",
+        streamChat: () => {
+          calls.chat += 1;
+
+          return Promise.resolve(reply("reply", 9000, 100));
+        },
+      },
+      tools: [],
+    },
+    {
+      compaction: { contextWindow: 40_000, maxOutputTokens: 8000 },
+      initialHistory,
+      toolContext: {
+        assertCanStartLlmTurn: (reservedTokens) =>
+          quota.assertCanStartLlmTurn(orgId, reservedTokens),
+        recordTurnUsage: (turn) => {
+          void db.incrementLlmTurnUsage(orgId, turn);
+        },
+      },
+    }
+  );
+
+  return { calls, initialHistory, quota, session };
+}
 
 describe("OrgUsageQuotaService", () => {
   test("atomically reserves a limited monthly turn exactly once", async () => {
@@ -244,5 +327,98 @@ describe("OrgUsageQuotaService", () => {
 
     now = new Date("2026-03-01T11:00:01.000Z");
     await quota.assertCanStartLlmTurn("org_stale", 200_000);
+  });
+
+  test("an automatic summary adds its tokens and no turn", async () => {
+    const { calls, quota, session } = await longChat("org_auto", { turns: 4 });
+
+    await session.sendStream("next", { onChunk() {} });
+
+    expect(calls).toEqual({ chat: 1, summary: 1 });
+    expect(await quota.getStatus("org_auto")).toMatchObject({
+      tokens: 30_500 + 9100,
+      turns: 1,
+    });
+  });
+
+  test("a manual summary adds its tokens and no turn", async () => {
+    const { quota, session } = await longChat("org_manual", { turns: 3 });
+
+    const result = await session.compact({ force: true });
+
+    expect(result.action).toBe("summarized");
+    expect(await quota.getStatus("org_manual")).toMatchObject({
+      tokens: 30_500,
+      turns: 0,
+    });
+  });
+
+  test("a manual summary does not start when the quota is reached", async () => {
+    const { calls, initialHistory, session } = await longChat("org_used", {
+      turns: 3,
+      usedTokens: 500_000,
+    });
+
+    await expect(session.compact({ force: true })).rejects.toMatchObject(
+      quotaReached
+    );
+    expect(calls.summary).toBe(0);
+    expect(session.getHistory()).toEqual(initialHistory);
+  });
+
+  // 4 turns still fit the window and 6 do not.
+  for (const turns of [4, 6]) {
+    test(`a chat of ${turns} turns reports the quota when it is reached`, async () => {
+      const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+
+      try {
+        const { calls, session } = await longChat(`org_full_${turns}`, {
+          turns,
+          usedTokens: 500_000,
+        });
+
+        await expect(
+          session.sendStream("next", { onChunk() {} })
+        ).rejects.toMatchObject(quotaReached);
+        expect(calls).toEqual({ chat: 0, summary: 0 });
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  }
+
+  test("a summary that fails gives its reservation back", async () => {
+    const failure = new Error("summary call failed");
+
+    const { calls, quota, session } = await longChat("org_failed_summary", {
+      summarize: () => Promise.reject(failure),
+      turns: 3,
+    });
+
+    await expect(session.compact({ force: true })).rejects.toBe(failure);
+    expect(calls.summary).toBe(1);
+    await quota.assertCanStartLlmTurn("org_failed_summary", 500_000);
+  });
+
+  test("a stopped summary gives its reservation back", async () => {
+    const controller = new AbortController();
+
+    const { quota, session } = await longChat("org_stopped", {
+      summarize: () => {
+        controller.abort();
+
+        return Promise.reject(controller.signal.reason);
+      },
+      turns: 4,
+    });
+
+    await expect(
+      session.sendStream(
+        "next",
+        { onChunk() {} },
+        { signal: controller.signal }
+      )
+    ).rejects.toThrow();
+    await quota.assertCanStartLlmTurn("org_stopped", 500_000);
   });
 });

@@ -470,6 +470,7 @@ export function createAgentChatSession(
       force,
       history: compacted,
       provider: dependencies.provider,
+      quota: options.toolContext,
       signal,
       systemPrompt,
       tools: llmTools,
@@ -544,6 +545,12 @@ export function createAgentChatSession(
       // Compaction starts before the window is full, to leave room for the
       // reply. Only a prompt that fills the whole window cannot be sent.
       if (usage && usage.usedTokens >= usage.contextWindow) {
+        // A shorter chat or a larger model does not help when the quota is
+        // used up, so the user sees that reason.
+        if (error instanceof NakamaApiError && error.status === 429) {
+          throw error;
+        }
+
         throw Object.assign(contextTooLongError(), { cause: error });
       }
 

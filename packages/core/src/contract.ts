@@ -4772,6 +4772,8 @@ export interface ToolContext {
     estimated: boolean;
     inputTokens: number;
     outputTokens: number;
+    /** Counts as one turn when not set. */
+    turns?: number;
   }) => void;
   searchKnowledge?: (input: {
     query: string;

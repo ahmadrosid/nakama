@@ -721,6 +721,95 @@ describe("session routes are scoped to the caller's active org", () => {
     }
   });
 
+  test("a compaction adds its tokens to the monthly quota, and stops when it is reached", async () => {
+    const { app, databaseAdapter, victimSessionId } = await createScenario();
+    const organization = await databaseAdapter.getOrganizationById(VICTIM_ORG);
+
+    if (!organization) {
+      throw new Error("The test organization is missing.");
+    }
+
+    await databaseAdapter.upsertOrganization({
+      ...organization,
+      monthlyLlmTokenLimit: 1_000_000,
+    });
+
+    await databaseAdapter.replaceMessagesForSession(
+      victimSessionId,
+      ["one", "two", "three"].flatMap((content, turn) =>
+        (["user", "assistant"] as const).map((role, index) => ({
+          createdAt: "2026-08-19T10:00:00.000Z",
+          id: `msg_${turn}_${role}`,
+          payload: { content, role },
+          seq: turn * 2 + index,
+          sessionId: victimSessionId,
+        }))
+      )
+    );
+
+    const victim = await loginUserSession(
+      app,
+      "victim@example.com",
+      PASSWORD,
+      VICTIM_ORG
+    );
+
+    using modelFetch = spyOn(globalThis, "fetch").mockImplementation(
+      asTestFetch(async () =>
+        Response.json({
+          choices: [
+            {
+              finish_reason: "stop",
+              index: 0,
+              message: { content: "summary", role: "assistant" },
+            },
+          ],
+          created: 1,
+          id: "chatcmpl_1",
+          model: "chat-model",
+          object: "chat.completion",
+          usage: {
+            completion_tokens: 34,
+            prompt_tokens: 1200,
+            total_tokens: 1234,
+          },
+        })
+      )
+    );
+
+    const compact = () =>
+      app.fetch(
+        new Request(
+          `http://localhost:4310/v1/sessions/${victimSessionId}/compact`,
+          {
+            body: JSON.stringify({ force: true }),
+            headers: {
+              ...victim.headers({ "Content-Type": "application/json" }),
+              "X-CSRF-Token": victim.csrfToken,
+            },
+            method: "POST",
+          }
+        )
+      );
+
+    const response = await compact();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ action: "summarized" });
+    expect(modelFetch).toHaveBeenCalledTimes(1);
+    expect(await databaseAdapter.listLlmTurnUsage(VICTIM_ORG)).toMatchObject([
+      { inputTokens: 1200, outputTokens: 34, turns: 0 },
+    ]);
+
+    await databaseAdapter.incrementLlmTurnUsage(VICTIM_ORG, {
+      estimated: false,
+      inputTokens: 1_000_000,
+      outputTokens: 0,
+    });
+
+    expect((await compact()).status).toBe(429);
+    expect(modelFetch).toHaveBeenCalledTimes(1);
+  });
+
   test("the owning org reads one session's summary", async () => {
     const { app, victimSessionId } = await createScenario();
 
