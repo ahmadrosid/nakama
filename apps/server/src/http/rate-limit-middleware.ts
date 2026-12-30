@@ -92,6 +92,12 @@ export function clientAddress(
   return c.env?.server?.requestIP?.(c.req.raw)?.address ?? null;
 }
 
+export function readPositiveEnv(name: string): number | undefined {
+  const parsed = Number(process.env[name]);
+
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
 export function createRateLimitMiddleware(
   options: RateLimitOptions = {}
 ): MiddlewareHandler<AppEnv> {
