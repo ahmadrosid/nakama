@@ -126,22 +126,34 @@ describe("thinking provider options", () => {
     expect(events).toEqual(["thinking:trace ", "chunk:Answer"]);
   });
 
-  test("disables thinking for multimodal turns", async () => {
+  test.each([
+    ["an image", { images: [{ data: "aGVsbG8=", mediaType: "image/png" }] }],
+    [
+      "a document",
+      {
+        documents: [
+          {
+            data: "aGVsbG8=",
+            filename: "notes.md",
+            mediaType: "text/markdown",
+          },
+        ],
+      },
+    ],
+  ])("keeps thinking on when the chat has %s", async (_name, attachments) => {
     const provider = createCapturingProvider(textReply("Seen"));
+    const thinking = { effort: "medium", enabled: true } as const;
 
     const session = createAgentChatSession(
-      {
-        chatOptions: { thinking: { effort: "medium", enabled: true } },
-        provider,
-      },
+      { chatOptions: { thinking }, provider },
       { enableToolLoop: false }
     );
 
-    await session.send({
-      images: [{ data: "aGVsbG8=", mediaType: "image/png" }],
-      message: "describe",
-    });
+    await session.send({ ...attachments, message: "describe" });
+    expect(provider.lastInput?.providerOptions).toEqual({ thinking });
 
-    expect(provider.lastInput?.providerOptions).toBeUndefined();
+    // The attachment is now only in the history.
+    await session.send("and now?");
+    expect(provider.lastInput?.providerOptions).toEqual({ thinking });
   });
 });
