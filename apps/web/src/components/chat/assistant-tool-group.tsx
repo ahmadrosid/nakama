@@ -145,7 +145,15 @@ export function AssistantTurnSegmentView({
       className="mr-0 ml-0 max-w-full items-start justify-start"
       from="assistant"
     >
-      <MessageContent className="ml-0 w-full max-w-full gap-1 group-[.is-user]:ml-0">
+      <MessageContent
+        className={cn(
+          "ml-0 w-full max-w-full gap-1 group-[.is-user]:ml-0",
+          // On a phone the reply is a bubble.
+          segment.message.content &&
+            !segment.message.failed &&
+            "max-sm:w-fit max-sm:rounded-[1.375rem] max-sm:bg-muted max-sm:px-4 max-sm:py-2.5 max-sm:text-base"
+        )}
+      >
         {showThinking && segment.thinking ? (
           <ThinkingBlock message={segment.thinking} />
         ) : null}

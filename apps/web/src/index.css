@@ -624,6 +624,33 @@
     opacity: 1 !important;
   }
 
+  /* Phone: the unused composer is one row, with the text between the buttons. */
+  @media (width < 40rem) {
+    [data-composer-resting]
+      [data-slot="input-group"]:not(:has(> [data-align="block-start"])) {
+      display: grid !important;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 0.25rem !important;
+      padding: 0.3125rem !important;
+
+      > [data-align="block-end"] {
+        display: contents !important;
+      }
+
+      [data-slot="input-group-control"] {
+        margin-block: 0.625rem;
+      }
+
+      [aria-label="Composer options"] {
+        order: -1;
+      }
+
+      [data-composer-model] {
+        display: none !important;
+      }
+    }
+  }
+
   .type-brand {
     @apply text-base font-semibold tracking-tight text-foreground;
   }

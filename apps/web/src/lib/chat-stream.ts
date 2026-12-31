@@ -1204,7 +1204,7 @@ export const composerInputGroupClass =
 
 /** The text, and one row of controls under it. */
 export const composerShellClass =
-  "[&_[data-slot=input-group]]:h-auto [&_[data-slot=input-group]]:flex-col [&_[data-slot=input-group]]:items-stretch [&_[data-slot=input-group]]:gap-2 [&_[data-slot=input-group]]:rounded-xl [&_[data-slot=input-group]]:border [&_[data-slot=input-group]]:border-border [&_[data-slot=input-group]]:p-1.5 [&_[data-slot=input-group]]:pt-3 [&_[data-slot=input-group]]:transition-[box-shadow,border-color]";
+  "[&_[data-slot=input-group]]:h-auto [&_[data-slot=input-group]]:flex-col [&_[data-slot=input-group]]:items-stretch [&_[data-slot=input-group]]:gap-2 [&_[data-slot=input-group]]:rounded-xl [&_[data-slot=input-group]]:border [&_[data-slot=input-group]]:border-border [&_[data-slot=input-group]]:p-1.5 [&_[data-slot=input-group]]:pt-3 [&_[data-slot=input-group]]:transition-[box-shadow,border-color] max-sm:[&_[data-slot=input-group]]:gap-3 max-sm:[&_[data-slot=input-group]]:rounded-[1.75rem] max-sm:[&_[data-slot=input-group]]:p-1.25 max-sm:[&_[data-slot=input-group]]:pt-3.5";
 
 export const composerShellCompactClass =
   "[&_[data-slot=input-group]]:h-auto [&_[data-slot=input-group]]:flex-col [&_[data-slot=input-group]]:items-stretch [&_[data-slot=input-group]]:gap-0 [&_[data-slot=input-group]]:rounded-xl [&_[data-slot=input-group]]:border-border [&_[data-slot=input-group]]:p-2.5 [&_[data-slot=input-group]]:shadow-xs [&_[data-slot=input-group]]:transition-[box-shadow,border-color]";

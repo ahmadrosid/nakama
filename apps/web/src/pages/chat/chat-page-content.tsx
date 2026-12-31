@@ -61,6 +61,7 @@ import { BrowserLiveViewPanelBridge } from "@/components/chat/browser-live-view-
 import { ChatCognitoControl } from "@/components/chat/chat-cognito-control";
 import { ChatComposer, RetryModelMenu } from "@/components/chat/chat-composer";
 import { ChatMessageList } from "@/components/chat/chat-message-list";
+import { ChatProfileSwitcher } from "@/components/chat/chat-profile-switcher";
 import {
   useOpenSimulatorForAgent,
   useShowSimulatorPanel,
@@ -93,6 +94,7 @@ import {
 } from "@/pages/chat/chat-page.shared";
 import {
   ChatPageColumn,
+  ChatPhoneHeader,
   ChatSessionBar,
   ChatWelcome,
   NewChatTopBar,
@@ -100,6 +102,7 @@ import {
 import {
   ChatStatusArtifactOpener,
   ChatStatusButton,
+  ChatStatusMenuItem,
   ChatStatusProvider,
   ChatStatusShortcut,
 } from "@/pages/chat/chat-status-panel";
@@ -213,6 +216,20 @@ export function ChatPageContent({
         {extra}
       </div>
     ) : null;
+
+  const modelLabel = renderModelLabel(currentModelSelection);
+
+  const phoneSwitcher = (
+    <ChatProfileSwitcher
+      activeProfile={activeProfile}
+      disabled={busy}
+      modelLabel={modelLabel}
+      onProfileSwitch={handleProfileSwitch}
+      profileId={profileId}
+      profiles={profiles}
+      variant="header"
+    />
+  );
 
   const plan = useCodePlanProps(state);
 
@@ -332,12 +349,17 @@ export function ChatPageContent({
           }
         />
         <ChatPageColumn centered>
-          {cognitoControl("sm:hidden")}
-          <div className="mx-auto mb-12 flex w-full max-w-3xl flex-col gap-1">
+          {cognitoLocked ? null : (
+            <ChatPhoneHeader switcher={phoneSwitcher}>
+              {cognitoToggle}
+            </ChatPhoneHeader>
+          )}
+          <div className="mx-auto mb-12 flex w-full max-w-3xl flex-col gap-1 max-sm:mb-0 max-sm:min-h-0 max-sm:flex-1 max-sm:justify-center max-sm:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
             <EmptyChatBody onboarding={onboarding}>
               <ChatWelcome
                 cognito={cognito}
                 onProfileSwitch={handleProfileSwitch}
+                onSend={(text) => void submitComposer(text, [])}
                 profile={activeProfile}
                 profileId={profileId}
                 profileSwitchDisabled={busy}
@@ -353,10 +375,13 @@ export function ChatPageContent({
     <ChatConversation
       below={below}
       codePanelTabs={codePanelTabs}
-      // The session bar is hidden on phones, so the status button sits here.
-      cognitoControl={cognitoControl("sm:hidden", <ChatStatusButton />)}
+      // A side chat has no header, so its status button sits here on phones.
+      cognitoControl={
+        cognitoLocked ? cognitoControl("sm:hidden", <ChatStatusButton />) : null
+      }
       cognitoToggle={cognitoToggle}
       composer={composer}
+      phoneSwitcher={phoneSwitcher}
       plan={plan}
       showSessionBar={!cognitoLocked}
       showUsage={showUsage}
@@ -565,6 +590,7 @@ function ChatConversation({
   cognitoControl,
   cognitoToggle,
   composer,
+  phoneSwitcher,
   plan,
   showSessionBar,
   showUsage,
@@ -576,6 +602,7 @@ function ChatConversation({
   cognitoControl: ReactNode;
   cognitoToggle: ReactNode;
   composer: ReactNode;
+  phoneSwitcher: ReactNode;
   plan: CodePlanProps;
   showSessionBar: boolean;
   showUsage: boolean;
@@ -701,6 +728,9 @@ function ChatConversation({
               }
               activity={agentActivity}
               cognito={cognito}
+              phoneActions={cognitoToggle}
+              phoneMenu={<ChatStatusMenuItem />}
+              phoneSwitcher={phoneSwitcher}
               profile={activeProfile}
               profileId={profileId}
               sessionId={session.id}
@@ -710,6 +740,9 @@ function ChatConversation({
               its session arrives. */}
           {!session && showSessionBar && messages.length > 0 ? (
             <div className="-mx-6 shrink-0">
+              <ChatPhoneHeader switcher={phoneSwitcher}>
+                {cognitoToggle}
+              </ChatPhoneHeader>
               <NewChatTopBar toggle={cognitoToggle} />
             </div>
           ) : null}

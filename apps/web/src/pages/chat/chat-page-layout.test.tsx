@@ -153,3 +153,44 @@ test("only the dots open the chat menu, not the title", async () => {
     await waitFor(() => document.querySelector('[role="menu"]'))
   ).not.toBeNull();
 });
+
+/** The app header, which takes the chat's controls on a phone. */
+function headerSlot() {
+  const slot = document.createElement("div");
+  slot.setAttribute("data-page-header-actions", "");
+  document.body.append(slot);
+  cleanups.push(() => slot.remove());
+
+  return slot;
+}
+
+test("the app header gets a new chat link and the chat menu on a phone", async () => {
+  const slot = headerSlot();
+  await renderBar(summaryFor("Weekly stock count"));
+
+  expect(
+    slot.querySelector('[aria-label="New chat"]')?.getAttribute("href")
+  ).toContain("/chat");
+
+  const menu = slot.querySelector<HTMLElement>(
+    '[aria-label="More chat actions"]'
+  );
+
+  await act(async () => menu?.click());
+
+  const items = await waitFor(() => {
+    const found = [...document.querySelectorAll('[role="menuitem"]')];
+
+    return found.length > 0 ? found : null;
+  });
+
+  expect(items.map((item) => item.textContent)).toContain("Rename");
+});
+
+test("Code mode leaves the app header as it is", async () => {
+  const slot = headerSlot();
+  codeMode();
+  await renderBar(summaryFor("Fix the build"));
+
+  expect(slot.childElementCount).toBe(0);
+});

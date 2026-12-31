@@ -353,6 +353,41 @@ function ChatComposerBarePrompt({
   skillPickerKey: string;
 }) {
   const [dictationActive, setDictationActive] = useState(false);
+  const { value } = usePromptInputController().textInput;
+  const { prefix } = useContext(CommandPrefixContext);
+  const composerRef = useRef<HTMLDivElement>(null);
+  const [touched, setTouched] = useState(false);
+
+  // On a phone the empty composer is one row until it is used. A tap in one of
+  // its menus, which are outside the page, keeps it open.
+  useEffect(() => {
+    if (!touched) {
+      return;
+    }
+
+    const onPointerDown = ({ target }: PointerEvent) => {
+      if (
+        target instanceof Element &&
+        target.closest("[data-app-shell-content]") &&
+        !composerRef.current?.contains(target)
+      ) {
+        setTouched(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", onPointerDown);
+
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [touched]);
+
+  const resting = !(
+    isMinimal ||
+    touched ||
+    value ||
+    prefix ||
+    dictationActive ||
+    fullProps?.permission
+  );
 
   return (
     <>
@@ -361,84 +396,93 @@ function ChatComposerBarePrompt({
         headerNotice={headerNotice}
         showTips={showTips}
       />
-      <PromptInput
-        accept={isMinimal ? undefined : ALL_ATTACHMENT_ACCEPT}
-        className={isMinimal ? composerShellCompactClass : composerShellClass}
-        inputGroupClassName={composerInputGroupClass}
-        maxFileSize={isMinimal ? undefined : MAX_IMAGE_BYTES}
-        maxFiles={isMinimal ? undefined : MAX_FOLDER_FILES}
-        multiple={!isMinimal}
-        onError={
-          isMinimal
-            ? undefined
-            : (attachmentErr) => setAttachmentError(attachmentErr.message)
-        }
-        onSubmit={({ text, files }) => {
-          if (dictationActive) {
-            return;
-          }
-
-          setAttachmentError(null);
-          onSubmit(text.trim(), files);
-        }}
-        prepareFiles={isMinimal ? undefined : prepareChatUploadFiles}
-        rimActive={busy}
+      <div
+        className="contents"
+        data-composer-resting={resting || undefined}
+        onFocus={() => setTouched(true)}
+        ref={composerRef}
       >
-        {isMinimal ? null : <ChatAttachmentHeader />}
-        <PromptInputBody>
-          <ChatComposerTextarea
-            availableSkills={availableSkills}
-            className={isMinimal ? MINIMAL_TEXTAREA_CLASS : FULL_TEXTAREA_CLASS}
-            disabled={disabled}
-            key={skillPickerKey}
-            longPasteWordThreshold={
-              isMinimal ? undefined : LONG_PASTE_WORD_THRESHOLD
-            }
-            onAddCommand={onAddCommand}
-            placeholder={placeholder}
-          />
-        </PromptInputBody>
-        <PromptInputFooter
-          className={cn(
-            "w-full border-0 px-0 py-0",
+        <PromptInput
+          accept={isMinimal ? undefined : ALL_ATTACHMENT_ACCEPT}
+          className={isMinimal ? composerShellCompactClass : composerShellClass}
+          inputGroupClassName={composerInputGroupClass}
+          maxFileSize={isMinimal ? undefined : MAX_IMAGE_BYTES}
+          maxFiles={isMinimal ? undefined : MAX_FOLDER_FILES}
+          multiple={!isMinimal}
+          onError={
             isMinimal
-              ? "justify-end pt-1.5"
-              : "flex-nowrap items-center gap-1 font-normal",
-            footerClassName
-          )}
-        >
-          {isMinimal || !fullProps ? (
-            <div className="ml-auto flex shrink-0 items-center gap-1.5">
-              <ChatDictationButton
-                disabled={disabled}
-                onActiveChange={setDictationActive}
-              />
+              ? undefined
+              : (attachmentErr) => setAttachmentError(attachmentErr.message)
+          }
+          onSubmit={({ text, files }) => {
+            if (dictationActive) {
+              return;
+            }
 
-              {dictationActive && !canStop ? null : (
-                <ChatComposerSubmitButton
-                  busy={busy}
-                  canStop={canStop}
-                  chatStatus={chatStatus}
-                  dictationActive={dictationActive}
-                  disabled={disabled}
-                  onStop={onStop}
-                />
-              )}
-            </div>
-          ) : (
-            <ChatComposerFullFooter
-              busy={busy}
-              canStop={canStop}
-              chatStatus={chatStatus}
-              dictationActive={dictationActive}
+            setAttachmentError(null);
+            onSubmit(text.trim(), files);
+          }}
+          prepareFiles={isMinimal ? undefined : prepareChatUploadFiles}
+          rimActive={busy}
+        >
+          {isMinimal ? null : <ChatAttachmentHeader />}
+          <PromptInputBody>
+            <ChatComposerTextarea
+              availableSkills={availableSkills}
+              className={
+                isMinimal ? MINIMAL_TEXTAREA_CLASS : FULL_TEXTAREA_CLASS
+              }
               disabled={disabled}
-              onDictationActiveChange={setDictationActive}
-              onStop={onStop}
-              props={fullProps}
+              key={skillPickerKey}
+              longPasteWordThreshold={
+                isMinimal ? undefined : LONG_PASTE_WORD_THRESHOLD
+              }
+              onAddCommand={onAddCommand}
+              placeholder={placeholder}
             />
-          )}
-        </PromptInputFooter>
-      </PromptInput>
+          </PromptInputBody>
+          <PromptInputFooter
+            className={cn(
+              "w-full border-0 px-0 py-0",
+              isMinimal
+                ? "justify-end pt-1.5"
+                : "flex-nowrap items-center gap-1 font-normal",
+              footerClassName
+            )}
+          >
+            {isMinimal || !fullProps ? (
+              <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                <ChatDictationButton
+                  disabled={disabled}
+                  onActiveChange={setDictationActive}
+                />
+
+                {dictationActive && !canStop ? null : (
+                  <ChatComposerSubmitButton
+                    busy={busy}
+                    canStop={canStop}
+                    chatStatus={chatStatus}
+                    dictationActive={dictationActive}
+                    disabled={disabled}
+                    onStop={onStop}
+                  />
+                )}
+              </div>
+            ) : (
+              <ChatComposerFullFooter
+                busy={busy}
+                canStop={canStop}
+                chatStatus={chatStatus}
+                dictationActive={dictationActive}
+                disabled={disabled}
+                onDictationActiveChange={setDictationActive}
+                onStop={onStop}
+                props={fullProps}
+              />
+            )}
+          </PromptInputFooter>
+        </PromptInput>
+      </div>
     </>
   );
 }
@@ -1925,7 +1969,7 @@ function ChatModelPicker({
   }, [modelPickerOpen, modelList]);
 
   return (
-    <div className="min-w-12 shrink overflow-hidden">
+    <div className="min-w-12 shrink overflow-hidden" data-composer-model="">
       <Popover
         onOpenChange={(open) => {
           if (open) {
@@ -1938,7 +1982,7 @@ function ChatModelPicker({
       >
         <PopoverTrigger
           aria-label="Select model and effort"
-          className="flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-md px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted"
+          className="flex h-7 max-sm:ml-1 max-sm:h-11 max-sm:rounded-full max-sm:bg-muted max-sm:px-4 max-sm:text-[15px] max-w-full items-center gap-1.5 overflow-hidden rounded-md px-2 text-[13px] leading-none transition-[background-color,opacity] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-muted"
           disabled={disabled || !(hasModels || effort)}
           title={triggerLabel}
           type="button"
@@ -2198,7 +2242,7 @@ function ChatComposerModel({
 /** Visible 32px face; ≥40px hit via pseudo. Keep transform in transition for press scale. */
 const composerSubmitButtonClassName = cn(
   composerHitTargetClass,
-  "size-8 shrink-0 rounded-full bg-primary text-primary-foreground shadow-none transition-[color,background-color,transform,opacity] hover:bg-primary/90 active:scale-[0.96] disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 dark:disabled:bg-foreground/10"
+  "size-8 max-sm:size-11 shrink-0 rounded-full bg-primary text-primary-foreground shadow-none transition-[color,background-color,transform,opacity] hover:bg-primary/90 active:scale-[0.96] disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 dark:disabled:bg-foreground/10"
 );
 
 function ChatComposerSubmitButton({
@@ -2249,7 +2293,7 @@ function ChatComposerSubmitButton({
       disabled={disabled || !hasContent}
       status={chatStatus}
     >
-      <ArrowUp02Icon className="size-4" />
+      <ArrowUp02Icon className="size-4 max-sm:size-5.5" />
     </PromptInputSubmit>
   );
 }
@@ -2416,7 +2460,7 @@ function ChatAttachmentButton({
                   aria-label="Add attachment"
                   className={cn(
                     composerIconButtonClass,
-                    "size-8 bg-transparent text-foreground hover:bg-muted"
+                    "size-8 bg-transparent text-foreground hover:bg-muted max-sm:size-11 max-sm:bg-muted"
                   )}
                   disabled={disabled}
                   ref={triggerRef}
@@ -2424,7 +2468,7 @@ function ChatAttachmentButton({
                   type="button"
                   variant="ghost"
                 >
-                  <Add01Icon className="size-4.5" />
+                  <Add01Icon className="size-4.5 max-sm:size-5.5" />
                 </Button>
               }
             />

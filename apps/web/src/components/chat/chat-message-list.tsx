@@ -1477,7 +1477,7 @@ function ChatMessageRow({
     >
       <UserMessageAttachments message={message} />
       {message.content || message.questionnaireAnswers?.length ? (
-        <MessageContent className="ml-auto min-w-0 max-w-full overflow-visible group-[.is-user]:ml-auto group-[.is-user]:rounded-2xl">
+        <MessageContent className="ml-auto min-w-0 max-w-full overflow-visible group-[.is-user]:ml-auto group-[.is-user]:rounded-2xl max-sm:group-[.is-user]:rounded-[1.375rem] max-sm:group-[.is-user]:bg-foreground/10 max-sm:group-[.is-user]:py-2.5 max-sm:text-base">
           <UserMessageContent message={message} />
         </MessageContent>
       ) : null}

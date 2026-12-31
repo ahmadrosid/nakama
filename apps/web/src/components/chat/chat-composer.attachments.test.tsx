@@ -213,7 +213,7 @@ test("a focused composer keeps focus when it mounts again", async () => {
   const { container, root } = renderComposer();
 
   await act(async () => root.render(composerAt("new-chat")));
-  container.querySelector("textarea")?.focus();
+  await act(async () => container.querySelector("textarea")?.focus());
 
   await act(async () => root.render(composerAt("created-chat")));
 
@@ -226,7 +226,7 @@ test("a composer that mounts later does not take focus", async () => {
   const { container, root } = renderComposer();
 
   await act(async () => root.render(composerAt("first")));
-  container.querySelector("textarea")?.focus();
+  await act(async () => container.querySelector("textarea")?.focus());
   await act(async () => root.render(<div />));
   await act(() => Bun.sleep(0));
 
@@ -322,4 +322,21 @@ test("each attached file shows its name and can be removed on its own", async ()
   );
 
   expect(chips()).toEqual(["photo.png", "Pasted text 1,420 words"]);
+});
+
+test("the composer rests until it is used, and rests again after a tap on the page", async () => {
+  const { container, root } = renderComposer();
+  container.setAttribute("data-app-shell-content", "");
+  const textarea = await mount(container, root, false);
+  const resting = () => container.querySelector("[data-composer-resting]");
+
+  expect(resting()).not.toBeNull();
+
+  await act(async () => textarea?.focus());
+  expect(resting()).toBeNull();
+
+  await act(async () =>
+    container.dispatchEvent(new window.Event("pointerdown", { bubbles: true }))
+  );
+  expect(resting()).not.toBeNull();
 });

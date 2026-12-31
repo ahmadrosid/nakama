@@ -4,6 +4,7 @@ import type {
   ProfileSummary,
 } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
+import { DropdownMenuItem } from "@nakama/ui/dropdown-menu";
 import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -427,6 +428,18 @@ export function ChatStatusButton() {
     >
       <LayoutListIcon />
     </Button>
+  );
+}
+
+/** The same panel from the chat menu on a phone. */
+export function ChatStatusMenuItem() {
+  const { toggle } = useChatStatusPanel();
+
+  return (
+    <DropdownMenuItem onClick={() => toggle()}>
+      <LayoutListIcon />
+      Status
+    </DropdownMenuItem>
   );
 }
 

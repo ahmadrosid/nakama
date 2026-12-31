@@ -70,7 +70,7 @@ export function ChatDictationButton({
       aria-label="Dictate with microphone"
       className={cn(
         composerIconButtonClass,
-        "size-8 bg-transparent text-foreground hover:bg-muted"
+        "size-8 bg-transparent text-foreground hover:bg-muted max-sm:size-11"
       )}
       disabled={disabled}
       onClick={() => void recorder.startRecording()}
@@ -80,7 +80,7 @@ export function ChatDictationButton({
       type="button"
       variant="ghost"
     >
-      <Mic01Icon className="size-4" />
+      <Mic01Icon className="size-4 max-sm:size-5.5" />
     </Button>
   );
 }

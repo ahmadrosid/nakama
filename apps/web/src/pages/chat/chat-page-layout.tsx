@@ -15,8 +15,15 @@ import {
   PinIcon,
   PinOffIcon,
 } from "hugeicons-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import {
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { createPortal } from "react-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ChatProfileSwitcher } from "@/components/chat/chat-profile-switcher";
 import type { AgentActivity } from "@/components/moodstone";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
@@ -28,6 +35,7 @@ import { useChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
 import {
   useChatSessionSummary,
   useDeleteSessionMutation,
+  useHistorySessionsQuery,
   useUpdateSessionMutation,
 } from "@/hooks/use-resource-mutations";
 import { useAppMode } from "@/lib/code-mode";
@@ -279,7 +287,7 @@ export function ChatDitherBackground() {
   return (
     <canvas
       aria-hidden
-      className="pointer-events-none absolute inset-0 -z-10 size-full text-foreground opacity-[0.24] [image-rendering:pixelated] dark:opacity-[0.32]"
+      className="pointer-events-none absolute inset-0 -z-10 size-full text-foreground opacity-[0.24] max-sm:hidden [image-rendering:pixelated] dark:opacity-[0.32]"
       ref={canvasRef}
     />
   );
@@ -315,11 +323,55 @@ export function ChatPageColumn({
   );
 }
 
-function greeting(): string {
+function partOfDay(): string {
   const hour = new Date().getHours();
-  const partOfDay = hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
 
-  return `Hi, good ${partOfDay}!`;
+  return hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
+}
+
+/** The first jobs a new agent offers on a phone, which send as they are. */
+const FIRST_JOBS = [
+  "Plan my week with me",
+  "Summarize a file for me",
+  "Remind me every Monday at 9",
+];
+
+/** An agent with no chats yet says hello and offers its first jobs. */
+function FirstChatHello({
+  onSend,
+  profile,
+}: {
+  onSend: (text: string) => void;
+  profile: ProfileSummary;
+}) {
+  return (
+    <div className="mt-auto flex flex-col gap-7 pb-5 sm:hidden">
+      <div className="flex flex-col items-start gap-3">
+        <ProfileAvatar
+          active
+          className="ml-1 size-21 rounded-3xl"
+          profile={profile}
+          size="lg"
+        />
+        <h2 className="rounded-[1.625rem] rounded-tl-lg bg-muted px-5 py-4 font-medium text-2xl leading-snug tracking-tight">
+          Hi, I’m {profile.name}. Give me a first job.
+        </h2>
+      </div>
+      <div className="flex flex-col items-end gap-2">
+        {FIRST_JOBS.map((job) => (
+          <Button
+            className="h-12 rounded-full px-4.5 text-base"
+            key={job}
+            onClick={() => onSend(job)}
+            type="button"
+            variant="outline"
+          >
+            {job}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function ChatWelcome({
@@ -327,6 +379,7 @@ export function ChatWelcome({
   profileId,
   profiles,
   onProfileSwitch,
+  onSend,
   profileSwitchDisabled = false,
   cognito = false,
 }: {
@@ -334,47 +387,123 @@ export function ChatWelcome({
   profileId: string;
   profiles: ProfileSummary[];
   onProfileSwitch: (profileId: string) => void;
+  onSend: (text: string) => void;
   profileSwitchDisabled?: boolean;
   cognito?: boolean;
 }) {
+  // The sidebar's own list, so this adds no request.
+  const history = useHistorySessionsQuery(profileId, undefined, true);
+
+  const firstChat =
+    profile !== undefined &&
+    !(cognito || history.isLoading || history.error) &&
+    history.data.length === 0;
+
+  const time = partOfDay();
+
+  const phoneWelcome = firstChat ? (
+    <FirstChatHello onSend={onSend} profile={profile} />
+  ) : (
+    <div className="my-auto flex flex-col items-center gap-6 px-4 text-center sm:hidden">
+      {profile ? (
+        <ProfileAvatar
+          active
+          className="size-26 rounded-[1.875rem]"
+          profile={profile}
+          size="lg"
+        />
+      ) : null}
+      <h2 className="font-medium text-[1.75rem] leading-tight tracking-tight">
+        {cognito
+          ? "Cognito chat"
+          : `${time[0].toUpperCase()}${time.slice(1)}, how can I help?`}
+      </h2>
+    </div>
+  );
+
   return (
-    <div className="flex flex-col gap-2 px-4 pb-2">
-      {/*
+    <>
+      {phoneWelcome}
+      <div className="flex flex-col gap-2 px-4 pb-2 max-sm:hidden">
+        {/*
         Keyed so React remounts the heading on every switch, which replays the
         entrance animation. Both headings are one line, so nothing moves.
       */}
-      <h2
-        className="fade-in-0 slide-in-from-top-1 type-section-title animate-in text-2xl tracking-tight duration-300 motion-reduce:animate-none"
-        key={welcomeAnimationKey(cognito)}
-      >
-        {cognito ? "Cognito chat" : greeting()}
-      </h2>
-      <div className="flex items-center gap-2 self-start">
-        <span className="type-body text-muted-foreground text-sm">
-          Select agent
-        </span>
-        <ChatProfileSwitcher
-          activeProfile={profile}
-          disabled={profileSwitchDisabled}
-          onProfileSwitch={onProfileSwitch}
-          profileId={profileId}
-          profiles={profiles}
-          variant="prominent"
-        />
+        <h2
+          className="fade-in-0 slide-in-from-top-1 type-section-title animate-in text-2xl tracking-tight duration-300 motion-reduce:animate-none"
+          key={welcomeAnimationKey(cognito)}
+        >
+          {cognito ? "Cognito chat" : `Hi, good ${time}!`}
+        </h2>
+        <div className="flex items-center gap-2 self-start">
+          <span className="type-body text-muted-foreground text-sm">
+            Select agent
+          </span>
+          <ChatProfileSwitcher
+            activeProfile={profile}
+            disabled={profileSwitchDisabled}
+            onProfileSwitch={onProfileSwitch}
+            profileId={profileId}
+            profiles={profiles}
+            variant="prominent"
+          />
+        </div>
       </div>
-    </div>
+    </>
   );
+}
+
+const subscribeToNothing = () => () => undefined;
+
+const readHeaderSlot = () =>
+  document.querySelector("[data-page-header-actions]");
+
+/**
+ * On a phone in agent mode, the app header holds the agent and the chat's
+ * buttons. The header is outside the chat page, so they render into its slot.
+ */
+export function ChatPhoneHeader({
+  children,
+  switcher,
+}: {
+  children?: ReactNode;
+  switcher: ReactNode;
+}) {
+  const { mode } = useAppMode();
+
+  // On the first load the header mounts together with this page, so the slot is
+  // read again after the commit.
+  const slot = useSyncExternalStore(
+    subscribeToNothing,
+    readHeaderSlot,
+    readHeaderSlot
+  );
+
+  return slot && mode !== "code"
+    ? createPortal(
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:hidden">
+          {switcher}
+          <div className="ml-auto flex shrink-0 items-center gap-2 [&_button]:size-12">
+            {children}
+          </div>
+        </div>,
+        slot
+      )
+    : null;
 }
 
 /**
  * Top bar of an open chat: its title, then a menu with rename, pin and delete.
- * Desktop only, because on a phone the app header already shows the title.
+ * The bar is desktop only. On a phone the app header has the same menu.
  * Same height and rule as the attachment panel header, so the two line up.
  */
 export function ChatSessionBar({
   actions,
   activity,
   cognito,
+  phoneActions,
+  phoneMenu,
+  phoneSwitcher,
   profile,
   profileId,
   sessionId,
@@ -382,6 +511,10 @@ export function ChatSessionBar({
   actions?: ReactNode;
   activity?: AgentActivity;
   cognito: boolean;
+  phoneActions?: ReactNode;
+  /** Items at the top of the phone menu. */
+  phoneMenu?: ReactNode;
+  phoneSwitcher?: ReactNode;
   profile?: ProfileSummary;
   profileId: string;
   sessionId: string;
@@ -396,8 +529,77 @@ export function ChatSessionBar({
   const title = summary?.title?.trim() || "New chat";
   const pinned = Boolean(summary?.pinned);
 
+  const menuItems = (
+    <>
+      <DropdownMenuItem
+        onClick={() => setRenameTarget({ id: sessionId, title })}
+      >
+        <PencilEdit02Icon aria-hidden="true" className="size-4" />
+        Rename
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onClick={() =>
+          updateSession.mutate({
+            input: { pinned: !pinned },
+            profileId,
+            sessionId,
+          })
+        }
+      >
+        {pinned ? (
+          <PinOffIcon aria-hidden="true" className="size-4" />
+        ) : (
+          <PinIcon aria-hidden="true" className="size-4" />
+        )}
+        {pinned ? "Unpin" : "Pin"}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        className="text-destructive"
+        onClick={() => setDeleteTarget({ id: sessionId, title })}
+      >
+        <Delete02Icon aria-hidden="true" className="size-4" />
+        Delete
+      </DropdownMenuItem>
+    </>
+  );
+
   return (
     <div className="app-shell-header -mx-6 gap-2 px-4 max-sm:hidden">
+      <ChatPhoneHeader switcher={phoneSwitcher}>
+        {phoneActions}
+        <Button
+          aria-label="New chat"
+          className="size-12 rounded-full"
+          nativeButton={false}
+          render={<Link to={navHrefForPage("chat", profileId)} />}
+          variant="outline"
+        >
+          <PencilEdit02Icon aria-hidden="true" className="size-5.5" />
+        </Button>
+        {cognito ? null : (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  aria-label="More chat actions"
+                  className="size-12 rounded-full"
+                  variant="outline"
+                />
+              }
+            >
+              <MoreHorizontalIcon aria-hidden="true" className="size-5.5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="min-w-48 [&_[data-slot=dropdown-menu-item]]:min-h-11"
+            >
+              {phoneMenu}
+              {menuItems}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </ChatPhoneHeader>
       <div className="flex h-7 min-w-0 flex-1 items-center gap-2">
         {profile && mode !== "code" ? (
           <ProfileAvatar
@@ -429,36 +631,7 @@ export function ChatSessionBar({
                 <MoreHorizontalIcon aria-hidden="true" className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
-                <DropdownMenuItem
-                  onClick={() => setRenameTarget({ id: sessionId, title })}
-                >
-                  <PencilEdit02Icon aria-hidden="true" className="size-4" />
-                  Rename
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() =>
-                    updateSession.mutate({
-                      input: { pinned: !pinned },
-                      profileId,
-                      sessionId,
-                    })
-                  }
-                >
-                  {pinned ? (
-                    <PinOffIcon aria-hidden="true" className="size-4" />
-                  ) : (
-                    <PinIcon aria-hidden="true" className="size-4" />
-                  )}
-                  {pinned ? "Unpin" : "Pin"}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="text-destructive"
-                  onClick={() => setDeleteTarget({ id: sessionId, title })}
-                >
-                  <Delete02Icon aria-hidden="true" className="size-4" />
-                  Delete
-                </DropdownMenuItem>
+                {menuItems}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

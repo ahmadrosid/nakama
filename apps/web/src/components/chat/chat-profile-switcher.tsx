@@ -23,6 +23,7 @@ export function ChatProfileSwitcher({
   profiles,
   activeProfile,
   onProfileSwitch,
+  modelLabel,
   variant = "compact",
   disabled = false,
   className,
@@ -31,7 +32,10 @@ export function ChatProfileSwitcher({
   profiles: ProfileSummary[];
   activeProfile?: ProfileSummary;
   onProfileSwitch: (profileId: string) => void;
-  variant?: "compact" | "prominent";
+  /** Shown below the name in the `header` variant. */
+  modelLabel?: string | null;
+  /** `header` is the pill in the phone chat header. */
+  variant?: "compact" | "header" | "prominent";
   disabled?: boolean;
   className?: string;
 }) {
@@ -45,7 +49,18 @@ export function ChatProfileSwitcher({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          variant === "prominent" ? (
+          variant === "header" ? (
+            <Button
+              aria-label={switchLabel}
+              className={cn(
+                "h-12 min-w-0 shrink gap-2.5 rounded-[1.25rem] py-0 pr-3 pl-1.5",
+                className
+              )}
+              disabled={disabled}
+              type="button"
+              variant="outline"
+            />
+          ) : variant === "prominent" ? (
             <Button
               aria-label={switchLabel}
               className={cn(
@@ -71,7 +86,29 @@ export function ChatProfileSwitcher({
           )
         }
       >
-        {variant === "prominent" ? (
+        {variant === "header" ? (
+          <>
+            {activeProfile ? (
+              <ProfileAvatar
+                active
+                className="size-8.5 rounded-lg outline-0"
+                profile={activeProfile}
+                size="md"
+              />
+            ) : null}
+            <span className="flex min-w-0 flex-col items-start leading-tight">
+              <span className="max-w-full truncate font-semibold text-base">
+                {activeProfile?.name ?? "Select agent"}
+              </span>
+              {modelLabel ? (
+                <span className="max-w-full truncate font-normal text-13 text-muted-foreground leading-4">
+                  {modelLabel}
+                </span>
+              ) : null}
+            </span>
+            <ArrowDown01Icon aria-hidden className="size-4.5 shrink-0" />
+          </>
+        ) : variant === "prominent" ? (
           <>
             {activeProfile ? (
               <ProfileAvatar
