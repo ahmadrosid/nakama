@@ -2,16 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initSoulDirectory, isLegacySoulPlaceholder } from "./init";
+import { initSoulDirectory } from "./init";
 import { loadSoulStack } from "./load";
-
-describe("isLegacySoulPlaceholder", () => {
-  test("detects old scaffold markers", () => {
-    expect(isLegacySoulPlaceholder("# Your Name\n\n[Belief 1]")).toBe(true);
-    expect(isLegacySoulPlaceholder("")).toBe(true);
-    expect(isLegacySoulPlaceholder("   ")).toBe(true);
-  });
-});
 
 describe("initSoulDirectory seeding", () => {
   test("a new memory file holds no text for the model to fill in", async () => {
