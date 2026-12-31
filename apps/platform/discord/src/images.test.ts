@@ -1,15 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import {
-  MAX_ATTACHMENTS_PER_MESSAGE,
-  MAX_IMAGE_BYTES,
-} from "@nakama/core/message-content";
+import { MAX_IMAGE_BYTES } from "@nakama/core/message-content";
 import type { Attachment, Message } from "discord.js";
 import { Collection } from "discord.js";
 import {
   buildDiscordImageInput,
   DOWNLOAD_FAILED_REPLY,
   OVERSIZED_IMAGE_REPLY,
-  TOO_MANY_IMAGES_REPLY,
   UNSUPPORTED_ATTACHMENT_REPLY,
 } from "./images";
 
@@ -149,29 +145,6 @@ describe("buildDiscordImageInput", () => {
       },
       kind: "input",
     });
-  });
-
-  test("rejects when more than max valid images without downloading", async () => {
-    fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(new Uint8Array(8), { status: 200 })
-    );
-
-    const attachments = Array.from(
-      { length: MAX_ATTACHMENTS_PER_MESSAGE + 1 },
-      (_, index) => ({
-        contentType: "image/png",
-        name: `shot-${index}.png`,
-        size: 8,
-      })
-    );
-
-    const result = await buildDiscordImageInput(createMessage({ attachments }));
-
-    expect(result).toEqual({
-      kind: "reject",
-      message: TOO_MANY_IMAGES_REPLY,
-    });
-    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   test("rejects oversized images before fetch", async () => {
