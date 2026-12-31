@@ -42,7 +42,7 @@ bun run --cwd apps/desktop package:linux
 There is no public Linux download or automatic update yet. To build one in CI, select **Actions → Desktop Release → Run workflow → Artifact: linux** and download `nakama-linux-appimage`.
 
 - The app needs GNOME Keyring or KWallet. Electron does not detect the keyring on some desktops, such as Sway or i3. Start the app there with `--password-store=gnome-libsecret`.
-- Where the system blocks unprivileged user namespaces, the AppImage starts without the Chromium sandbox.
+- Where the system blocks unprivileged user namespaces, the AppImage starts without the Chromium sandbox. The launcher tests this with `unshare`, so a system that permits `unshare` but blocks the app can stop the start with `No usable sandbox`. Start the app there with `--no-sandbox`, which turns off the Chromium sandbox.
 
 The build includes Bun, the production server and worker dependencies, and the built web UI. Outputs are in `apps/desktop/dist/electron/`. Local builds are unsigned without signing credentials. macOS targets macOS 15 (Sequoia) or later on Apple Silicon; Windows targets Windows 10 build 19041+ and Windows 11 x64. CI tests the unpacked runtime, not an installed GUI.
 

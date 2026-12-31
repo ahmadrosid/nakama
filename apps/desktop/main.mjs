@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
 import {
   access,
   mkdir,
@@ -10,7 +11,7 @@ import {
 } from "node:fs/promises";
 import { createServer } from "node:net";
 import { userInfo } from "node:os";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, sep } from "node:path";
 import { promisify } from "node:util";
 import {
   app,
@@ -328,15 +329,30 @@ const run = promisify(execFile);
 
 let loginPath;
 
+/** By real path: the temp folder an AppImage mounts in can be a link. */
+function isInsideFolder(file, folder) {
+  try {
+    return realpathSync(file).startsWith(`${realpathSync(folder)}${sep}`);
+  } catch {
+    // A folder that is gone holds nothing.
+    return false;
+  }
+}
+
 /**
  * AppRun puts the AppImage's own folders in these variables, and every child
  * process inherits them: a system program would then load our libraries.
- * APPIMAGE stays, as a restart needs the path of the file itself.
+ * APPIMAGE stays when it is our own file, as a restart needs its path. One
+ * inherited from another app, such as an editor's terminal, goes.
  */
-export function dropAppImagePaths(env) {
-  const appDir = env.APPDIR;
+export function dropAppImagePaths(env, execPath = process.execPath) {
+  const { APPDIR: appDir, APPIMAGE: appImage } = env;
 
-  if (!(env.APPIMAGE && appDir)) {
+  if (!(appDir && isInsideFolder(execPath, appDir))) {
+    delete env.APPIMAGE;
+  }
+
+  if (!(appImage && appDir)) {
     return;
   }
 

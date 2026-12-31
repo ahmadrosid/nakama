@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import type { AcpAgentConfig } from "@nakama/core";
+import type { DatabaseAdapter } from "@nakama/db";
 import { z } from "zod";
 
 /**
@@ -388,6 +389,53 @@ function hostBinaryEnv(
     }
 
     return { [bundled.envName]: installed, PATH: path };
+  }
+}
+
+/**
+ * A profile keeps the full paths of its bundled agent. Those paths move with
+ * the app: an AppImage mounts in a new folder on each start. An agent whose
+ * adapter is gone gets the paths of this server; any other stays as saved.
+ */
+function relocateBundledAgent(agent: AcpAgentConfig): AcpAgentConfig {
+  for (const [index, arg] of agent.args.entries()) {
+    const id = ADAPTER_BINARIES.find(({ pattern }) =>
+      pattern.test(arg)
+    )?.command;
+
+    const bundled = BUNDLED_AGENTS.find((entry) => entry.id === id);
+
+    if (bundled && isAbsolute(arg) && !existsSync(arg)) {
+      const current = resolveBundledAgent(bundled.packageName);
+
+      return {
+        ...agent,
+        args: agent.args.with(index, current.args[0] ?? arg),
+        command:
+          isBareCommand(agent.command) || existsSync(agent.command)
+            ? agent.command
+            : current.command,
+      };
+    }
+  }
+
+  return agent;
+}
+
+/** Runs at startup, before anything starts or shows a saved agent. */
+export async function relocateSavedAcpAgents(
+  db: Pick<DatabaseAdapter, "listProfiles" | "upsertProfile">
+): Promise<void> {
+  for (const profile of await db.listProfiles()) {
+    if (!profile.acpAgent) {
+      continue;
+    }
+
+    const acpAgent = relocateBundledAgent(profile.acpAgent);
+
+    if (acpAgent !== profile.acpAgent) {
+      await db.upsertProfile({ ...profile, acpAgent });
+    }
   }
 }
 

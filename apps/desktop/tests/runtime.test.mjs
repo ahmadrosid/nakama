@@ -148,8 +148,11 @@ test("the server PATH keeps the runtime first and adds login-shell tools", () =>
   ]);
 });
 
-test("child processes do not inherit the AppImage's own folders", () => {
-  const appDir = "/tmp/.mount_NakamaX";
+test("child processes do not inherit the AppImage's own folders", async () => {
+  const appDir = join(root, "mount_NakamaX");
+  const executable = join(appDir, "nakama");
+  await mkdir(appDir);
+  await writeFile(executable, "");
 
   // What AppRun exports, with and without a value from the user's session.
   const env = {
@@ -159,19 +162,31 @@ test("child processes do not inherit the AppImage's own folders", () => {
     GSETTINGS_SCHEMA_DIR: `${appDir}/usr/share/glib-2.0/schemas`,
     HOME: "/home/me",
     LD_LIBRARY_PATH: `${appDir}/usr/lib:/opt/cuda/lib`,
-    PATH: `${appDir}:${appDir}/usr/sbin:/usr/bin:/tmp/.mount_NakamaXtra/bin`,
+    PATH: `${appDir}:${appDir}/usr/sbin:/usr/bin:/tmp/mount_NakamaXtra/bin`,
     XDG_DATA_DIRS: `${appDir}/usr/share/::/usr/local/share/:/usr/share/`,
   };
 
-  dropAppImagePaths(env);
+  const inherited = { ...env };
+  dropAppImagePaths(env, executable);
 
   expect(env).toEqual({
     APPIMAGE: "/home/me/Nakama.AppImage",
     HOME: "/home/me",
     LD_LIBRARY_PATH: "/opt/cuda/lib",
-    PATH: "/usr/bin:/tmp/.mount_NakamaXtra/bin",
+    PATH: "/usr/bin:/tmp/mount_NakamaXtra/bin",
     XDG_DATA_DIRS: "/usr/local/share/:/usr/share/",
   });
+
+  // Nakama runs outside the AppImage that started it, such as an editor: a
+  // restart must not open that app.
+  dropAppImagePaths(inherited, process.execPath);
+  const { APPIMAGE, ...withoutAppImage } = env;
+  expect(inherited).toEqual(withoutAppImage);
+
+  // A terminal in the installed Nakama keeps APPIMAGE but has no APPDIR.
+  const terminal = { APPIMAGE, PATH: "/usr/bin" };
+  dropAppImagePaths(terminal, process.execPath);
+  expect(terminal).toEqual({ PATH: "/usr/bin" });
 
   // Not an AppImage: another program's APPDIR is not ours to touch.
   const other = { APPDIR: "/usr", PATH: "/usr/bin" };
