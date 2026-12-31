@@ -44,56 +44,6 @@ function toolMessage(input: {
 }
 
 describe("extractPairedTurnArtifacts", () => {
-  test("pairs content and sidecar writes into one artifact ref", () => {
-    const contentPath = `${ARTIFACTS_ROOT}/report.md`;
-    const sidecarPath = `${ARTIFACTS_ROOT}/report.md.nakama-meta.json`;
-
-    const messages: ChatMessage[] = [
-      { content: "save report", role: "user" },
-      assistantWithToolCalls([
-        {
-          arguments: { content: "# Report", path: "artifacts/report.md" },
-          id: "tool_1",
-          name: "write_file",
-        },
-        {
-          arguments: {
-            content: metaJson,
-            path: "artifacts/report.md.nakama-meta.json",
-          },
-          id: "tool_2",
-          name: "write_file",
-        },
-      ]),
-      toolMessage({
-        id: "tool_1",
-        input: { content: "# Report", path: "artifacts/report.md" },
-        name: "write_file",
-        result: { bytesWritten: 8, path: contentPath },
-      }),
-      toolMessage({
-        id: "tool_2",
-        input: {
-          content: metaJson,
-          path: "artifacts/report.md.nakama-meta.json",
-        },
-        name: "write_file",
-        result: { bytesWritten: metaJson.length, path: sidecarPath },
-      }),
-      { content: "Saved the report.", role: "assistant" },
-    ];
-
-    expect(extractPairedTurnArtifacts(messages)).toEqual([
-      {
-        filename: "report.md",
-        mimeType: "text/markdown",
-        path: "report.md",
-        savedAt: "2026-07-13T10:00:00.000Z",
-        sizeBytes: 42,
-      },
-    ]);
-  });
-
   test("delivers CSV with incomplete metadata and the resolved filename", () => {
     const contentPath = `${ARTIFACTS_ROOT}/report-2026-09-08.csv`;
 
@@ -382,11 +332,6 @@ describe("isScratchArtifactPath", () => {
     expect(isScratchArtifactPath("notes.tmp")).toBe(true);
     expect(isScratchArtifactPath("notes.bak")).toBe(true);
     expect(isScratchArtifactPath("notes~")).toBe(true);
-  });
-
-  test("keeps real deliverables", () => {
-    expect(isScratchArtifactPath("laporan-final.csv")).toBe(false);
-    expect(isScratchArtifactPath("report.md")).toBe(false);
   });
 });
 

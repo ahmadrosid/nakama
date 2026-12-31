@@ -25,14 +25,8 @@ const LEGACY_SOUL_MARKERS = [
   "[Belief 1]",
 ] as const;
 
-export function isLegacySoulPlaceholder(content: string): boolean {
-  const trimmed = content.trim();
-
-  if (!trimmed) {
-    return true;
-  }
-
-  return LEGACY_SOUL_MARKERS.some((marker) => trimmed.includes(marker));
+function isLegacySoulPlaceholder(content: string): boolean {
+  return LEGACY_SOUL_MARKERS.some((marker) => content.includes(marker));
 }
 
 function shouldSeedSoulFile(

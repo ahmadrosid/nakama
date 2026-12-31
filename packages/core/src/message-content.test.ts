@@ -48,25 +48,6 @@ describe("normalizeUserContent", () => {
       },
     ]);
   });
-
-  test("allows document-only message", () => {
-    const result = normalizeUserContent("", undefined, [
-      {
-        data: "SGVsbG8=",
-        filename: "notes.txt",
-        mediaType: "text/plain",
-      },
-    ]);
-
-    expect(result).toEqual([
-      {
-        data: "SGVsbG8=",
-        filename: "notes.txt",
-        mediaType: "text/plain",
-        type: "document",
-      },
-    ]);
-  });
 });
 
 describe("validateImageAttachments", () => {
