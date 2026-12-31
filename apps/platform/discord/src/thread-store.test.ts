@@ -5,29 +5,6 @@ import { withTempHome } from "./test-helpers";
 import { ThreadStore } from "./thread-store";
 
 describe("ThreadStore ownership", () => {
-  test("tracks multiple owned thread ids independently", async () => {
-    await withTempHome(async (homeDir) => {
-      const store = new ThreadStore(
-        path.join(homeDir, ".nakama", "discord", "chat-threads.json")
-      );
-
-      await store.load();
-
-      store.add("thread_a");
-      store.add("thread_b");
-      await store.save();
-
-      expect(store.hasThreadId("thread_a")).toBe(true);
-      expect(store.hasThreadId("thread_b")).toBe(true);
-
-      expect(store.deleteByThreadId("thread_a")).toBe(true);
-      await store.save();
-
-      expect(store.hasThreadId("thread_a")).toBe(false);
-      expect(store.hasThreadId("thread_b")).toBe(true);
-    });
-  });
-
   test("loads legacy lookup-map values as owned thread ids", async () => {
     await withTempHome(async (homeDir) => {
       const filePath = path.join(

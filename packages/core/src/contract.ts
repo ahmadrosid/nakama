@@ -3917,6 +3917,8 @@ export interface MarketplaceListing {
   agent: MarketplaceAgentContents | null;
   category: string;
   description: string;
+  /** The reviewed plugin has its own logo. */
+  hasLogo: boolean;
   installCount: number;
   kind: MarketplaceListingKind;
   name: string;

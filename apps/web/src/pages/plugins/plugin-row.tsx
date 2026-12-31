@@ -10,11 +10,13 @@ import {
   DropdownMenuTrigger,
 } from "@nakama/ui/dropdown-menu";
 import { Add01Icon, MoreHorizontalIcon, Tick02Icon } from "hugeicons-react";
-import { type MouseEvent, useRef, useState } from "react";
+import { type MouseEvent, useRef } from "react";
 import { Link } from "react-router-dom";
+import { PluginLogoTile } from "@/components/PluginLogo";
 import { pluginRowActions } from "@/hooks/use-plugins";
 import { usePinnedPlugins } from "@/hooks/use-sidebar-collapsed";
-import { pluginIcon, pluginPagePath } from "@/lib/navigation";
+import { pluginPagePath } from "@/lib/navigation";
+import type { PluginLogoSource } from "@/lib/plugin-logo";
 import {
   PLUGIN_DESCRIPTIONS,
   type PluginDialog,
@@ -88,7 +90,7 @@ interface PluginRowProps {
   canManageAgentAccess: boolean;
   catalogDescription?: string;
   detail?: boolean;
-  icon?: string;
+  logo: PluginLogoSource;
   name: string;
   official: boolean;
   onAction(
@@ -98,6 +100,7 @@ interface PluginRowProps {
           "package" | "package-entry" | "remove-release" | "official-install"
         >
       | "reinstall"
+      | "export"
       | "access"
       | "remove-plugin"
       | "force-delete",
@@ -139,7 +142,7 @@ export function PluginRow(props: PluginRowProps) {
 function PluginIdentity({
   catalogDescription,
   detail,
-  icon,
+  logo,
   name,
   official,
   plugin,
@@ -162,7 +165,7 @@ function PluginIdentity({
           }
         />
       )}
-      <PluginIcon icon={icon} pluginId={pluginId} />
+      <PluginLogoTile plugin={logo} />
       <div className="min-w-0 flex-1">
         <h2
           className={
@@ -312,6 +315,7 @@ function pluginMenuActions({
         (plugin?.lifecycleState === "enabled" ||
           plugin?.lifecycleState === "disabled"),
     ],
+    ["export", "Export", !official && releases.length > 0],
     ["uninstall", "Remove", actions?.uninstall],
     ["purge", "Delete saved data", actions?.purge],
     [
@@ -457,29 +461,6 @@ function PluginRowDetails({
           releases={releases}
         />
       </div>
-    </div>
-  );
-}
-
-function PluginIcon({ icon, pluginId }: { icon?: string; pluginId: string }) {
-  const [failedIcon, setFailedIcon] = useState<string | null>(null);
-  const Icon = pluginIcon(pluginId);
-
-  return (
-    <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted text-foreground">
-      {icon && icon !== failedIcon ? (
-        <img
-          alt=""
-          className="size-full object-contain"
-          height={40}
-          onError={() => setFailedIcon(icon)}
-          referrerPolicy="no-referrer"
-          src={icon}
-          width={40}
-        />
-      ) : (
-        <Icon aria-hidden="true" className="size-5" strokeWidth={1.75} />
-      )}
     </div>
   );
 }

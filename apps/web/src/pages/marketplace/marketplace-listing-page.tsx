@@ -298,7 +298,7 @@ function ListingDetail({
       <ListingPanel
         avatarClassName="size-20"
         className="h-40 rounded-2xl"
-        slug={listing.slug}
+        listing={listing}
       />
 
       <header className="flex flex-wrap items-start justify-between gap-6">

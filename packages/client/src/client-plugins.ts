@@ -23,7 +23,11 @@ import type {
 } from "@nakama/core/contract";
 import { withDisabledFetchIdle } from "@nakama/core/fetch-idle";
 import { ChatClient } from "./client-chat";
-import type { OfficialPluginInstallResponse } from "./client-helpers";
+import {
+  type OfficialPluginInstallResponse,
+  readBoundedFile,
+  readContentDispositionFilename,
+} from "./client-helpers";
 
 type PluginRequestBody =
   | DeleteRetainedPluginDataRequest
@@ -36,6 +40,9 @@ type PluginRequestBody =
   | PluginRevisionRequest
   | ReadLocalPluginFileRequest
   | UpdateOrgPluginRequest;
+
+/** A release is at most 100 MB unpacked; the rest is room for tar headers. */
+const MAX_EXPORT_BYTES = 110 * 1024 * 1024;
 
 const orgHeader = (orgId?: string) =>
   orgId ? { headers: { "X-Org-Id": orgId } } : undefined;
@@ -160,6 +167,24 @@ export class PluginsClient extends ChatClient {
       `/v1/platform/plugins/releases/${encodeURIComponent(pluginId)}/${encodeURIComponent(version)}`,
       { method: "DELETE" }
     );
+  }
+
+  /** The release as an npm package archive. */
+  async exportPluginRelease(
+    pluginId: string,
+    version: string
+  ): Promise<{ data: Blob; filename: string }> {
+    const response = await this.fetchRaw(
+      `/v1/platform/plugins/releases/${encodeURIComponent(pluginId)}/${encodeURIComponent(version)}/export`
+    );
+
+    return {
+      data: new Blob([
+        await readBoundedFile(response, { maxBytes: MAX_EXPORT_BYTES }),
+      ]),
+      filename:
+        readContentDispositionFilename(response.headers) ?? `${pluginId}.tgz`,
+    };
   }
 
   async listOrgPlugins(orgId?: string): Promise<ListOrgPluginsResponse> {

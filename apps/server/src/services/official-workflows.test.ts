@@ -1,5 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
-import { appendFile, cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import {
+  appendFile,
+  cp,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -505,4 +512,41 @@ test("only Data View reaches Google Sheets, as the calling member", async () => 
       },
     ],
   ]);
+});
+
+test("an official plugin ships its own icon file", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "official-icon-"));
+  directories.push(dir);
+  const officialPackagesDir = join(dir, "official");
+  const plugin = join(officialPackagesDir, "workflows");
+  await cp(
+    resolve(import.meta.dir, "../../../../packages/plugins/workflows"),
+    plugin,
+    { recursive: true }
+  );
+
+  const manifestPath = join(plugin, "nakama.plugin.json");
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  await writeFile(
+    manifestPath,
+    JSON.stringify({ ...manifest, icon: "logo.png" })
+  );
+  await writeFile(join(plugin, "logo.png"), "official logo");
+
+  const service = new PluginService(createInMemoryDatabaseAdapter(), dir, {
+    officialPackagesDir,
+    onHostRequest: async () => [],
+  });
+
+  const installed = await service.installOfficialPlugin("org_a", "workflows", {
+    id: "admin",
+    role: "admin",
+  });
+
+  const icon = await service.readReleaseIcon(
+    "workflows",
+    installed.selectedVersion!
+  );
+
+  expect(Buffer.from(icon!.bytes).toString()).toBe("official logo");
 });
