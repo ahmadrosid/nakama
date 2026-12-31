@@ -21,6 +21,7 @@ import {
   getPluginReleaseDir,
   PLUGIN_MANIFEST_API_VERSION,
 } from "@nakama/core";
+import { saveAttachmentBytes } from "@nakama/core/attachments/store";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import {
   approvedPluginPackage,
@@ -103,6 +104,7 @@ function validBundle(
 
 describe("PluginService", () => {
   let configDir: string;
+  const originalConfigDir = process.env.NAKAMA_CONFIG_DIR;
 
   beforeEach(async () => {
     configDir = await mkdtemp(join(tmpdir(), "nakama-plugin-u2-"));
@@ -111,6 +113,13 @@ describe("PluginService", () => {
 
   afterEach(async () => {
     setPluginLifecycleTestHooks(null);
+
+    if (originalConfigDir === undefined) {
+      delete process.env.NAKAMA_CONFIG_DIR;
+    } else {
+      process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
+    }
+
     await rm(SIDE_EFFECT_MARKER, { force: true });
     await rm(configDir, { force: true, recursive: true });
   });
@@ -1276,6 +1285,207 @@ describe("PluginService", () => {
     expect((await service.getOrgPluginDetail("org-a", "notes"))?.icon).toBe(
       icon
     );
+  });
+
+  test("submit_plugin_draft makes the newest chat image the logo, and installs serve it", async () => {
+    const { actor, db, directory, draft, service } = await localDraft();
+    const { orgId, profileId } = draft;
+    const context = { orgId, profileId, sessionId: "ses_logo" };
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const submit = createSuperNakamaTools(
+      // SAFETY: submit_plugin_draft never touches profile management.
+      {} as ProfileService,
+      new SuperNakamaSessionState(),
+      undefined,
+      () => service
+    ).find((tool) => tool.name === "submit_plugin_draft");
+
+    const input = { draftId: draft.draftId, useAttachedLogo: true };
+    await expect(submit?.run(input, context)).rejects.toThrow();
+
+    for (const [id, text, second] of [
+      ["att_old", "old image", 1],
+      ["att_new", "new image", 2],
+    ] as const) {
+      const bytes = Buffer.from(text);
+
+      await db.insertAttachment({
+        channel: "web",
+        createdAt: `2026-12-01T00:00:0${second}.000Z`,
+        ephemeral: false,
+        filename: null,
+        id,
+        kind: "image",
+        mediaType: "image/png",
+        orgId: draft.orgId,
+        profileId: draft.profileId,
+        sessionId: "ses_logo",
+        sizeBytes: bytes.byteLength,
+        storagePath: await saveAttachmentBytes(
+          draft.orgId,
+          draft.profileId,
+          id,
+          bytes
+        ),
+      });
+    }
+
+    await submit?.run(input, context);
+    expect(await readFile(join(directory, "logo.png"), "utf8")).toBe(
+      "new image"
+    );
+
+    const preview = await service.previewLocalPlugin(draft, actor);
+    expect(preview.manifest.icon).toBe("logo.png");
+
+    const installed = await service.installLocalPlugin(
+      { ...draft, expectedDigest: preview.digest, expectedRevision: null },
+      actor
+    );
+
+    const icon = await service.readReleaseIcon(
+      "notes",
+      installed.selectedVersion!
+    );
+
+    expect(icon?.mediaType).toBe("image/png");
+    expect(Buffer.from(icon!.bytes).toString()).toBe("new image");
+  });
+
+  test("a chat logo replaces a broken icon, skips generated images, and works in cognito", async () => {
+    const { db, directory, draft, service } = await localDraft();
+    const { orgId, profileId } = draft;
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    for (const [id, filename] of [
+      ["att_user", null],
+      ["att_generated", "illustration.png"],
+    ] as const) {
+      const bytes = Buffer.from(id);
+
+      await db.insertAttachment({
+        channel: "web",
+        createdAt: new Date().toISOString(),
+        ephemeral: true,
+        filename,
+        id,
+        kind: "image",
+        mediaType: "image/png",
+        orgId,
+        profileId,
+        sessionId: null,
+        sizeBytes: bytes.byteLength,
+        storagePath: await saveAttachmentBytes(orgId, profileId, id, bytes),
+      });
+    }
+
+    const manifestPath = join(directory, "nakama.plugin.json");
+    await writeFile(
+      manifestPath,
+      JSON.stringify(notesManifest({ icon: "logo.png" }))
+    );
+    await writeFile(join(directory, "logo.png"), "x".repeat(1024 * 1024 + 1));
+
+    const submit = createSuperNakamaTools(
+      // SAFETY: submit_plugin_draft never touches profile management.
+      {} as ProfileService,
+      new SuperNakamaSessionState(),
+      undefined,
+      () => service,
+      { cognitoAttachmentIds: () => ["att_user", "att_generated"] }
+    ).find((tool) => tool.name === "submit_plugin_draft");
+
+    const context = { orgId, profileId, sessionId: "ses_cognito" };
+
+    await expect(
+      submit?.run({ draftId: draft.draftId }, context)
+    ).rejects.toThrow();
+    await submit?.run(
+      { draftId: draft.draftId, useAttachedLogo: true },
+      context
+    );
+    expect(await readFile(join(directory, "logo.png"), "utf8")).toBe(
+      "att_user"
+    );
+  });
+
+  test.each([
+    ["0.1.0", "0.4.90"],
+    ["0.5.2", "0.5.2"],
+  ])(
+    "a chat logo on a draft for %s needs Nakama %s",
+    async (author, needed) => {
+      const { db, directory, draft, service } = await localDraft();
+      const { orgId, profileId } = draft;
+      process.env.NAKAMA_CONFIG_DIR = configDir;
+      const originalVersion = process.env.NAKAMA_VERSION;
+      process.env.NAKAMA_VERSION = "0.5.10";
+
+      try {
+        const manifestPath = join(directory, "nakama.plugin.json");
+        await writeFile(
+          manifestPath,
+          JSON.stringify(notesManifest({ minNakamaVersion: author }))
+        );
+        await db.insertAttachment({
+          channel: "web",
+          createdAt: new Date().toISOString(),
+          ephemeral: true,
+          filename: null,
+          id: "att_logo",
+          kind: "image",
+          mediaType: "image/png",
+          orgId,
+          profileId,
+          sessionId: null,
+          sizeBytes: 4,
+          storagePath: await saveAttachmentBytes(
+            orgId,
+            profileId,
+            "att_logo",
+            Buffer.from("logo")
+          ),
+        });
+        await service.setDraftIconFromChat(draft, "ses_cognito", ["att_logo"]);
+
+        expect(JSON.parse(await readFile(manifestPath, "utf8"))).toMatchObject({
+          icon: "logo.png",
+          minNakamaVersion: needed,
+        });
+      } finally {
+        if (originalVersion === undefined) {
+          delete process.env.NAKAMA_VERSION;
+        } else {
+          process.env.NAKAMA_VERSION = originalVersion;
+        }
+      }
+    }
+  );
+
+  test("refuses a package whose icon file is missing or too large", async () => {
+    const service = new PluginService(
+      createInMemoryDatabaseAdapter(),
+      configDir
+    );
+
+    await expect(
+      service.previewPluginPackage(validBundle({ icon: "logo.png" }))
+    ).rejects.toMatchObject({ code: "missing_referenced_file" });
+
+    const large = pluginPackage({
+      "nakama.plugin.json": JSON.stringify({
+        ...notesManifest({ icon: "logo.png" }),
+        actions: [],
+        skills: [],
+        ui: undefined,
+      }),
+      "logo.png": "x".repeat(1024 * 1024 + 1),
+    });
+
+    await expect(service.previewPluginPackage(large)).rejects.toMatchObject({
+      code: "invalid_manifest",
+    });
   });
 
   test("rejects traversal, encoded paths, symlinks, duplicates, and oversized expansion before writing outside staging", async () => {

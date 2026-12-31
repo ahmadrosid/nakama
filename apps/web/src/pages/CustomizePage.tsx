@@ -5,9 +5,10 @@ import { Card, CardContent } from "@nakama/ui/card";
 import { Input } from "@nakama/ui/input";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight01Icon, BrainIcon, Search01Icon } from "hugeicons-react";
-import { type ReactNode, useState } from "react";
+import { type ElementType, type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import { IntegrationsTabs } from "@/components/IntegrationsTabs";
+import { PluginLogo } from "@/components/PluginLogo";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { useAuth } from "@/context/use-auth";
 import { useOrgPlugins } from "@/hooks/use-plugins";
@@ -16,6 +17,7 @@ import {
   enabledPluginNavEntries,
   integrationSectionPath,
   navHrefForPage,
+  type PluginNavEntry,
   pluginIcon,
   profilePath,
   skillDetailPath,
@@ -48,6 +50,13 @@ function skillSourceLabel(skill: SkillSummary): string {
   return "User-added";
 }
 
+interface CustomizeItem {
+  href: string;
+  icon: ElementType;
+  label: string;
+  logo?: PluginNavEntry["logo"];
+}
+
 export function CustomizePage() {
   const { user, activeOrg } = useAuth();
   const { data: plugins = [], isLoading, error } = useOrgPlugins();
@@ -58,7 +67,7 @@ export function CustomizePage() {
     permissions: activeOrg?.permissions,
   }).flatMap((group) => group.items);
 
-  const sections = [
+  const sections: Array<{ items: CustomizeItem[]; title: string }> = [
     {
       pages: [
         "organization",
@@ -107,6 +116,7 @@ export function CustomizePage() {
       href: entry.href,
       icon: pluginIcon(entry.pluginId),
       label: entry.label,
+      logo: entry.logo,
     })),
     title: "Installed plugins",
   });
@@ -130,27 +140,36 @@ export function CustomizePage() {
                       aria-label={section.title}
                       className="divide-y divide-border dark:divide-border/40"
                     >
-                      {section.items.map(({ href, icon: Icon, label }) => (
-                        <Link
-                          className="flex min-w-0 items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
-                          key={href}
-                          to={href}
-                        >
-                          <Icon
-                            aria-hidden="true"
-                            className="size-4 shrink-0 text-muted-foreground"
-                            strokeWidth={1.75}
-                          />
-                          <span className="min-w-0 flex-1 truncate font-normal">
-                            {label}
-                          </span>
-                          <ArrowRight01Icon
-                            aria-hidden="true"
-                            className="size-4 shrink-0 text-muted-foreground"
-                            strokeWidth={1.75}
-                          />
-                        </Link>
-                      ))}
+                      {section.items.map(
+                        ({ href, icon: Icon, label, logo }) => (
+                          <Link
+                            className="flex min-w-0 items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
+                            key={href}
+                            to={href}
+                          >
+                            {logo ? (
+                              <PluginLogo
+                                className="size-4 shrink-0 text-muted-foreground"
+                                plugin={logo}
+                              />
+                            ) : (
+                              <Icon
+                                aria-hidden="true"
+                                className="size-4 shrink-0 text-muted-foreground"
+                                strokeWidth={1.75}
+                              />
+                            )}
+                            <span className="min-w-0 flex-1 truncate font-normal">
+                              {label}
+                            </span>
+                            <ArrowRight01Icon
+                              aria-hidden="true"
+                              className="size-4 shrink-0 text-muted-foreground"
+                              strokeWidth={1.75}
+                            />
+                          </Link>
+                        )
+                      )}
                     </nav>
                   </CardContent>
                 </Card>

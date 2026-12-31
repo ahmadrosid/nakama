@@ -334,6 +334,13 @@ export class SessionRuntime {
     return this.cognito.findByAttachmentId(attachmentId)?.record;
   }
 
+  /** Null when the session is not a cognito one. */
+  cognitoAttachmentIds(sessionId: string): string[] | null {
+    const entry = this.cognito.get(sessionId);
+
+    return entry ? [...entry.attachmentIds] : null;
+  }
+
   trackAttachment(sessionId: string, attachmentId: string): void {
     this.cognito.trackAttachment(sessionId, attachmentId);
   }

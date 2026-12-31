@@ -735,3 +735,38 @@ test("Export downloads the version the organization runs", async () => {
     "package_unavailable"
   );
 });
+
+test("draft review shows a logo as an image, not as text", async () => {
+  const previewCall = spyOn(client, "previewLocalPlugin").mockResolvedValue({
+    ...preview(),
+    files: [{ path: "logo.png", size: 3 }],
+  });
+
+  const fileCall = spyOn(client, "readLocalPluginFile").mockResolvedValue({
+    content: btoa("png"),
+    encoding: "base64",
+    nextOffset: null,
+    path: "logo.png",
+  });
+
+  cleanups.push(() => {
+    previewCall.mockRestore();
+    fileCall.mockRestore();
+  });
+  await mount();
+  await openDraft();
+
+  for (const label of ["Preview draft", "logo.png"]) {
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((item) => item.textContent?.includes(label))
+        ?.click()
+    );
+    await settle();
+  }
+
+  const image = document.querySelector<HTMLImageElement>('img[alt="logo.png"]');
+
+  expect(image?.src).toStartWith("blob:");
+  expect(document.querySelector('pre[aria-label="logo.png"]')).toBeNull();
+});

@@ -22,7 +22,7 @@ import { Spinner } from "@nakama/ui/spinner";
 import { cn } from "@nakama/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown01Icon, ArrowRight01Icon } from "hugeicons-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useInstallLocalPlugin } from "@/hooks/use-plugins";
 import { client, formatError } from "@/lib/client";
 import { formatBytes } from "@/lib/knowledge-base-files";
@@ -103,6 +103,50 @@ const LOCAL_REVIEW_GROUPS = [
   ["Config and other files", /./],
 ] as const;
 
+interface ReviewFile {
+  /** Text, or the bytes of an image. */
+  content: Blob | string;
+  path: string;
+}
+
+// An SVG is left out: it is code, so the reviewer reads its text.
+const REVIEW_IMAGE_TYPES = new Map([
+  ["jpeg", "image/jpeg"],
+  ["jpg", "image/jpeg"],
+  ["png", "image/png"],
+  ["webp", "image/webp"],
+]);
+
+function ReviewImage({ blob, path }: { blob: Blob; path: string }) {
+  const image = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    const url = URL.createObjectURL(blob);
+    image.current?.setAttribute("src", url);
+
+    return () => URL.revokeObjectURL(url);
+  }, [blob]);
+
+  return (
+    <div className="border-t bg-background p-3">
+      <img alt={path} className="max-h-72 max-w-full" ref={image} />
+    </div>
+  );
+}
+
+function ReviewContent({ content, path }: ReviewFile) {
+  return content instanceof Blob ? (
+    <ReviewImage blob={content} path={path} />
+  ) : (
+    <pre
+      aria-label={path}
+      className="max-h-72 overflow-auto whitespace-pre-wrap break-all border-t bg-background p-3 font-mono text-xs leading-relaxed"
+    >
+      {content}
+    </pre>
+  );
+}
+
 /** Display only: the install still uses the reviewed bytes and digest. */
 function formatJsonForReview(text: string): string {
   try {
@@ -121,7 +165,7 @@ function LocalPluginReviewFiles({
   reviewed,
 }: {
   disabled: boolean;
-  file: { path: string; content: string } | null;
+  file: ReviewFile | null;
   files: LocalPluginPreviewResponse["files"];
   onClose(): void;
   onRead(path: string): Promise<void>;
@@ -197,14 +241,7 @@ function LocalPluginReviewFiles({
                         {read ? "Read" : "Not read"}
                       </span>
                     </button>
-                    {open ? (
-                      <pre
-                        aria-label={file.path}
-                        className="max-h-72 overflow-auto whitespace-pre-wrap break-all border-t bg-background p-3 font-mono text-xs leading-relaxed"
-                      >
-                        {file.content}
-                      </pre>
-                    ) : null}
+                    {open ? <ReviewContent {...file} /> : null}
                   </li>
                 );
               })}
@@ -287,11 +324,11 @@ function LocalPluginDraftPicker({
 }
 
 /** Reads a draft file in chunks. Returns null when a newer request took over. */
-async function readLocalPluginText(
+async function readLocalPluginContent(
   preview: LocalPluginPreviewResponse,
   path: string,
   isCurrent: () => boolean
-): Promise<string | null> {
+): Promise<Blob | string | null> {
   const chunks: Uint8Array[] = [];
   let offset: number | null = 0;
 
@@ -324,6 +361,14 @@ async function readLocalPluginText(
   for (const chunk of chunks) {
     data.set(chunk, position);
     position += chunk.length;
+  }
+
+  const imageType = REVIEW_IMAGE_TYPES.get(
+    path.split(".").pop()?.toLowerCase() ?? ""
+  );
+
+  if (imageType) {
+    return new Blob([data], { type: imageType });
   }
 
   const text = new TextDecoder().decode(data);
@@ -371,9 +416,7 @@ export function LocalPluginInstaller({
     null
   );
 
-  const [file, setFile] = useState<{ path: string; content: string } | null>(
-    null
-  );
+  const [file, setFile] = useState<ReviewFile | null>(null);
 
   const [reviewed, setReviewed] = useState<Set<string>>(new Set());
   const [pending, setPending] = useState(false);
@@ -429,7 +472,7 @@ export function LocalPluginInstaller({
     setError(null);
 
     try {
-      const content = await readLocalPluginText(
+      const content = await readLocalPluginContent(
         preview,
         path,
         () => turn === generation.current

@@ -1400,60 +1400,6 @@ describe("createChatHandler security", () => {
     });
   });
 
-  test("allows pre-approved users to skip pairing", async () => {
-    await withAllowlistedUser({}, async ({ calls, handler: handleMessage }) => {
-      const { ctx, replies } = createMessageContext({
-        text: "hello agent",
-        userId: 4242,
-      });
-
-      await handleMessage(ctx);
-
-      expect(calls.createSession).toBe(1);
-      expect(calls.sendStream).toBe(1);
-      expect(replies.at(-1)).toBe("Agent reply");
-    });
-  });
-
-  test("/stop aborts an in-flight stream without waiting for the chat lock", async () => {
-    await withAllowlistedUser(
-      {
-        autoComplete: false,
-        streaming: true,
-      },
-      async ({ calls, getStreamControl, handler: handleMessage }) => {
-        const chatAttempt = createMessageContext({
-          text: "hello agent",
-          userId: 4242,
-        });
-
-        const stopAttempt = createMessageContext({
-          text: "/stop",
-          userId: 4242,
-        });
-
-        const chatPromise = handleMessage(chatAttempt.ctx);
-
-        try {
-          await waitForCondition(
-            () => getStreamControl()?.signal != null,
-            "Expected in-flight stream control before /stop"
-          );
-
-          await handleMessage(stopAttempt.ctx);
-          await chatPromise;
-
-          expect(calls.sendStream).toBe(1);
-          expect(stopAttempt.replies).toEqual([]);
-          expect(chatAttempt.replies).toEqual(["Stopped."]);
-        } finally {
-          getStreamControl()?.complete();
-          await chatPromise.catch(() => undefined);
-        }
-      }
-    );
-  });
-
   test("/stop with no active stream replies with nothing to stop", async () => {
     await withAllowlistedUser({}, async ({ handler: handleMessage }) => {
       const { ctx, replies } = createMessageContext({

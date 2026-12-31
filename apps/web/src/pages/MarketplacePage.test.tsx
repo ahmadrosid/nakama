@@ -71,6 +71,7 @@ const agent: MarketplaceListing = {
   },
   category: "Research",
   description: "Reads papers and cites them.",
+  hasLogo: false,
   installCount: 12,
   kind: "agent",
   name: "Research Buddy",

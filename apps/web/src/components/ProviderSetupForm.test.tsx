@@ -259,6 +259,54 @@ test("the provider picker lists only providers", async () => {
   );
 });
 
+test("Nakama Tokens comes first in the picker, above the coding agents", async () => {
+  await act(async () =>
+    root.render(
+      <ProviderSelect
+        codingAgents={[{ id: "claude", label: "Claude Code" }]}
+        onValueChange={() => undefined}
+        value="openai"
+      />
+    )
+  );
+
+  await act(async () => container.querySelector("button")?.click());
+
+  const labels = [...document.body.querySelectorAll("[cmdk-item]")].map(
+    (item) => item.textContent
+  );
+
+  expect(labels.slice(0, 2)).toEqual(["Nakama Tokens", "Claude Code"]);
+  expect(labels).toHaveLength(PROVIDER_OPTIONS.length + 1);
+});
+
+test("only Nakama Tokens links to the page that sells them", async () => {
+  const buyLink = () =>
+    container.querySelector('a[href="https://withnakama.com/tokens"]');
+
+  const pick = async (label: string) => {
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("button#provider")?.click()
+    );
+
+    const item = [
+      ...document.body.querySelectorAll<HTMLElement>("[cmdk-item]"),
+    ].find((option) => option.textContent === label);
+
+    await act(async () => item?.click());
+  };
+
+  await renderForm();
+  expect(buyLink()).toBeNull();
+
+  await pick("Nakama Tokens");
+  expect(buyLink()).not.toBeNull();
+
+  // Same provider type, but its keys come from somewhere else.
+  await pick("Netra Runtime");
+  expect(buyLink()).toBeNull();
+});
+
 async function renderSetupHook() {
   let form!: ReturnType<typeof useProviderSetupForm>;
 

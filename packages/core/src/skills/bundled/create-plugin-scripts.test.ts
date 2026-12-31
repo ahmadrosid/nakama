@@ -132,3 +132,51 @@ test("build-plugin accepts and rejects the same manifests as the host", async ()
     });
   }
 });
+
+test("build-plugin accepts and rejects the same icons as the host", async () => {
+  // SAFETY: The script exports checkManifest; this test pins its shape.
+  const { checkManifest } = (await import(
+    join(import.meta.dir, "create-plugin", "scripts", "build-plugin.mjs")
+  )) as {
+    checkManifest: (
+      manifest: { icon: number | string },
+      packageJson: { type: string; version: string },
+      draftId: string
+    ) => string[];
+  };
+
+  for (const icon of [
+    "logo.png",
+    "assets/logo.svg",
+    "https://example.com/logo.png",
+    "https://",
+    "http://example.com/logo.png",
+    "../logo.png",
+    "logo.gif",
+    "",
+    7,
+  ]) {
+    const manifest = {
+      apiVersion: 1,
+      author: "Team",
+      description: "Track tasks.",
+      icon,
+      id: "task-hub",
+      license: "MIT",
+      minNakamaVersion: "0.4.90",
+      name: "Task Hub",
+      version: "1.0.0",
+    };
+
+    const problems = checkManifest(
+      manifest,
+      { type: "module", version: "1.0.0" },
+      "task-hub"
+    );
+
+    expect({ icon, ok: problems.length === 0 }).toEqual({
+      icon,
+      ok: validatePluginManifest(manifest).ok,
+    });
+  }
+});
