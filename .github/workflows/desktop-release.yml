@@ -61,10 +61,28 @@ jobs:
           bun install --frozen-lockfile --ignore-scripts
           bun apps/desktop/node_modules/electron/install.js
 
+      # Builds the simulator helper. No cache: this job signs the app.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.26.x
+          cache: false
+
+      # The checksum pins the archive: an upstream tag can move.
+      - name: Download the simulator companion
+        env:
+          IDB_VERSION: 1.8.0
+          IDB_SHA256: 0c6712efea15926e163160bce2295c02a01dd26b2e488089536e2f18028c4c3a
+        run: |
+          archive="$RUNNER_TEMP/idb-companion.tar.gz"
+          curl -fsSL --retry 3 --max-time 300 -o "$archive" "https://github.com/facebook/idb/releases/download/v$IDB_VERSION/idb-companion.macos-arm64.tar.gz"
+          echo "$IDB_SHA256  $archive" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/idb-companion"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/idb-companion"
+
       - name: Build runtime and run smoke tests
         run: |
           bun run --cwd apps/desktop test
-          bun run --cwd apps/desktop build:runtime --code-mode
+          NAKAMA_DESKTOP_SIMULATOR_COMPANION="$RUNNER_TEMP/idb-companion/idb_companion" bun run --cwd apps/desktop build:runtime --code-mode
           bun run --cwd apps/desktop test:runtime
 
       - name: Sign, notarize, and package
@@ -86,6 +104,11 @@ jobs:
           codesign --verify --deep --strict apps/desktop/dist/electron/mac-arm64/Nakama.app
           xcrun stapler validate apps/desktop/dist/electron/mac-arm64/Nakama.app
           spctl --assess --type execute apps/desktop/dist/electron/mac-arm64/Nakama.app
+          # The app hides the simulator without an error when a file is missing.
+          bin=apps/desktop/dist/electron/mac-arm64/Nakama.app/Contents/Resources/runtime/bin
+          codesign --verify --strict "$bin/nakama-simulator"
+          codesign --verify --strict "$bin/idb_companion"
+          "$bin/idb_companion" --version
           NAKAMA_DESKTOP_TEST_RUNTIME="$PWD/apps/desktop/dist/electron/mac-arm64/Nakama.app/Contents/Resources/runtime" bun run --cwd apps/desktop test:runtime
 
       # Hand-off only: publishing runs in a separate job without signing access.
