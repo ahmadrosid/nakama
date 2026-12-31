@@ -62,6 +62,14 @@ Start a message with `/plan` when you want to agree on the work before any file 
 
 Codex chats run with full access. Codex can commit, use the network, and change any file your user account can, without asking. Use it only in a project you trust.
 
+### iOS Simulator in Code mode
+
+On macOS, the agent can build your iOS app, open it in an iPhone simulator, and use the screen while you watch. You need Xcode 26 or later with an iOS runtime.
+
+Ask for it in a Code session, for example `run the app on an iPhone`. This works with the Nakama agent, Claude Code, Codex, and OpenCode. Claude Code, Codex, and OpenCode ask you once per chat before they build or launch. After you allow it, the agent can run any code in the project's build scripts for that chat.
+
+Select **Take control** in the **Simulator** panel to stop the agent's input.
+
 ### Worktrees in Code mode
 
 Turn on **Worktree for each session** in the menu that shows **Local** under the new session box. Each new session then works in its own copy of the project, on its own branch, so sessions do not change each other's files. The project must be a Git repository. For a folder without Git, click **Initialize Git** in the same menu. It commits nothing. With no commit in it yet, the copy starts empty.
