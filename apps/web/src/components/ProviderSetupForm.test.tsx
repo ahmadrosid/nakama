@@ -259,6 +259,27 @@ test("the provider picker lists only providers", async () => {
   );
 });
 
+test("Nakama Tokens comes first in the picker, above the coding agents", async () => {
+  await act(async () =>
+    root.render(
+      <ProviderSelect
+        codingAgents={[{ id: "claude", label: "Claude Code" }]}
+        onValueChange={() => undefined}
+        value="openai"
+      />
+    )
+  );
+
+  await act(async () => container.querySelector("button")?.click());
+
+  const labels = [...document.body.querySelectorAll("[cmdk-item]")].map(
+    (item) => item.textContent
+  );
+
+  expect(labels.slice(0, 2)).toEqual(["Nakama Tokens", "Claude Code"]);
+  expect(labels).toHaveLength(PROVIDER_OPTIONS.length + 1);
+});
+
 async function renderSetupHook() {
   let form!: ReturnType<typeof useProviderSetupForm>;
 

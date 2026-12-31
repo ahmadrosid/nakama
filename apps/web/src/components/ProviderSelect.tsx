@@ -76,7 +76,7 @@ export function ProviderSelect({
       }
 
       const index = PROVIDER_OPTION_GROUPS.findIndex(
-        (group) => group.ids?.has(option.id) ?? true
+        (group) => group.keys?.has(providerOptionKey(option)) ?? true
       );
 
       groups[index]!.options.push(option);
@@ -86,6 +86,44 @@ export function ProviderSelect({
 
     return groups.filter((group) => group.options.length > 0);
   }, [configured]);
+
+  const renderGroup = (group: (typeof optionGroups)[number]) => (
+    <CommandGroup className="p-1" heading={group.heading} key={group.heading}>
+      {group.options.map((option) => {
+        const alreadyConfigured = isProviderTypeAlreadyConfigured(
+          option.id,
+          configured,
+          option
+        );
+
+        return (
+          <CommandItem
+            data-checked={
+              !selectedCodingAgent && value === providerOptionKey(option)
+                ? true
+                : undefined
+            }
+            disabled={alreadyConfigured}
+            key={providerOptionKey(option)}
+            onSelect={() => {
+              if (alreadyConfigured) {
+                return;
+              }
+
+              onValueChange(option.id, option);
+              setOpen(false);
+            }}
+            // A preset stays findable by its provider type (AI Club by "netra").
+            value={[option.label, option.preset, option.id]
+              .filter(Boolean)
+              .join(" ")}
+          >
+            {option.label}
+          </CommandItem>
+        );
+      })}
+    </CommandGroup>
+  );
 
   return (
     <Popover
@@ -123,6 +161,9 @@ export function ProviderSelect({
           </div>
           <CommandList className="max-h-72 p-1">
             <CommandEmpty>No provider found.</CommandEmpty>
+            {optionGroups
+              .filter((group) => group.heading === NAKAMA_GROUP)
+              .map(renderGroup)}
             {codingAgents?.length ? (
               <CommandGroup className="p-1" heading="On your computer">
                 {codingAgents.map((agent) => (
@@ -149,48 +190,9 @@ export function ProviderSelect({
                 ))}
               </CommandGroup>
             ) : null}
-            {optionGroups.map((group) => (
-              <CommandGroup
-                className="p-1"
-                heading={group.heading}
-                key={group.heading}
-              >
-                {group.options.map((option) => {
-                  const alreadyConfigured = isProviderTypeAlreadyConfigured(
-                    option.id,
-                    configured,
-                    option
-                  );
-
-                  return (
-                    <CommandItem
-                      data-checked={
-                        !selectedCodingAgent &&
-                        value === providerOptionKey(option)
-                          ? true
-                          : undefined
-                      }
-                      disabled={alreadyConfigured}
-                      key={providerOptionKey(option)}
-                      onSelect={() => {
-                        if (alreadyConfigured) {
-                          return;
-                        }
-
-                        onValueChange(option.id, option);
-                        setOpen(false);
-                      }}
-                      // A preset stays findable by its provider type (AI Club by "netra").
-                      value={[option.label, option.preset, option.id]
-                        .filter(Boolean)
-                        .join(" ")}
-                    >
-                      {option.label}
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            ))}
+            {optionGroups
+              .filter((group) => group.heading !== NAKAMA_GROUP)
+              .map(renderGroup)}
           </CommandList>
         </Command>
       </PopoverContent>
@@ -200,18 +202,22 @@ export function ProviderSelect({
 
 const EMPTY_CONFIGURED_TYPES: ReadonlySet<string> = new Set();
 
-// The last group has no ids: it takes every provider the others do not list.
+const NAKAMA_GROUP = "Nakama Cloud";
+
+// The last group has no keys: it takes every provider the others do not list.
 const PROVIDER_OPTION_GROUPS: Array<{
   heading: string;
-  ids?: ReadonlySet<SelectedProvider>;
+  /** Picker entry keys, see `providerOptionKey`. */
+  keys?: ReadonlySet<string>;
 }> = [
+  { heading: NAKAMA_GROUP, keys: new Set(["nakama_cloud_tokens"]) },
   {
     heading: "Sign in with your plan",
-    ids: new Set<SelectedProvider>(["chatgpt", "xai_oauth"]),
+    keys: new Set(["chatgpt", "xai_oauth"]),
   },
   {
     heading: "Local or custom",
-    ids: new Set<SelectedProvider>(["ollama", "openai_compatible"]),
+    keys: new Set(["ollama", "openai_compatible"]),
   },
   { heading: "API key" },
 ];
