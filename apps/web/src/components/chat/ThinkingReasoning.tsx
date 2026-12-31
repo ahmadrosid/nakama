@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ThinkingState } from "@/components/chat/ThinkingState";
 import { useRafCoalescedValue } from "@/hooks/use-raf-coalesced-value";
-import { formatElapsedSeconds, workedLabel } from "@/lib/elapsed-time";
+import { workedLabel } from "@/lib/elapsed-time";
 import { splitThinkingLines } from "@/lib/thinking-text";
 import styles from "./ThinkingReasoning.module.css";
 
@@ -22,7 +22,7 @@ export interface ThinkingReasoningProps {
   text: string;
   thinkingDurationMs?: number;
   toolCount?: number;
-  /** Replaces "1 step" when the only step is one tool call. */
+  /** Names the finished work. Without it, the line shows the time. */
   toolLabel?: ReactNode;
 }
 
@@ -205,110 +205,61 @@ function useThinkingCollapse(isWorkActive: boolean, hasBody: boolean) {
   return { done, expanded, toggle };
 }
 
-function thinkingLiveLabel(
-  elapsedSeconds: number,
-  hasChildren: boolean,
-  isThinkingStreaming: boolean
-): string {
-  if (hasChildren && !isThinkingStreaming) {
-    return `Working… · ${formatElapsedSeconds(elapsedSeconds)}`;
-  }
-
-  return "Thinking…";
-}
-
-function ThinkingReasoningHeader({
-  activityLabel,
-  done,
+/** The one line that stands for a stretch of work, and opens it. */
+export function WorkLine({
+  active,
   expanded,
-  elapsedSeconds,
-  hasChildren,
-  isThinkingStreaming,
-  stepCount,
-  stepLabelOverride,
+  label,
+  moreSteps = 0,
   onToggle,
 }: {
-  activityLabel?: string;
-  done: boolean;
+  active: boolean;
   expanded: boolean;
-  elapsedSeconds: number | null;
-  hasChildren: boolean;
-  isThinkingStreaming: boolean;
-  stepCount: number;
-  stepLabelOverride?: ReactNode;
+  label: ReactNode;
+  /** Steps the label does not name. */
+  moreSteps?: number;
   onToggle: () => void;
 }) {
-  const stepLabel = `${stepCount} ${stepCount === 1 ? "step" : "steps"}`;
-
-  const doneLabel = stepLabelOverride ?? (
-    <span className={styles.verb}>
-      {workedLabel(elapsedSeconds, stepCount > 0 ? stepLabel : "Activity")}
-    </span>
-  );
-
-  const durationLabel =
-    elapsedSeconds === null || !stepLabelOverride
-      ? ""
-      : `· ${formatElapsedSeconds(elapsedSeconds)}`;
-
-  const liveLabel =
-    activityLabel ??
-    thinkingLiveLabel(elapsedSeconds ?? 1, hasChildren, isThinkingStreaming);
-
-  const liveStepLabel = stepCount > 0 ? ` · ${stepLabel}` : "";
-
   return (
     <button
       aria-expanded={expanded}
       aria-label="Toggle activity"
-      className={cn(
-        styles.header,
-        styles.headerClickable,
-        expanded && styles.headerExpanded
-      )}
+      className={cn(styles.header, expanded && styles.headerExpanded)}
       onClick={onToggle}
       type="button"
     >
-      {done ? (
-        <>
-          <span className={styles.label}>{doneLabel}</span>
-          {durationLabel ? (
-            <span className={styles.duration}>{durationLabel}</span>
-          ) : null}
-        </>
-      ) : (
-        <>
-          <span className={cn(styles.label, styles.shimmer)}>{liveLabel}</span>
-          {liveStepLabel ? (
-            <span className={styles.duration}>{liveStepLabel.slice(1)}</span>
-          ) : null}
-        </>
-      )}
-      <WorkChevron />
+      {active ? (
+        <span
+          aria-hidden
+          className="mr-0.5 size-1.5 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
+        />
+      ) : null}
+      <span className={styles.label}>{label}</span>
+      {moreSteps > 0 ? (
+        <span className={styles.more}>{`+${moreSteps}`}</span>
+      ) : null}
+      <svg
+        aria-hidden="true"
+        className={styles.chevron}
+        height="14"
+        viewBox="0 0 24 24"
+        width="14"
+      >
+        <path
+          d="m9 18 6-6-6-6"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.5"
+        />
+      </svg>
     </button>
   );
 }
 
-/** Points right when the work list is closed and down when it is open. */
-export function WorkChevron() {
-  return (
-    <svg
-      aria-hidden="true"
-      className={styles.chevron}
-      height="14"
-      viewBox="0 0 24 24"
-      width="14"
-    >
-      <path
-        d="m9 18 6-6-6-6"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.5"
-      />
-    </svg>
-  );
+function thinkingLiveLabel(hasTools: boolean, isThinkingStreaming: boolean) {
+  return hasTools && !isThinkingStreaming ? "Working…" : "Thinking…";
 }
 
 function ThinkingReasoningBody({
@@ -391,8 +342,14 @@ export function ThinkingReasoning({
   );
 
   const hasBody = sentences.length > 0 || toolCount > 0;
-  const stepCount = toolCount + (sentences.length > 0 ? 1 : 0);
-  const elapsedSeconds = useThinkingElapsed(isWorkActive, startedAt);
+  const workElapsed = useThinkingElapsed(isWorkActive, startedAt);
+
+  const elapsedSeconds =
+    thinkingDurationMs !== undefined &&
+    Number.isFinite(thinkingDurationMs) &&
+    thinkingDurationMs >= 0
+      ? Math.max(1, Math.floor(thinkingDurationMs / 1000))
+      : workElapsed;
 
   const { done, expanded, toggle } = useThinkingCollapse(isWorkActive, hasBody);
 
@@ -406,24 +363,17 @@ export function ThinkingReasoning({
 
   return (
     <div className={cn(styles.root, className)}>
-      <ThinkingReasoningHeader
-        activityLabel={activityLabel}
-        done={done}
-        elapsedSeconds={
-          thinkingDurationMs !== undefined &&
-          Number.isFinite(thinkingDurationMs) &&
-          thinkingDurationMs >= 0
-            ? Math.max(1, Math.floor(thinkingDurationMs / 1000))
-            : elapsedSeconds
-        }
+      <WorkLine
+        active={!done}
         expanded={expanded}
-        hasChildren={toolCount > 0}
-        isThinkingStreaming={isThinkingStreaming}
-        onToggle={toggle}
-        stepCount={stepCount}
-        stepLabelOverride={
-          stepCount === 1 && toolCount === 1 ? toolLabel : undefined
+        label={
+          done
+            ? (toolLabel ?? workedLabel(elapsedSeconds, "Activity"))
+            : (activityLabel ??
+              thinkingLiveLabel(toolCount > 0, isThinkingStreaming))
         }
+        moreSteps={done ? toolCount - 1 : 0}
+        onToggle={toggle}
       />
       <ThinkingReasoningBody
         expanded={expanded}
