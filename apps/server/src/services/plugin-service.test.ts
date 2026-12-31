@@ -21,6 +21,7 @@ import {
   getPluginReleaseDir,
   PLUGIN_MANIFEST_API_VERSION,
 } from "@nakama/core";
+import { saveAttachmentBytes } from "@nakama/core/attachments/store";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
 import {
   approvedPluginPackage,
@@ -103,6 +104,7 @@ function validBundle(
 
 describe("PluginService", () => {
   let configDir: string;
+  const originalConfigDir = process.env.NAKAMA_CONFIG_DIR;
 
   beforeEach(async () => {
     configDir = await mkdtemp(join(tmpdir(), "nakama-plugin-u2-"));
@@ -111,6 +113,13 @@ describe("PluginService", () => {
 
   afterEach(async () => {
     setPluginLifecycleTestHooks(null);
+
+    if (originalConfigDir === undefined) {
+      delete process.env.NAKAMA_CONFIG_DIR;
+    } else {
+      process.env.NAKAMA_CONFIG_DIR = originalConfigDir;
+    }
+
     await rm(SIDE_EFFECT_MARKER, { force: true });
     await rm(configDir, { force: true, recursive: true });
   });
@@ -1276,6 +1285,97 @@ describe("PluginService", () => {
     expect((await service.getOrgPluginDetail("org-a", "notes"))?.icon).toBe(
       icon
     );
+  });
+
+  test("submit_plugin_draft makes the newest chat image the logo, and installs serve it", async () => {
+    const { actor, db, directory, draft, service } = await localDraft();
+    const { orgId, profileId } = draft;
+    const context = { orgId, profileId, sessionId: "ses_logo" };
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    const submit = createSuperNakamaTools(
+      // SAFETY: submit_plugin_draft never touches profile management.
+      {} as ProfileService,
+      new SuperNakamaSessionState(),
+      undefined,
+      () => service
+    ).find((tool) => tool.name === "submit_plugin_draft");
+
+    const input = { draftId: draft.draftId, useAttachedLogo: true };
+    await expect(submit?.run(input, context)).rejects.toThrow();
+
+    for (const [id, text, second] of [
+      ["att_old", "old image", 1],
+      ["att_new", "new image", 2],
+    ] as const) {
+      const bytes = Buffer.from(text);
+
+      await db.insertAttachment({
+        channel: "web",
+        createdAt: `2026-12-01T00:00:0${second}.000Z`,
+        ephemeral: false,
+        filename: null,
+        id,
+        kind: "image",
+        mediaType: "image/png",
+        orgId: draft.orgId,
+        profileId: draft.profileId,
+        sessionId: "ses_logo",
+        sizeBytes: bytes.byteLength,
+        storagePath: await saveAttachmentBytes(
+          draft.orgId,
+          draft.profileId,
+          id,
+          bytes
+        ),
+      });
+    }
+
+    await submit?.run(input, context);
+    expect(await readFile(join(directory, "logo.png"), "utf8")).toBe(
+      "new image"
+    );
+
+    const preview = await service.previewLocalPlugin(draft, actor);
+    expect(preview.manifest.icon).toBe("logo.png");
+
+    const installed = await service.installLocalPlugin(
+      { ...draft, expectedDigest: preview.digest, expectedRevision: null },
+      actor
+    );
+
+    const icon = await service.readReleaseIcon(
+      "notes",
+      installed.selectedVersion!
+    );
+
+    expect(icon?.mediaType).toBe("image/png");
+    expect(Buffer.from(icon!.bytes).toString()).toBe("new image");
+  });
+
+  test("refuses a package whose icon file is missing or too large", async () => {
+    const service = new PluginService(
+      createInMemoryDatabaseAdapter(),
+      configDir
+    );
+
+    await expect(
+      service.previewPluginPackage(validBundle({ icon: "logo.png" }))
+    ).rejects.toMatchObject({ code: "missing_referenced_file" });
+
+    const large = pluginPackage({
+      "nakama.plugin.json": JSON.stringify({
+        ...notesManifest({ icon: "logo.png" }),
+        actions: [],
+        skills: [],
+        ui: undefined,
+      }),
+      "logo.png": "x".repeat(1024 * 1024 + 1),
+    });
+
+    await expect(service.previewPluginPackage(large)).rejects.toMatchObject({
+      code: "invalid_manifest",
+    });
   });
 
   test("rejects traversal, encoded paths, symlinks, duplicates, and oversized expansion before writing outside staging", async () => {

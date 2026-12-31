@@ -20,6 +20,8 @@ export const OFFICIAL_IDS = new Set([
   "workflows",
 ]);
 
+const ICON_MAX_BYTES = 1024 * 1024;
+
 const SCHEMA_KEYWORDS = new Set([
   "additionalProperties",
   "enum",
@@ -85,6 +87,19 @@ function isRelative(value) {
     isText(value) &&
     !(value.startsWith("/") || value.includes("\\") || value.includes(":")) &&
     value.split("/").every((part) => part && part !== "." && part !== "..")
+  );
+}
+
+function isIconFile(value) {
+  return isRelative(value) && /\.(jpe?g|png|svg|webp)$/i.test(value);
+}
+
+function isHttpsUrl(value) {
+  return (
+    typeof value === "string" &&
+    value.length <= 2048 &&
+    URL.canParse(value) &&
+    new URL(value).protocol === "https:"
   );
 }
 
@@ -189,8 +204,10 @@ export function checkManifest(manifest, packageJson, draftId) {
     }
   }
 
-  if (m.icon !== undefined && !String(m.icon).startsWith("https://")) {
-    problems.push("icon: must be an https URL");
+  if (m.icon !== undefined && !(isIconFile(m.icon) || isHttpsUrl(m.icon))) {
+    problems.push(
+      "icon: must be a PNG, JPEG, WebP, or SVG file in the draft, or an https URL"
+    );
   }
 
   if (m.hooks !== undefined) {
@@ -495,6 +512,16 @@ export async function buildDraft(draft, design = false) {
         await rm(path.join(draft, entry), { force: true });
         removed.push(entry);
       }
+    }
+  }
+
+  if (isIconFile(manifest.icon)) {
+    const icon = path.join(draft, manifest.icon);
+
+    if (!(await exists(icon))) {
+      problems.push(`${manifest.icon}: icon file is missing`);
+    } else if ((await stat(icon)).size > ICON_MAX_BYTES) {
+      problems.push(`${manifest.icon}: icon must be 1 MB or smaller`);
     }
   }
 

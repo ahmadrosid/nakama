@@ -1,5 +1,6 @@
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { z } from "zod";
+import { isPluginIconFile, isRelativePluginPath } from "./plugin-files";
 import { assertConfigPathSegment } from "./soul/resolve";
 import { getUserConfigDir } from "./user-config";
 
@@ -155,7 +156,7 @@ export interface PluginManifest {
   author: string;
   database?: { migrations: PluginMigrationContribution[] };
   description: string;
-  /** HTTPS URL of the plugin's display icon. */
+  /** HTTPS URL of the plugin's display icon, or an image file in the package. */
   icon?: string;
   id: string;
   license: string;
@@ -259,6 +260,7 @@ function parseManifest<T>(input: T): PluginManifest {
   check(
     icon.success &&
       (icon.data === undefined ||
+        isPluginIconFile(icon.data) ||
         (URL.canParse(icon.data) && new URL(icon.data).protocol === "https:")),
     "invalid_identity"
   );
@@ -713,19 +715,6 @@ function matchesObjectType(type: PluginJsonSchema["type"]): boolean {
   const types = schemaTypes(type);
 
   return types === null || types.includes("object");
-}
-
-function isRelativePluginPath(value: string): boolean {
-  if (value.startsWith("/") || value.includes("\\") || value.includes(":")) {
-    return false;
-  }
-
-  const parts = value.split("/");
-
-  return (
-    parts.length > 0 &&
-    parts.every((part) => part !== "" && part !== "." && part !== "..")
-  );
 }
 
 function sanitizeToolNamePart(value: string): string {

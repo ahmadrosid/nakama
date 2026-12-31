@@ -721,6 +721,31 @@ export function registerPluginRoutes(
     }
   );
 
+  route(
+    "get",
+    "/v1/plugins/{pluginId}/icon",
+    "member",
+    {
+      errors: [403, 404],
+      ok: ["Plugin icon image"],
+      operationId: "getPluginIcon",
+      query: z.object({ version: z.string() }),
+      summary: "Serve the icon file of a plugin release",
+    },
+    async ({ c, param, plugins }) => {
+      const icon = await plugins.readReleaseIcon(
+        param("pluginId"),
+        c.req.query("version") ?? ""
+      );
+
+      if (!icon) {
+        throw new NakamaApiError("Not found", 404);
+      }
+
+      return iconResponse(icon);
+    }
+  );
+
   documentPluginRoute(app, "get", "/v1/plugins/ui/{orgId}/{pluginId}/{path}", {
     errors: [404],
     ok: ["Plugin UI document or asset"],
@@ -731,6 +756,22 @@ export function registerPluginRoutes(
     servePluginUi(c, options)
   );
   app.get("/v1/plugins/ui/:orgId/:pluginId", (c) => servePluginUi(c, options));
+}
+
+export function iconResponse(icon: {
+  bytes: Uint8Array<ArrayBuffer>;
+  mediaType: string;
+}): Response {
+  return new Response(icon.bytes, {
+    headers: {
+      "Cache-Control": "private, max-age=86400",
+      // An image tag ignores this. An SVG opened as a page would run scripts,
+      // so the browser downloads it instead.
+      "Content-Disposition": "attachment",
+      "Content-Type": icon.mediaType,
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }
 
 async function servePluginUi(
