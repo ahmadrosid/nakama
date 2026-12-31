@@ -3,6 +3,7 @@ import { Button } from "@nakama/ui/button";
 import { Switch } from "@nakama/ui/switch";
 import { Add01Icon } from "hugeicons-react";
 import { useState } from "react";
+import { PluginLogo } from "@/components/PluginLogo";
 import { SkillProposalsPanel } from "@/components/profiles/SkillProposalsPanel";
 import { ToolAssignDialog } from "@/components/ToolAssignDialog";
 import { useAuth } from "@/context/use-auth";
@@ -13,8 +14,8 @@ import {
 } from "@/hooks/use-plugins";
 import { useSkillProposals } from "@/hooks/use-skill-proposals";
 import { formatError } from "@/lib/client";
-import { pluginIcon } from "@/lib/navigation";
 import { hasOrgPermission } from "@/lib/org-roles";
+import { pluginLogoSource } from "@/lib/plugin-logo";
 import { ProfileComposioSection } from "@/pages/profiles/profile-composio-section";
 import { ProfileToolsSection } from "@/pages/profiles/profile-tools-section";
 import type { ProfilesPageState } from "@/pages/profiles/use-profiles-page";
@@ -213,14 +214,15 @@ function ProfilePluginsSection({ state }: { state: ProfilesPageState }) {
             tools: allTools,
           });
 
-          const Icon = pluginIcon(plugin.pluginId);
-
           return (
             <li
               className="flex items-center gap-3 px-4 py-3"
               key={plugin.pluginId}
             >
-              <Icon aria-hidden className="size-5 shrink-0" />
+              <PluginLogo
+                className="size-5 shrink-0"
+                plugin={pluginLogoSource(plugin)}
+              />
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-sm">{plugin.name}</p>
                 {plugin.lifecycleState === "enabled" ? null : (

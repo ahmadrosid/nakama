@@ -14,13 +14,14 @@ import {
   type MarketplaceInstallActor,
   marketplaceSubmitUrl,
   previewMarketplaceInstall,
+  readMarketplaceLogo,
   searchMarketplace,
 } from "../../services/marketplace";
 import type { ServerOptions } from "../context";
 import { hasOrgPermission, requireActiveOrgIdFromContext } from "../org-guards";
 import { errorResponse, getRequestAuth, json } from "../shared";
 import type { AppEnv, HonoApp } from "../types";
-import { throwPluginHttpError } from "./plugins";
+import { iconResponse, throwPluginHttpError } from "./plugins";
 
 const errorSchema = z.object({ error: z.string() });
 
@@ -127,6 +128,17 @@ export function registerMarketplaceRoutes(
   );
   app.openAPIRegistry.registerPath(
     createRoute({
+      method: "get",
+      operationId: "getMarketplaceListingLogo",
+      path: "/v1/marketplace/listings/{slug}/logo",
+      request: { params: slugParams },
+      responses: { 200: { description: "Logo image" }, ...errors },
+      summary: "Serve the logo of a marketplace listing",
+      tags,
+    })
+  );
+  app.openAPIRegistry.registerPath(
+    createRoute({
       method: "post",
       operationId: "previewMarketplaceInstall",
       path: "/v1/marketplace/listings/{slug}/install/preview",
@@ -192,6 +204,12 @@ export function registerMarketplaceRoutes(
     return json<MarketplaceListingResponse>({
       listing: await getMarketplaceListing(c.req.param("slug")),
     });
+  });
+
+  app.get("/v1/marketplace/listings/:slug/logo", async (c) => {
+    requireMarketplaceActor(c);
+
+    return iconResponse(await readMarketplaceLogo(c.req.param("slug")));
   });
 
   app.post("/v1/marketplace/listings/:slug/install/preview", async (c) => {

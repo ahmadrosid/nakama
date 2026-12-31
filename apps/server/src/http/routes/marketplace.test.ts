@@ -89,6 +89,36 @@ describe("marketplace routes", () => {
     ]);
   });
 
+  test("passes a listing's logo through, and nothing that is not an image", async () => {
+    const context = await setup();
+
+    // SAFETY: This test controls the fixture shape at this boundary.
+    globalThis.fetch = asTestFetch(
+      mock(async (input) =>
+        String(input) === `${CATALOG}/listings/notes/logo`
+          ? new Response("png", {
+              headers: { "Content-Type": "Image/PNG; charset=utf-8" },
+            })
+          : new Response("<script>", {
+              headers: { "Content-Type": "text/html" },
+            })
+      )
+    );
+
+    const read = (slug: string) =>
+      context.app.fetch(
+        new Request(`${BASE}/v1/marketplace/listings/${slug}/logo`, {
+          headers: context.member.headers({}, context.orgId),
+        })
+      );
+
+    const logo = await read("notes");
+    expect(logo.status).toBe(200);
+    expect(logo.headers.get("content-type")).toBe("image/png");
+    expect(await logo.text()).toBe("png");
+    expect((await read("page")).status).toBe(502);
+  });
+
   test("the catalog is not readable without signing in", async () => {
     const context = await setup();
     serveCatalog([]);

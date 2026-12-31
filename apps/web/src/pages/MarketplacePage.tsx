@@ -27,45 +27,68 @@ const FEATURED_COUNT = 3;
 
 const SHELF_SIZE = 4;
 
-/** A listing has no avatar of its own, so its slug picks a Moodstone face. */
+/** The plugin's own logo. Without one, the slug picks a Moodstone face. */
 function ListingAvatar({
   className,
-  slug,
+  listing,
 }: {
   className?: string;
-  slug: string;
+  listing: MarketplaceListing;
 }) {
+  const { hasLogo, slug, version } = listing;
+  const [failedLogo, setFailedLogo] = useState<string | null>(null);
+
+  const logo = hasLogo
+    ? `/v1/marketplace/listings/${encodeURIComponent(slug)}/logo?version=${encodeURIComponent(version)}`
+    : null;
+
   const src = useMemo(() => {
     const { avatarIndex, colorIndex } = moodstoneIndexes(slug);
 
     return `data:image/svg+xml,${encodeURIComponent(moodstoneSvg(avatarIndex, colorIndex))}`;
   }, [slug]);
 
+  if (logo && logo !== failedLogo) {
+    return (
+      <img
+        alt=""
+        className={cn("shrink-0 rounded-[20%] object-contain", className)}
+        loading="lazy"
+        onError={() => setFailedLogo(logo)}
+        src={logo}
+      />
+    );
+  }
+
   return (
     <img alt="" className={cn("shrink-0 rounded-full", className)} src={src} />
   );
 }
 
-/** The listing's avatar on a soft fill of its own color. */
+/** The listing's avatar on a soft fill; a face gets one of its own color. */
 export function ListingPanel({
   avatarClassName,
   className,
-  slug,
+  listing,
 }: {
   avatarClassName: string;
   className: string;
-  slug: string;
+  listing: MarketplaceListing;
 }) {
-  const { colorIndex } = moodstoneIndexes(slug);
+  const { colorIndex } = moodstoneIndexes(listing.slug);
 
   return (
     <span
-      className={cn("flex items-center justify-center", className)}
-      style={{
-        backgroundColor: `color-mix(in oklab, ${MOODSTONE_COLORS[colorIndex]?.lit} 16%, var(--background))`,
-      }}
+      className={cn("flex items-center justify-center bg-muted", className)}
+      style={
+        listing.hasLogo
+          ? undefined
+          : {
+              backgroundColor: `color-mix(in oklab, ${MOODSTONE_COLORS[colorIndex]?.lit} 16%, var(--background))`,
+            }
+      }
     >
-      <ListingAvatar className={avatarClassName} slug={slug} />
+      <ListingAvatar className={avatarClassName} listing={listing} />
     </span>
   );
 }
@@ -124,7 +147,7 @@ export function ListingRow({ listing, listSearch, showAdd }: ListingLinkProps) {
         className="group flex items-start gap-4 rounded-xl focus-visible:outline-2 focus-visible:outline-ring"
         to={marketplaceListingPath(listing.slug, listSearch)}
       >
-        <ListingAvatar className="size-10" slug={listing.slug} />
+        <ListingAvatar className="size-10" listing={listing} />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate font-medium text-sm">{listing.name}</span>
           <ListingPublisher
@@ -151,7 +174,7 @@ function FeaturedCard({ listing, listSearch, showAdd }: ListingLinkProps) {
         <ListingPanel
           avatarClassName="size-14"
           className="h-36 rounded-xl"
-          slug={listing.slug}
+          listing={listing}
         />
         <span className="flex items-center justify-between gap-2 px-2">
           <span className="flex min-w-0 flex-col gap-1">

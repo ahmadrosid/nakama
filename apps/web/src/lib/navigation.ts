@@ -402,13 +402,16 @@ export function pluginIcon(pluginId: string): NavIcon {
 export interface PluginNavEntry {
   href: string;
   label: string;
+  logo: { icon?: string; pluginId: string; version: string | null };
   pluginId: string;
 }
 
 export function enabledPluginNavEntries(
   plugins: ReadonlyArray<{
+    icon?: string;
     lifecycleState: string;
     pluginId: string;
+    selectedVersion?: string | null;
     ui: { pageLabel: string } | null;
   }>
 ): PluginNavEntry[] {
@@ -430,6 +433,11 @@ export function enabledPluginNavEntries(
     .map((plugin) => ({
       href: pluginPagePath(plugin.pluginId),
       label: plugin.ui?.pageLabel ?? plugin.pluginId,
+      logo: {
+        icon: plugin.icon,
+        pluginId: plugin.pluginId,
+        version: plugin.selectedVersion ?? null,
+      },
       pluginId: plugin.pluginId,
     }));
 }

@@ -51,12 +51,28 @@ describe("validatePluginManifest", () => {
     }
   });
 
+  test.each(["logo.png", "assets/logo.SVG"])(
+    "accepts the icon file %s",
+    (icon) => {
+      const result = validatePluginManifest({
+        ...identity,
+        apiVersion: 1,
+        icon,
+        minNakamaVersion: "0.1.0",
+      });
+
+      expect(result).toMatchObject({ manifest: { icon }, ok: true });
+    }
+  );
+
   test.each([
     "",
     123,
     "javascript:alert(1)",
     "http://example.com/icon.png",
     "/icon.png",
+    "../icon.png",
+    "ui/app.js",
   ])("rejects invalid icon %s", (icon) => {
     expect(
       validatePluginManifest({
