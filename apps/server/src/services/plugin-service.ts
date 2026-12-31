@@ -194,7 +194,9 @@ const OFFICIAL_PLUGINS = new Map<
 
 const lifecycleLocks = new Map<string, Promise<unknown>>();
 
-const BUN_BIN = process.env.NAKAMA_BUN_BIN ?? "bun";
+// The Bun that runs this server. `bun` on PATH can be a version manager's
+// launcher, which does not pass on the IPC pipe: each action then times out.
+const BUN_BIN = process.env.NAKAMA_BUN_BIN ?? process.execPath;
 
 const PLUGIN_RUNNER_PATH = fileURLToPath(
   new URL("./plugin-runner.js", import.meta.url)

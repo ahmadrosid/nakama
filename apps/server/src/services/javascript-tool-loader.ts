@@ -20,7 +20,7 @@ import {
   spawnJsonTool,
 } from "./custom-tool-subprocess";
 
-const BUN_BIN = process.env.NAKAMA_BUN_BIN ?? "bun";
+const BUN_BIN = process.env.NAKAMA_BUN_BIN ?? process.execPath;
 
 const javascriptSyntaxChecker = new Bun.Transpiler({ loader: "js" });
 

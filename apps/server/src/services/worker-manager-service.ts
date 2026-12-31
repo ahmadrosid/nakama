@@ -1067,7 +1067,7 @@ export class WorkerManagerService {
             min_uptime: 10_000,
             name,
             output: join(worker.directory, "stdout.log"),
-            script: process.env.NAKAMA_BUN_BIN ?? "bun",
+            script: process.env.NAKAMA_BUN_BIN ?? process.execPath,
             ...pm2StartOptions(env, worker.registration.dataDir),
           },
           (error) => cb(error)
