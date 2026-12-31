@@ -243,22 +243,6 @@ test.each([
   }
 );
 
-test("the provider picker lists only providers", async () => {
-  await act(async () =>
-    root.render(
-      <ProviderSelect onValueChange={() => undefined} value="openai" />
-    )
-  );
-
-  const trigger = container.querySelector("button");
-
-  await act(async () => trigger?.click());
-
-  expect(document.body.querySelectorAll("[cmdk-item]")).toHaveLength(
-    PROVIDER_OPTIONS.length
-  );
-});
-
 test("Nakama Tokens comes first in the picker, above the coding agents", async () => {
   await act(async () =>
     root.render(

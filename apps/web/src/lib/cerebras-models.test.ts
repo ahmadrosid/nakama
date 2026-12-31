@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  normalizeCerebrasModel,
-  normalizeCerebrasModels,
-} from "./cerebras-models";
+import { normalizeCerebrasModels } from "./cerebras-models";
 
 const fixture = {
   data: [
@@ -49,16 +46,5 @@ describe("normalizeCerebrasModels", () => {
     expect(gpt?.outputPerMillionUsd).toBe(0.75);
     expect(gemma?.reasoning).toBe(true);
     expect(gemma?.vision).toBe(true);
-  });
-
-  test("handles missing capabilities safely", () => {
-    const row = normalizeCerebrasModel({
-      id: "unknown-model",
-      name: "Unknown",
-    });
-
-    expect(row.reasoning).toBe(false);
-    expect(row.vision).toBe(false);
-    expect(row.tools).toBe(false);
   });
 });

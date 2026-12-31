@@ -15,7 +15,7 @@ interface CerebrasApiCapabilities {
   vision?: boolean;
 }
 
-export interface CerebrasApiModel {
+interface CerebrasApiModel {
   capabilities?: CerebrasApiCapabilities;
   deprecated?: boolean;
   description?: string;
@@ -100,9 +100,7 @@ function truncateDescription(value: string): string {
   return `${trimmed.slice(0, 157)}...`;
 }
 
-export function normalizeCerebrasModel(
-  entry: CerebrasApiModel
-): CerebrasModelRow {
+function normalizeCerebrasModel(entry: CerebrasApiModel): CerebrasModelRow {
   const capabilities = entry.capabilities ?? {};
   const perMillion = apiPricingPerMillion(entry.pricing);
 
