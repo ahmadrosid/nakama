@@ -7,6 +7,7 @@ import {
   useWebPush,
   webPushSupported,
 } from "@/hooks/use-web-push";
+import { isDesktopApp } from "@/lib/code-mode";
 
 const DISMISSED_KEY = "nakama.webPushPrompt.dismissed";
 
@@ -21,6 +22,7 @@ function readDismissed(): boolean {
 /**
  * One-time offer to turn on reply notifications for this device. It waits
  * until a reply finishes while the user is away, when the offer is useful.
+ * The desktop app never shows it; its switch is in the notification settings.
  */
 export function WebPushPrompt() {
   const { busy, enabled, error, setPush } = useWebPush();
@@ -35,6 +37,7 @@ export function WebPushPrompt() {
   }, []);
 
   if (
+    isDesktopApp() ||
     !(webPushSupported && missedReply) ||
     dismissed ||
     enabled !== false ||
