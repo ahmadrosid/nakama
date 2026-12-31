@@ -42,6 +42,11 @@ const {
   startLocalServer,
 } = await import("../main.mjs");
 
+// The app reads the login shell once. Its own copy of the module keeps that
+// read apart from the other tests, which can run first.
+const { startLocalServer: startWithFreshLoginShell } =
+  await import("../main.mjs?login-shell");
+
 process.argv.pop();
 
 const root = await mkdtemp(join(tmpdir(), "nakama-desktop-runtime-"));
@@ -90,7 +95,7 @@ test("stopping the local server disconnects IPC and waits for cleanup", async ()
 
   // The window opens from this callback, so it must not wait for the login
   // shell or the server.
-  const starting = startLocalServer(runtime, data, () => {
+  const starting = startWithFreshLoginShell(runtime, data, () => {
     expect(existsSync(shellRan)).toBe(false);
     order.push("spawn");
   });
@@ -148,51 +153,55 @@ test("the server PATH keeps the runtime first and adds login-shell tools", () =>
   ]);
 });
 
-test("child processes do not inherit the AppImage's own folders", async () => {
-  const appDir = join(root, "mount_NakamaX");
-  const executable = join(appDir, "nakama");
-  await mkdir(appDir);
-  await writeFile(executable, "");
+// AppImages are Linux only, and a Windows path has the `:` that splits PATH.
+test.skipIf(process.platform === "win32")(
+  "child processes do not inherit the AppImage's own folders",
+  async () => {
+    const appDir = join(root, "mount_NakamaX");
+    const executable = join(appDir, "nakama");
+    await mkdir(appDir);
+    await writeFile(executable, "");
 
-  // What AppRun exports, with and without a value from the user's session.
-  const env = {
-    APPDIR: appDir,
-    APPIMAGE: "/home/me/Nakama.AppImage",
-    ARGV0: "./Nakama.AppImage",
-    GSETTINGS_SCHEMA_DIR: `${appDir}/usr/share/glib-2.0/schemas`,
-    HOME: "/home/me",
-    LD_LIBRARY_PATH: `${appDir}/usr/lib:/opt/cuda/lib`,
-    PATH: `${appDir}:${appDir}/usr/sbin:/usr/bin:/tmp/mount_NakamaXtra/bin`,
-    XDG_DATA_DIRS: `${appDir}/usr/share/::/usr/local/share/:/usr/share/`,
-  };
+    // What AppRun exports, with and without a value from the user's session.
+    const env = {
+      APPDIR: appDir,
+      APPIMAGE: "/home/me/Nakama.AppImage",
+      ARGV0: "./Nakama.AppImage",
+      GSETTINGS_SCHEMA_DIR: `${appDir}/usr/share/glib-2.0/schemas`,
+      HOME: "/home/me",
+      LD_LIBRARY_PATH: `${appDir}/usr/lib:/opt/cuda/lib`,
+      PATH: `${appDir}:${appDir}/usr/sbin:/usr/bin:/tmp/mount_NakamaXtra/bin`,
+      XDG_DATA_DIRS: `${appDir}/usr/share/::/usr/local/share/:/usr/share/`,
+    };
 
-  const inherited = { ...env };
-  dropAppImagePaths(env, executable);
+    const inherited = { ...env };
+    dropAppImagePaths(env, executable);
 
-  expect(env).toEqual({
-    APPIMAGE: "/home/me/Nakama.AppImage",
-    HOME: "/home/me",
-    LD_LIBRARY_PATH: "/opt/cuda/lib",
-    PATH: "/usr/bin:/tmp/mount_NakamaXtra/bin",
-    XDG_DATA_DIRS: "/usr/local/share/:/usr/share/",
-  });
+    expect(env).toEqual({
+      APPIMAGE: "/home/me/Nakama.AppImage",
+      HOME: "/home/me",
+      LD_LIBRARY_PATH: "/opt/cuda/lib",
+      PATH: "/usr/bin:/tmp/mount_NakamaXtra/bin",
+      XDG_DATA_DIRS: "/usr/local/share/:/usr/share/",
+    });
 
-  // Nakama runs outside the AppImage that started it, such as an editor: a
-  // restart must not open that app.
-  dropAppImagePaths(inherited, process.execPath);
-  const { APPIMAGE, ...withoutAppImage } = env;
-  expect(inherited).toEqual(withoutAppImage);
+    // Nakama runs outside the AppImage that started it, such as an editor: a
+    // restart must not open that app.
+    dropAppImagePaths(inherited, process.execPath);
+    const { APPIMAGE, ...withoutAppImage } = env;
+    expect(inherited).toEqual(withoutAppImage);
 
-  // A terminal in the installed Nakama keeps APPIMAGE but has no APPDIR.
-  const terminal = { APPIMAGE, PATH: "/usr/bin" };
-  dropAppImagePaths(terminal, process.execPath);
-  expect(terminal).toEqual({ PATH: "/usr/bin" });
+    // A terminal in the installed Nakama keeps APPIMAGE but has no APPDIR.
+    const terminal = { APPIMAGE, PATH: "/usr/bin" };
+    dropAppImagePaths(terminal, process.execPath);
+    expect(terminal).toEqual({ PATH: "/usr/bin" });
 
-  // Not an AppImage: another program's APPDIR is not ours to touch.
-  const other = { APPDIR: "/usr", PATH: "/usr/bin" };
-  dropAppImagePaths(other);
-  expect(other).toEqual({ APPDIR: "/usr", PATH: "/usr/bin" });
-});
+    // Not an AppImage: another program's APPDIR is not ours to touch.
+    const other = { APPDIR: "/usr", PATH: "/usr/bin" };
+    dropAppImagePaths(other);
+    expect(other).toEqual({ APPDIR: "/usr", PATH: "/usr/bin" });
+  }
+);
 
 test("a missing runtime rejects instead of hanging", async () => {
   await expect(
