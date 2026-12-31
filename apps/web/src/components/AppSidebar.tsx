@@ -1,5 +1,4 @@
 import { Button } from "@nakama/ui/button";
-import { cn } from "@nakama/ui/utils";
 import { PanelLeftIcon } from "hugeicons-react";
 import type { ElementType, ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -38,13 +37,7 @@ import {
   visibleNavGroups,
 } from "@/lib/navigation";
 
-export function AppSidebar({
-  variant = "shell",
-}: {
-  /** `drawer` is the copy inside the mobile navigation drawer, where
-   * collapsing is pointless because the panel is dismissed instead. */
-  variant?: "drawer" | "shell";
-}) {
+export function AppSidebar() {
   const location = useLocation();
   const page = sidebarPageId(pageIdFromPath(location.pathname) ?? "chat");
   const groupRoute = groupRouteFromPath(location.pathname);
@@ -52,9 +45,7 @@ export function AppSidebar({
   const { data: automationUnreadTotal = 0 } = useAutomationUnreadTotal();
   const prefetchAppData = usePrefetchAppData();
 
-  const { collapsed, toggle } = useSidebarCollapsed({
-    shortcut: variant === "shell",
-  });
+  const { collapsed, toggle } = useSidebarCollapsed({ shortcut: true });
 
   const items = visibleNavGroups({
     isPlatformAdmin: user?.isPlatformAdmin === true,
@@ -101,24 +92,18 @@ export function AppSidebar({
   };
 
   // Hidden in full; the rail, or the desktop title bar, brings it back.
-  if (variant === "shell" && collapsed) {
+  if (collapsed) {
     return null;
   }
 
   return (
     <aside
       aria-label="Main navigation"
-      className={cn(
-        "sidebar-shell flex h-full shrink-0 flex-col overflow-hidden border-border/50 border-r",
-        variant === "drawer" && "w-full border-r-0"
-      )}
+      className="sidebar-shell flex h-full shrink-0 flex-col overflow-hidden border-border/50 border-r"
     >
       {/* On macOS the title bar on top of the sidebar takes the header's place. */}
-      {variant === "shell" && isMacDesktopApp() ? null : (
-        <SidebarHeader
-          collapsible={variant === "shell" && !isDesktopApp()}
-          onToggle={toggle}
-        />
+      {isMacDesktopApp() ? null : (
+        <SidebarHeader collapsible={!isDesktopApp()} onToggle={toggle} />
       )}
       <nav className="flex min-h-0 flex-1 flex-col">
         <div className="sidebar-nav-group-items shrink-0">

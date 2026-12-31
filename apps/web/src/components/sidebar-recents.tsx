@@ -29,7 +29,10 @@ import {
 } from "hugeicons-react";
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { RecentChatContextMenu } from "@/components/SidebarRecentChatRow";
+import {
+  RecentChatContextMenu,
+  RecentChatMeta,
+} from "@/components/SidebarRecentChatRow";
 import { useLocalStorageFlag } from "@/hooks/use-sidebar-collapsed";
 import {
   getInitialPinnedCollapsed,
@@ -49,6 +52,7 @@ export interface RecentRowItem {
   id: string;
   pinned: boolean;
   title: string;
+  updatedAt: string;
 }
 
 const SKELETON_ROW_WIDTHS = ["w-3/4", "w-1/2", "w-2/3"] as const;
@@ -139,11 +143,14 @@ export function SessionRowSkeletons() {
 }
 
 export function RecentChatRow({
+  drawer = false,
   item,
   onRename,
   onDelete,
   onTogglePin,
 }: {
+  /** The row in the phone drawer: a time instead of the action buttons. */
+  drawer?: boolean;
   item: RecentRowItem;
   onRename: (target: SessionTarget) => void;
   onDelete: (target: SessionTarget) => void;
@@ -155,7 +162,10 @@ export function RecentChatRow({
 
   return (
     <RecentChatContextMenu
-      className="group relative flex min-w-0 items-center"
+      className={cn(
+        "relative flex min-w-0 items-center",
+        drawer ? "sidebar-chat-row" : "group"
+      )}
       href={href}
       id={id}
       onDelete={onDelete}
@@ -166,7 +176,11 @@ export function RecentChatRow({
     >
       <Link
         aria-current={current ? "page" : undefined}
-        className="sidebar-nav-link min-w-0 flex-1 px-2 py-1.5 group-focus-within:pr-[60px] group-hover:pr-[60px]"
+        className={cn(
+          "sidebar-nav-link min-w-0 flex-1",
+          !drawer &&
+            "px-2 py-1.5 group-focus-within:pr-[60px] group-hover:pr-[60px]"
+        )}
         data-active={current || undefined}
         title={item.active ? `${title} (still responding)` : title}
         to={href}
@@ -175,57 +189,65 @@ export function RecentChatRow({
           <span
             className={cn(
               "sidebar-chat-title block w-max whitespace-nowrap",
-              item.active && "ai-rainbow-text"
+              item.active && !drawer && "ai-rainbow-text"
             )}
           >
             {title}
           </span>
         </span>
       </Link>
-      <div className="absolute right-1 flex items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                aria-label={`More actions for ${title}`}
-                className="size-7 text-muted-foreground hover:bg-black/10 dark:hover:bg-transparent"
-                size="icon-sm"
-                title="More actions"
-                variant="ghost"
-              />
-            }
-          >
-            <MoreHorizontalIcon aria-hidden="true" className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => onRename({ id, title })}>
-              <PencilEdit02Icon aria-hidden="true" className="size-4" />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="text-destructive"
-              onClick={() => onDelete({ id, title })}
+      {drawer ? (
+        <RecentChatMeta
+          active={item.active === true}
+          pinned={item.pinned}
+          updatedAt={item.updatedAt}
+        />
+      ) : (
+        <div className="absolute right-1 flex items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  aria-label={`More actions for ${title}`}
+                  className="size-7 text-muted-foreground hover:bg-black/10 dark:hover:bg-transparent"
+                  size="icon-sm"
+                  title="More actions"
+                  variant="ghost"
+                />
+              }
             >
-              <Delete02Icon aria-hidden="true" className="size-4" />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Button
-          aria-label={item.pinned ? `Unpin ${title}` : `Pin ${title}`}
-          className="size-7 text-muted-foreground hover:bg-black/10 dark:hover:bg-transparent"
-          onClick={onTogglePin}
-          size="icon-sm"
-          title={item.pinned ? "Unpin" : "Pin"}
-          variant="ghost"
-        >
-          {item.pinned ? (
-            <PinOffIcon aria-hidden="true" className="size-4" />
-          ) : (
-            <PinIcon aria-hidden="true" className="size-4" />
-          )}
-        </Button>
-      </div>
+              <MoreHorizontalIcon aria-hidden="true" className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => onRename({ id, title })}>
+                <PencilEdit02Icon aria-hidden="true" className="size-4" />
+                Rename
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="text-destructive"
+                onClick={() => onDelete({ id, title })}
+              >
+                <Delete02Icon aria-hidden="true" className="size-4" />
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button
+            aria-label={item.pinned ? `Unpin ${title}` : `Pin ${title}`}
+            className="size-7 text-muted-foreground hover:bg-black/10 dark:hover:bg-transparent"
+            onClick={onTogglePin}
+            size="icon-sm"
+            title={item.pinned ? "Unpin" : "Pin"}
+            variant="ghost"
+          >
+            {item.pinned ? (
+              <PinOffIcon aria-hidden="true" className="size-4" />
+            ) : (
+              <PinIcon aria-hidden="true" className="size-4" />
+            )}
+          </Button>
+        </div>
+      )}
     </RecentChatContextMenu>
   );
 }

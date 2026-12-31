@@ -1,3 +1,4 @@
+import { Button } from "@nakama/ui/button";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { SessionTarget } from "@/components/SidebarRecentChatRow";
@@ -30,7 +31,15 @@ import {
   SIDEBAR_RECENTS_COLLAPSED_KEY,
 } from "@/lib/sidebar";
 
-export function RecentChats() {
+/** How many chats the phone drawer shows first, and adds each time. */
+export const DRAWER_CHAT_PAGE = 6;
+
+export function RecentChats({
+  drawer = false,
+}: {
+  /** The list below the open agent in the phone drawer, with no headings. */
+  drawer?: boolean;
+} = {}) {
   const location = useLocation();
   const navigate = useNavigate();
   const { activeOrg } = useAuth();
@@ -54,6 +63,7 @@ export function RecentChats() {
   const list = searchQuery ? results : history;
   const { data: sessions } = history;
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = list;
+  const [limit, setLimit] = useState(DRAWER_CHAT_PAGE);
   const [pageEnd, setPageEnd] = useState<HTMLDivElement | null>(null);
   // Rebuilt after each page, because an observer reports only changes: a page
   // too short to push the sentinel out of view would otherwise be the last.
@@ -90,8 +100,19 @@ export function RecentChats() {
 
   const pinnedSessions = sessions.filter((session) => session.pinned);
 
-  const { orderedRecent, renderSession, renderTree, orderError } =
-    useRecentChatTree(profileId, sessions, setRenameTarget, setDeleteTarget);
+  const {
+    orderedRecent,
+    renderSession,
+    renderTree,
+    orderError,
+    topLevelCount,
+  } = useRecentChatTree(
+    profileId,
+    sessions,
+    setRenameTarget,
+    setDeleteTarget,
+    drawer
+  );
 
   const renderList = (rows: typeof sessions, emptyText: string) => (
     <div className="no-scrollbar min-h-0 overflow-y-auto">
@@ -119,16 +140,48 @@ export function RecentChats() {
     </div>
   );
 
+  const drawerList = () => (
+    <>
+      {history.isLoading ? <SessionRowSkeletons /> : null}
+      {history.error || !(history.isLoading || sessions.length > 0) ? (
+        <p className="px-3 py-3 text-base text-muted-foreground" role="status">
+          {history.error ? "Couldn’t load recent chats." : "No chats yet"}
+        </p>
+      ) : null}
+      {pinnedSessions.map((session) => renderSession(session))}
+      {renderTree(null, 0, limit)}
+      {topLevelCount > limit || hasNextPage ? (
+        <Button
+          className="h-11.5 w-full justify-start rounded-2xl px-3 font-normal text-base text-muted-foreground"
+          disabled={isFetchingNextPage}
+          onClick={() => {
+            setLimit(limit + DRAWER_CHAT_PAGE);
+
+            if (hasNextPage && topLevelCount <= limit + DRAWER_CHAT_PAGE) {
+              void fetchNextPage();
+            }
+          }}
+          type="button"
+          variant="ghost"
+        >
+          Show more
+        </Button>
+      ) : null}
+    </>
+  );
+
   return (
-    <div className="mt-5 flex min-h-0 flex-1 flex-col">
-      {sessions.length > 0 || search ? (
+    <div className={drawer ? undefined : "mt-5 flex min-h-0 flex-1 flex-col"}>
+      {!drawer && (sessions.length > 0 || search) ? (
         <RecentChatSearch
           onChange={setSearch}
           search={search}
           searchQuery={searchQuery}
         />
       ) : null}
-      {searchQuery ? (
+      {drawer ? (
+        drawerList()
+      ) : searchQuery ? (
         renderList(results.data, "No chats match")
       ) : (
         <>

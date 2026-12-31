@@ -60,7 +60,12 @@ function accountInitials(name: string) {
   return letters.toUpperCase();
 }
 
-export function SidebarUserMenu() {
+export function SidebarUserMenu({
+  large = false,
+}: {
+  /** The size for touch, in the phone drawer. */
+  large?: boolean;
+} = {}) {
   const { user, activeOrg, logout, refreshSession } = useAuth();
   const { health } = useAppContext();
   const { theme, setTheme } = useTheme();
@@ -97,10 +102,20 @@ export function SidebarUserMenu() {
   const trigger = (
     <button
       aria-label="Account menu"
-      className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-sidebar-accent/55 hover:text-foreground"
+      className={cn(
+        "flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-sidebar-accent/55 hover:text-foreground",
+        large ? "size-11 -mx-0.75" : "size-7"
+      )}
       type="button"
     >
-      <span className="flex size-7 items-center justify-center rounded-full bg-muted font-semibold text-2xs text-foreground">
+      <span
+        className={cn(
+          "flex items-center justify-center rounded-full font-semibold",
+          large
+            ? "size-9.5 bg-foreground text-background text-base"
+            : "size-7 bg-muted text-2xs text-foreground"
+        )}
+      >
         {initial}
       </span>
     </button>

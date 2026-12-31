@@ -882,6 +882,29 @@ export function formatSessionTimestamp(value: string): string {
   });
 }
 
+/** The time today, the weekday in the last week, else the date. */
+export function formatChatListTime(value: string, now = new Date()): string {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  if (date.toDateString() === now.toDateString()) {
+    return date.toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
+
+  const daysAgo = (now.getTime() - date.getTime()) / 86_400_000;
+
+  return date.toLocaleDateString(
+    undefined,
+    daysAgo < 6 ? { weekday: "short" } : { day: "numeric", month: "short" }
+  );
+}
+
 export function formatSessionRelativeTime(value: string): string {
   return formatRelativeTime(value, "past");
 }

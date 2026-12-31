@@ -1,6 +1,8 @@
 import type { AgentGroupSession } from "@nakama/core/agent-groups";
+import { Button } from "@nakama/ui/button";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { DRAWER_CHAT_PAGE } from "@/components/SidebarRecentChats";
 import {
   PinnedChats,
   RecentChatRow,
@@ -23,7 +25,14 @@ import {
 } from "@/lib/sidebar";
 
 /** The sidebar's Recents while a group is open: that group's sessions. */
-export function GroupRecents({ groupId }: { groupId: string }) {
+export function GroupRecents({
+  drawer = false,
+  groupId,
+}: {
+  /** The list below the open group in the phone drawer, with no headings. */
+  drawer?: boolean;
+  groupId: string;
+}) {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -35,6 +44,7 @@ export function GroupRecents({ groupId }: { groupId: string }) {
 
   const updateSession = useUpdateGroupSession(groupId);
   const deleteSession = useDeleteGroupSession(groupId);
+  const [limit, setLimit] = useState(DRAWER_CHAT_PAGE);
   const [search, setSearch] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<SessionTarget | null>(null);
   const [renameTarget, setRenameTarget] = useState<SessionTarget | null>(null);
@@ -49,17 +59,28 @@ export function GroupRecents({ groupId }: { groupId: string }) {
 
   // A search looks in pinned sessions too, and shows one list.
   const shown = sessions.filter((session) =>
-    query ? session.title.toLowerCase().includes(query) : !session.pinned
+    query
+      ? session.title.toLowerCase().includes(query)
+      : drawer || !session.pinned
   );
+
+  // The drawer has one list, so pinned sessions lead it.
+  const rows = drawer
+    ? shown
+        .toSorted((left, right) => Number(right.pinned) - Number(left.pinned))
+        .slice(0, limit)
+    : shown;
 
   const renderSession = (session: AgentGroupSession) => (
     <RecentChatRow
+      drawer={drawer}
       item={{
         active: session.active,
         href: groupPath(groupId, session.id),
         id: session.id,
         pinned: session.pinned,
         title: session.title,
+        updatedAt: session.updatedAt,
       }}
       key={session.id}
       onDelete={setDeleteTarget}
@@ -74,15 +95,18 @@ export function GroupRecents({ groupId }: { groupId: string }) {
   );
 
   return (
-    <div className="mt-5 flex min-h-0 flex-1 flex-col" id="group-recents">
-      {sessions.length > 0 || search ? (
+    <div
+      className={drawer ? undefined : "mt-5 flex min-h-0 flex-1 flex-col"}
+      id="group-recents"
+    >
+      {!drawer && (sessions.length > 0 || search) ? (
         <RecentChatSearch
           onChange={setSearch}
           search={search}
           searchQuery={query}
         />
       ) : null}
-      {query ? null : (
+      {drawer || query ? null : (
         <>
           <PinnedChats
             renderRow={renderSession}
@@ -95,7 +119,7 @@ export function GroupRecents({ groupId }: { groupId: string }) {
           />
         </>
       )}
-      {collapsed && !query ? null : (
+      {collapsed && !(drawer || query) ? null : (
         <div className="no-scrollbar min-h-0 overflow-y-auto">
           {isLoading && <SessionRowSkeletons />}
           {error && (
@@ -111,7 +135,17 @@ export function GroupRecents({ groupId }: { groupId: string }) {
               {query ? "No chats match" : "No recent chats"}
             </p>
           )}
-          {shown.map(renderSession)}
+          {rows.map(renderSession)}
+          {rows.length < shown.length ? (
+            <Button
+              className="h-11.5 w-full justify-start rounded-2xl px-3 font-normal text-base text-muted-foreground"
+              onClick={() => setLimit(limit + DRAWER_CHAT_PAGE)}
+              type="button"
+              variant="ghost"
+            >
+              Show more
+            </Button>
+          ) : null}
         </div>
       )}
       <RecentChatsDialogs

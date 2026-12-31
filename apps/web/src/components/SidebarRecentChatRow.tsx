@@ -23,7 +23,7 @@ import {
   PinOffIcon,
 } from "hugeicons-react";
 import { Link, useLocation } from "react-router-dom";
-import { buildChatPath } from "@/lib/chat-history";
+import { buildChatPath, formatChatListTime } from "@/lib/chat-history";
 
 export type SessionTarget = { id: string; title: string };
 
@@ -146,6 +146,47 @@ export function RecentChatContextMenu({
   );
 }
 
+/**
+ * What the phone drawer shows in place of the actions button. A long press on
+ * the row opens the same actions there.
+ */
+export function RecentChatMeta({
+  active,
+  pinned,
+  updatedAt,
+}: {
+  active: boolean;
+  pinned: boolean;
+  updatedAt: string;
+}) {
+  if (active) {
+    return (
+      <span
+        aria-hidden="true"
+        className="flex shrink-0 gap-1 pr-3 *:size-1.5 *:animate-pulse *:rounded-full *:bg-primary motion-reduce:*:animate-none"
+      >
+        <span />
+        <span />
+        <span />
+      </span>
+    );
+  }
+
+  return pinned ? (
+    <PinIcon
+      aria-label="Pinned"
+      className="mr-3 size-4 shrink-0 text-muted-foreground"
+    />
+  ) : (
+    <time
+      className="shrink-0 pr-3 text-muted-foreground text-sm"
+      dateTime={updatedAt}
+    >
+      {formatChatListTime(updatedAt)}
+    </time>
+  );
+}
+
 function RecentChatActions(props: RecentChatMenuProps) {
   return (
     <div className="absolute inset-y-0 right-0 flex items-center px-1">
@@ -181,6 +222,7 @@ export function RecentChatRow({
   onDelete,
   onTogglePin,
   depth = 0,
+  drawer = false,
   onDetach,
   onMove,
   onPointerStartDrag,
@@ -194,6 +236,8 @@ export function RecentChatRow({
   onDelete: (target: SessionTarget) => void;
   onTogglePin: () => void;
   depth?: number;
+  /** The row in the phone drawer: a time instead of the actions button. */
+  drawer?: boolean;
   onDetach?: () => void;
   onMove?: (direction: "up" | "down") => void;
   onPointerStartDrag?: (event: React.PointerEvent<HTMLDivElement>) => void;
@@ -242,7 +286,11 @@ export function RecentChatRow({
       >
         <Link
           aria-current={location.pathname === href ? "page" : undefined}
-          className="sidebar-nav-link min-w-0 flex-1 px-2 py-1.5 group-focus-within/row:pr-9 group-hover/row:pr-9 [@media(hover:none)]:pr-9"
+          className={cn(
+            "sidebar-nav-link min-w-0 flex-1",
+            !drawer &&
+              "px-2 py-1.5 group-focus-within/row:pr-9 group-hover/row:pr-9 [@media(hover:none)]:pr-9"
+          )}
           data-active={location.pathname === href || undefined}
           draggable={false}
           title={session.active ? `${title} (still responding)` : title}
@@ -252,14 +300,22 @@ export function RecentChatRow({
             <span
               className={cn(
                 "sidebar-chat-title block w-max whitespace-nowrap",
-                session.active && "ai-rainbow-text"
+                session.active && !drawer && "ai-rainbow-text"
               )}
             >
               {title}
             </span>
           </span>
         </Link>
-        <RecentChatActions {...menu} />
+        {drawer ? (
+          <RecentChatMeta
+            active={session.active === true}
+            pinned={menu.pinned}
+            updatedAt={session.updatedAt}
+          />
+        ) : (
+          <RecentChatActions {...menu} />
+        )}
       </RecentChatContextMenu>
     </div>
   );

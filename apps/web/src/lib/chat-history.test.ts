@@ -7,6 +7,7 @@ import {
   type ChatListItem,
   chatMessagesToListItems,
   describeDevice,
+  formatChatListTime,
   formatSessionRelativeTime,
   formatSessionTimestamp,
   isEditableUserMessage,
@@ -493,6 +494,24 @@ describe("formatSessionTimestamp", () => {
       "Unknown time"
     );
     expect(formatSessionRelativeTime("totally-bogus")).toBe("Unknown time");
+  });
+});
+
+describe("formatChatListTime", () => {
+  test("gives a time today, a weekday this week and a date before that", () => {
+    const now = new Date(2026, 5, 18, 15, 0);
+
+    const at = (day: number, hour: number) =>
+      formatChatListTime(new Date(2026, 5, day, hour).toISOString(), now);
+
+    expect(at(18, 9)).toContain("9");
+    expect(at(18, 9)).toContain("00");
+    expect(at(17, 9)).toBe(
+      new Date(2026, 5, 17).toLocaleDateString(undefined, { weekday: "short" })
+    );
+    // Seven days ago has today's weekday, so it needs the date.
+    expect(at(11, 15)).toContain("11");
+    expect(formatChatListTime("not-a-date", now)).toBe("");
   });
 });
 

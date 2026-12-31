@@ -44,7 +44,8 @@ export function useRecentChatTree(
   profileId: string,
   sessions: SessionSummary[],
   onRename: (target: SessionTarget) => void,
-  onDelete: (target: SessionTarget) => void
+  onDelete: (target: SessionTarget) => void,
+  drawer = false
 ) {
   const setSessionOrder = useSetSessionOrderMutation();
   const [localOrder, setLocalOrder] = useState<string[] | null>(null);
@@ -362,6 +363,7 @@ export function useRecentChatTree(
       canMoveDown={siblingsOf(session).at(-1)?.id !== session.id}
       canMoveUp={siblingsOf(session)[0]?.id !== session.id}
       depth={depth}
+      drawer={drawer}
       key={session.id}
       onDelete={onDelete}
       onDetach={
@@ -406,51 +408,59 @@ export function useRecentChatTree(
     />
   );
 
-  const renderTree = (parentId: string | null, depth = 0): React.ReactNode =>
-    childrenByParent.get(parentId)?.map((session, index, siblings) => {
-      const children = childrenByParent.get(session.id) ?? [];
+  const renderTree = (
+    parentId: string | null,
+    depth = 0,
+    limit?: number
+  ): React.ReactNode =>
+    childrenByParent
+      .get(parentId)
+      ?.slice(0, limit)
+      .map((session, index, siblings) => {
+        const children = childrenByParent.get(session.id) ?? [];
 
-      return (
-        <div
-          className={cn(
-            "group/branch relative rounded-md",
-            // Draw the drag card inset so it looks tighter than the row slot.
-            draggingId === session.id &&
-              "z-10 before:absolute before:inset-x-0 before:inset-y-1 before:-z-10 before:rounded-md before:bg-sidebar before:shadow-xs before:ring-1 before:ring-border/40 [&_.sidebar-chat-row]:bg-transparent!"
-          )}
-          key={session.id}
-          ref={(node) => {
-            if (node) {
-              nodes.current.set(session.id, node);
-            } else {
-              nodes.current.delete(session.id);
-            }
-          }}
-        >
-          {depth > 0 ? (
-            <span
-              aria-hidden="true"
-              className={cn(
-                "pointer-events-none absolute top-0 left-0 border-muted-foreground/25 border-l group-has-[[data-active]]/branch:border-muted-foreground/60",
-                // The last chat ends the line with a curve into its row.
-                index === siblings.length - 1
-                  ? "h-[18px] w-2 rounded-bl-md border-b"
-                  : "bottom-0"
-              )}
-            />
-          ) : null}
-          {renderSession(session, depth)}
-          {children.length > 0 ? (
-            <div className="ml-2">{renderTree(session.id, depth + 1)}</div>
-          ) : null}
-        </div>
-      );
-    });
+        return (
+          <div
+            className={cn(
+              "group/branch relative rounded-md",
+              // Draw the drag card inset so it looks tighter than the row slot.
+              draggingId === session.id &&
+                "z-10 before:absolute before:inset-x-0 before:inset-y-1 before:-z-10 before:rounded-md before:bg-sidebar before:shadow-xs before:ring-1 before:ring-border/40 [&_.sidebar-chat-row]:bg-transparent!"
+            )}
+            key={session.id}
+            ref={(node) => {
+              if (node) {
+                nodes.current.set(session.id, node);
+              } else {
+                nodes.current.delete(session.id);
+              }
+            }}
+          >
+            {depth > 0 ? (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "pointer-events-none absolute top-0 left-0 border-muted-foreground/25 border-l group-has-[[data-active]]/branch:border-muted-foreground/60",
+                  // The last chat ends the line with a curve into its row.
+                  index === siblings.length - 1
+                    ? "h-[18px] w-2 rounded-bl-md border-b"
+                    : "bottom-0"
+                )}
+              />
+            ) : null}
+            {renderSession(session, depth)}
+            {children.length > 0 ? (
+              <div className="ml-2">{renderTree(session.id, depth + 1)}</div>
+            ) : null}
+          </div>
+        );
+      });
 
   return {
     orderError: setSessionOrder.error,
     orderedRecent,
     renderSession,
     renderTree,
+    topLevelCount: childrenByParent.get(null)?.length ?? 0,
   };
 }

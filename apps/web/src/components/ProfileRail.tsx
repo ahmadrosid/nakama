@@ -24,16 +24,26 @@ import {
   PlusSignSquareIcon,
   Tick02Icon,
 } from "hugeicons-react";
-import { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { GroupAvatar } from "@/components/agent-groups/GroupAvatar";
 import { GroupDialog } from "@/components/agent-groups/group-dialog";
+import { GroupRecents } from "@/components/agent-groups/group-recents";
+import {
+  MobileNavChatResults,
+  MobileNavDivider,
+  MobileNavEmpty,
+  MobileNavFooter,
+  MobileNavHeader,
+  MobileNavLabel,
+} from "@/components/mobile-agent-nav";
 import { useOrgSwitcher } from "@/components/OrgSwitcher";
 import { ProfileAdminPlusButton } from "@/components/ProfileAdminPlusButton";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { ProfileCreateDialog } from "@/components/ProfileCreateDialog";
 import { ServiceWorkerUpdateRailButton } from "@/components/ServiceWorkerUpdatePrompt";
 import { SidebarNotifications } from "@/components/SidebarNotifications";
+import { RecentChats } from "@/components/SidebarRecentChats";
 import { SidebarUserMenu } from "@/components/SidebarUserMenu";
 import { useActiveChatProfile } from "@/context/use-active-chat-profile";
 import { useAuth } from "@/context/use-auth";
@@ -45,14 +55,18 @@ import {
   useRailUsageQuery,
   useToggleRailPin,
 } from "@/hooks/use-agent-groups";
+import { useProfilesQuery } from "@/hooks/use-app-queries";
 import { useSelectProfile } from "@/hooks/use-select-profile";
+import { isChatSessionPath } from "@/lib/chat-history";
 import {
   groupPath,
   groupRouteFromPath,
+  navHrefForPage,
   PAGE_PATHS,
   profilePath,
 } from "@/lib/navigation";
 import { canAdministerAgent, hasOrgPermission } from "@/lib/org-roles";
+import { useSessionSearch } from "@/lib/session-list";
 import { markLogoSrc } from "@/lib/theme";
 
 // Members create plain agents; tools and host-run agents stay with admins.
@@ -104,17 +118,20 @@ function compareRailUsage(
 
 export function RailMenu({
   canSort,
+  children,
   onSort,
   sort,
 }: {
   canSort: boolean;
+  /** Text for the button in place of the icon; it stays when there is no menu. */
+  children?: ReactNode;
   onSort: (sort: RailSort) => void;
   sort: RailSort;
 }) {
   const orgSwitcher = useOrgSwitcher();
 
   if (!(canSort || orgSwitcher)) {
-    return null;
+    return children;
   }
 
   const label = [
@@ -141,19 +158,23 @@ export function RailMenu({
           render={
             <Button
               aria-label={label}
-              className="shrink-0 text-muted-foreground hover:text-foreground"
-              size="icon-sm"
+              className={
+                children
+                  ? "h-11 max-w-full px-0 hover:bg-transparent"
+                  : "shrink-0 text-muted-foreground hover:text-foreground"
+              }
+              size={children ? "default" : "icon-sm"}
               title={label}
               type="button"
               variant="ghost"
             >
-              <FilterMailIcon aria-hidden className="size-4" />
+              {children ?? <FilterMailIcon aria-hidden className="size-4" />}
             </Button>
           }
         />
         <DropdownMenuContent
           className={orgSwitcher ? "w-64" : "w-44"}
-          side="right"
+          side={children ? "top" : "right"}
           sideOffset={8}
         >
           {canSort ? (
@@ -198,6 +219,8 @@ type ProfileRailProps = {
   /** Set while the sidebar is collapsed and nothing else can open it. */
   onExpand?: () => void;
   onNavigate?: () => void;
+  /** `drawer` is the phone navigation: named rows, with the open agent's chats. */
+  variant?: "drawer" | "rail";
 };
 
 function RailLogo() {
@@ -240,7 +263,12 @@ function RailFooter({ notifications }: { notifications: boolean }) {
   );
 }
 
-export function ProfileRail({ onExpand, onNavigate }: ProfileRailProps = {}) {
+export function ProfileRail({
+  onExpand,
+  onNavigate,
+  variant = "rail",
+}: ProfileRailProps = {}) {
+  const drawer = variant === "drawer";
   const { activeProfileId, profiles, selectProfile } = useSelectProfile();
 
   const { user, activeOrg } = useAuth();
@@ -248,6 +276,10 @@ export function ProfileRail({ onExpand, onNavigate }: ProfileRailProps = {}) {
   const navigate = useNavigate();
   const location = useLocation();
   const [createOpen, setCreateOpen] = useState(false);
+  const { isSuccess: profilesLoaded } = useProfilesQuery();
+  const { search, searchQuery, setSearch } = useSessionSearch();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [chatsOpen, setChatsOpen] = useState(true);
   const { data: groups = [] } = useAgentGroupsQuery();
   const { data: pins = [] } = useRailPinsQuery();
   const togglePin = useToggleRailPin();
@@ -333,23 +365,45 @@ export function ProfileRail({ onExpand, onNavigate }: ProfileRailProps = {}) {
         : item.id === openGroupId;
 
     const avatarClass = cn(
-      "size-7 rounded-md outline-none transition-all duration-150",
+      "outline-none transition-all duration-150",
+      drawer ? "size-9.5 rounded-lg" : "size-7 rounded-md",
       // Avatar colors identify agents, so inactive ones stay in color.
-      active ? "opacity-100" : "opacity-80 group-hover:opacity-100"
+      active || drawer ? "opacity-100" : "opacity-80 group-hover:opacity-100"
     );
+
+    // On the open chat a tap has nowhere to go, so it folds the chat list.
+    const foldsChats =
+      drawer &&
+      active &&
+      (item.kind === "group" || isChatSessionPath(location.pathname));
+
+    const showsChats = drawer && active && chatsOpen && !searchOpen;
 
     const trigger = (
       <button
         aria-current={active ? "true" : undefined}
+        aria-expanded={foldsChats ? showsChats : undefined}
         aria-label={name}
-        className={cn(
-          "group relative flex size-7 shrink-0 items-center justify-center rounded-md transition-all duration-150",
-          !active && "hover:bg-muted/40"
-        )}
+        className={
+          drawer
+            ? "flex h-14 min-w-0 flex-1 items-center gap-3.5 pl-3 text-left"
+            : cn(
+                "group relative flex size-7 shrink-0 items-center justify-center rounded-md transition-all duration-150",
+                !active && "hover:bg-muted/40"
+              )
+        }
         onClick={() => {
           if (Date.now() - menuOpenedAt.current < 700) {
             return;
           }
+
+          if (foldsChats && !searchOpen) {
+            setChatsOpen(!chatsOpen);
+
+            return;
+          }
+
+          setChatsOpen(true);
 
           if (item.kind === "agent") {
             handleSelectProfile(item.id);
@@ -362,10 +416,10 @@ export function ProfileRail({ onExpand, onNavigate }: ProfileRailProps = {}) {
             openGroup(item.id);
           }
         }}
-        title={name}
+        title={drawer ? undefined : name}
         type="button"
       >
-        {active ? (
+        {active && !drawer ? (
           <span
             aria-hidden="true"
             className="absolute top-1/2 -left-3.5 h-5 w-1 -translate-y-1/2 rounded-r-full bg-primary"
@@ -389,11 +443,21 @@ export function ProfileRail({ onExpand, onNavigate }: ProfileRailProps = {}) {
             profiles={profiles}
           />
         )}
+        {drawer ? (
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate text-lg tracking-tight",
+              active ? "font-semibold" : "font-medium"
+            )}
+          >
+            {name}
+          </span>
+        ) : null}
       </button>
     );
 
     // Right-click, or a long press on touch, opens the item's menu.
-    return (
+    const row = (
       <ContextMenu.Root
         key={item.id}
         onOpenChange={(open) => {
@@ -406,14 +470,39 @@ export function ProfileRail({ onExpand, onNavigate }: ProfileRailProps = {}) {
         }}
         open={menuItemId === item.id}
       >
-        <ContextMenu.Trigger className="flex shrink-0">
-          <Tooltip>
-            <TooltipTrigger render={trigger} />
-            <TooltipContent side="right" sideOffset={8}>
-              {name}
-            </TooltipContent>
-          </Tooltip>
-        </ContextMenu.Trigger>
+        {drawer ? (
+          <ContextMenu.Trigger className="flex shrink-0 items-center">
+            {trigger}
+            {active ? (
+              <Button
+                aria-label={`New chat with ${name}`}
+                className="mr-1 size-11 rounded-full"
+                nativeButton={false}
+                render={
+                  <Link
+                    to={
+                      item.kind === "agent"
+                        ? navHrefForPage("chat", item.id)
+                        : groupPath(item.id)
+                    }
+                  />
+                }
+                variant="ghost"
+              >
+                <PencilEdit02Icon aria-hidden className="size-5" />
+              </Button>
+            ) : null}
+          </ContextMenu.Trigger>
+        ) : (
+          <ContextMenu.Trigger className="flex shrink-0">
+            <Tooltip>
+              <TooltipTrigger render={trigger} />
+              <TooltipContent side="right" sideOffset={8}>
+                {name}
+              </TooltipContent>
+            </Tooltip>
+          </ContextMenu.Trigger>
+        )}
         <ContextMenu.Portal>
           <ContextMenu.Positioner className="isolate z-50 outline-none">
             <ContextMenu.Popup className="z-50 min-w-36 rounded-lg bg-popover p-1 text-popover-foreground shadow-md outline-none ring-1 ring-foreground/10">
@@ -457,6 +546,161 @@ export function ProfileRail({ onExpand, onNavigate }: ProfileRailProps = {}) {
         </ContextMenu.Portal>
       </ContextMenu.Root>
     );
+
+    return drawer ? (
+      <li
+        className={cn("rounded-3xl", active && "bg-background")}
+        key={item.id}
+      >
+        {row}
+        {showsChats ? (
+          <div className="px-2 pb-2">
+            {item.kind === "agent" ? (
+              <RecentChats drawer key={item.id} />
+            ) : (
+              <GroupRecents drawer groupId={item.id} key={item.id} />
+            )}
+          </div>
+        ) : null}
+      </li>
+    ) : (
+      row
+    );
+  }
+
+  const canCreateAgent =
+    user?.isPlatformAdmin === true ||
+    hasOrgPermission(activeOrg, "agents.create");
+
+  function createAgent() {
+    if (!user?.isPlatformAdmin) {
+      setCreateOpen(true);
+
+      return;
+    }
+
+    // Admins create on the Agent page, which has the tools and host-run agents.
+    onNavigate?.();
+
+    const params = new URLSearchParams(
+      location.pathname === PAGE_PATHS.profiles ? location.search : ""
+    );
+
+    params.set("create", "1");
+    navigate(`${PAGE_PATHS.profiles}?${params.toString()}`);
+  }
+
+  const dialogs = (
+    <>
+      {user?.isPlatformAdmin ? null : (
+        <ProfileCreateDialog
+          agentPresets={NO_PRESETS}
+          onCreated={(profileId) => {
+            onNavigate?.();
+            navigate(profilePath(profileId));
+          }}
+          onOpenChange={setCreateOpen}
+          open={createOpen}
+          tools={NO_TOOLS}
+        />
+      )}
+      {editingGroup ? (
+        <GroupDialog
+          group={editingGroup}
+          onClose={() => setEditingGroup(null)}
+        />
+      ) : null}
+      {deletingGroup ? (
+        <ConfirmDialog
+          description={`Delete "${deletingGroup.name}" with all its chats? This cannot be undone.`}
+          onClose={() => setDeletingGroup(null)}
+          onConfirm={async () => {
+            await deleteGroup.mutateAsync(deletingGroup.id);
+
+            if (openGroupId === deletingGroup.id) {
+              navigate(PAGE_PATHS.groups);
+            }
+          }}
+          title="Delete group?"
+        />
+      ) : null}
+    </>
+  );
+
+  if (drawer) {
+    const onCreateAgent = canCreateAgent ? createAgent : undefined;
+    const needle = search.trim().toLowerCase();
+    const activeProfile = profiles.find(({ id }) => id === activeProfileId);
+
+    const matches = allItems.filter((item) =>
+      (item.kind === "agent" ? item.profile.name : item.group.name)
+        .toLowerCase()
+        .includes(needle)
+    );
+
+    return (
+      <aside
+        aria-label="Main navigation"
+        className="mobile-agent-nav flex h-full w-full flex-col pb-2"
+      >
+        <MobileNavHeader
+          onCreateAgent={onCreateAgent}
+          onSearchChange={(next) => {
+            setSearch(next ?? "");
+            setSearchOpen(next !== null);
+          }}
+          search={searchOpen ? search : null}
+        />
+        <div className="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-4 pb-3">
+          {searchOpen && needle ? (
+            <>
+              {matches.length > 0 ? (
+                <section>
+                  <MobileNavLabel>Agents</MobileNavLabel>
+                  <ul>{matches.map(renderItem)}</ul>
+                  <MobileNavDivider />
+                </section>
+              ) : null}
+              {activeProfile && searchQuery ? (
+                <MobileNavChatResults
+                  profile={activeProfile}
+                  searchQuery={searchQuery}
+                />
+              ) : null}
+            </>
+          ) : profilesLoaded && allItems.length === 0 ? (
+            <MobileNavEmpty onCreateAgent={onCreateAgent} />
+          ) : (
+            <>
+              {pinnedItems.length > 0 ? (
+                <>
+                  <MobileNavLabel>Pinned</MobileNavLabel>
+                  <ul>{pinnedItems.map(renderItem)}</ul>
+                  {agentItems.length + groupItems.length > 0 ? (
+                    <MobileNavDivider />
+                  ) : null}
+                </>
+              ) : null}
+              <ul>{agentItems.map(renderItem)}</ul>
+              {groupItems.length > 0 && agentItems.length > 0 ? (
+                <MobileNavDivider />
+              ) : null}
+              <ul>{groupItems.map(renderItem)}</ul>
+            </>
+          )}
+        </div>
+        <MobileNavFooter
+          organization={
+            <RailMenu canSort={canSort} onSort={setSort} sort={sort}>
+              <span className="block truncate font-medium text-base">
+                {activeOrg?.name}
+              </span>
+            </RailMenu>
+          }
+        />
+        {dialogs}
+      </aside>
+    );
   }
 
   return (
@@ -479,87 +723,14 @@ export function ProfileRail({ onExpand, onNavigate }: ProfileRailProps = {}) {
         ) : null}
         {groupItems.map(renderItem)}
 
-        {user?.isPlatformAdmin ||
-        hasOrgPermission(activeOrg, "agents.create") ? (
-          <ProfileRailCreateButton
-            isPlatformAdmin={user?.isPlatformAdmin === true}
-            onCreateAgent={() => setCreateOpen(true)}
-            onNavigate={onNavigate}
-          />
+        {canCreateAgent ? (
+          <ProfileAdminPlusButton label="New agent" onClick={createAgent} />
         ) : null}
       </div>
 
-      {user?.isPlatformAdmin ? null : (
-        <ProfileCreateDialog
-          agentPresets={NO_PRESETS}
-          onCreated={(profileId) => {
-            onNavigate?.();
-            navigate(profilePath(profileId));
-          }}
-          onOpenChange={setCreateOpen}
-          open={createOpen}
-          tools={NO_TOOLS}
-        />
-      )}
-
       <RailFooter notifications={onExpand !== undefined} />
 
-      {editingGroup ? (
-        <GroupDialog
-          group={editingGroup}
-          onClose={() => setEditingGroup(null)}
-        />
-      ) : null}
-      {deletingGroup ? (
-        <ConfirmDialog
-          description={`Delete "${deletingGroup.name}" with all its chats? This cannot be undone.`}
-          onClose={() => setDeletingGroup(null)}
-          onConfirm={async () => {
-            await deleteGroup.mutateAsync(deletingGroup.id);
-
-            if (openGroupId === deletingGroup.id) {
-              navigate(PAGE_PATHS.groups);
-            }
-          }}
-          title="Delete group?"
-        />
-      ) : null}
+      {dialogs}
     </div>
-  );
-}
-
-function ProfileRailCreateButton({
-  isPlatformAdmin,
-  onCreateAgent,
-  onNavigate,
-}: {
-  isPlatformAdmin: boolean;
-  onCreateAgent: () => void;
-  onNavigate?: () => void;
-}) {
-  const navigate = useNavigate();
-  const location = useLocation();
-
-  return (
-    <ProfileAdminPlusButton
-      label="New agent"
-      onClick={() => {
-        if (!isPlatformAdmin) {
-          onCreateAgent();
-
-          return;
-        }
-
-        // Admins create on the Agent page, which has the tools and host-run agents.
-        onNavigate?.();
-
-        const params = new URLSearchParams(
-          location.pathname === PAGE_PATHS.profiles ? location.search : ""
-        );
-
-        params.set("create", "1");
-        navigate(`${PAGE_PATHS.profiles}?${params.toString()}`);
-      }}
-    />
   );
 }

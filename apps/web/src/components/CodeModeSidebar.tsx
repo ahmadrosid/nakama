@@ -259,7 +259,7 @@ function CodeNavButtons() {
 export function CodeModeSidebar({
   variant = "shell",
 }: {
-  /** `drawer` is the copy inside MobileNavDrawer, as in AppSidebar. */
+  /** `drawer` is the copy inside MobileNavDrawer. */
   variant?: "drawer" | "shell";
 }) {
   const { resolvedTheme } = useTheme();

@@ -85,7 +85,10 @@ export function Layout() {
 
   return (
     <TooltipProvider delay={0}>
-      <div className="flex h-svh flex-col overflow-hidden bg-background">
+      <div
+        className="flex h-svh flex-col overflow-hidden bg-background"
+        data-app-shell=""
+      >
         <button
           className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow"
           onClick={() => document.getElementById("main-content")?.focus()}
@@ -405,7 +408,10 @@ function AppShellHeader({
   /** Shown before the title as a breadcrumb link. */
   parent?: { label: string; to: string };
 }) {
+  const { mode } = useAppMode();
   const hideTitle = page === "soul";
+  // The chat page puts its agent and buttons in the header on phones.
+  const chatHeader = page === "chat" && mode !== "code";
 
   const channelProfileId = useMatch(
     `${PAGE_PATHS.profiles}/:profileId/channels/:channel`
@@ -439,6 +445,8 @@ function AppShellHeader({
         // Standalone on iOS the shell owns the status bar, so the bar grows by
         // the top inset and paints its own background under the notch.
         "h-[calc(3rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)]",
+        "max-sm:h-[calc(3.75rem+env(safe-area-inset-top))]",
+        chatHeader && "max-sm:border-b-0",
         // Chat uses the full desktop column; phones still need the header
         // to reach navigation.
         (page === "chat" || hideDesktop) && "sm:hidden"
@@ -463,7 +471,11 @@ function AppShellHeader({
         </Button>
       )}
       {hideTitle ? null : (
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div
+          className={
+            chatHeader ? "sr-only" : "flex min-w-0 items-center gap-1.5"
+          }
+        >
           {parent ? (
             <>
               <Link
@@ -489,7 +501,7 @@ function AppShellHeader({
           // Below sm the actions share the row with the menu button, so they
           // give way and scroll instead of pushing the header wider.
           "flex h-full min-w-0 items-stretch gap-2 sm:shrink-0",
-          !hideTitle && "ml-auto"
+          chatHeader ? "flex-1" : !hideTitle && "ml-auto"
         )}
         data-page-header-actions
       >

@@ -888,6 +888,48 @@
     @apply bg-sidebar-accent;
   }
 
+  /* Phone navigation in agent mode: the page slides aside as a card and the
+     agent list comes in beside it, on a ground darker than both. */
+  .mobile-nav-popup {
+    width: var(--mobile-nav-width);
+    transition: translate 250ms cubic-bezier(0.2, 0, 0, 1);
+    @apply motion-reduce:transition-none;
+  }
+
+  .mobile-nav-popup:is([data-starting-style], [data-ending-style]) {
+    translate: -100%;
+  }
+
+  @media (width < 40rem) {
+    [data-app-shell-content] {
+      transition:
+        translate 250ms cubic-bezier(0.2, 0, 0, 1),
+        border-radius 250ms;
+      @apply motion-reduce:transition-none;
+    }
+
+    body:has(.mobile-nav-popup[data-open]) {
+      [data-app-shell] {
+        @apply bg-nav-ground!;
+      }
+
+      [data-app-shell-content] {
+        translate: var(--mobile-nav-width);
+        border-radius: 2.5rem 0 0 2.5rem;
+        box-shadow: -6px 0 30px rgb(0 0 0 / 14%);
+        @apply bg-background;
+      }
+    }
+  }
+
+  .mobile-agent-nav .sidebar-chat-row {
+    @apply min-h-11.5 rounded-2xl;
+  }
+
+  .mobile-agent-nav .sidebar-chat-row .sidebar-nav-link {
+    @apply px-3 py-2.5 text-base text-foreground;
+  }
+
   .sidebar-nav-icon {
     @apply size-3.5 shrink-0;
   }
@@ -1334,6 +1376,7 @@
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-nav-ground: var(--nav-ground);
   --color-sidebar: var(--sidebar);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
@@ -1408,6 +1451,8 @@
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
+  --nav-ground: oklch(0.94 0 0);
+  --mobile-nav-width: min(100vw - 4.125rem, 24rem);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: #b45309;
@@ -1453,6 +1498,7 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
+  --nav-ground: #18181b;
   --sidebar: #111113;
   --sidebar-foreground: #fafafa;
   --sidebar-primary: #f59e0b;

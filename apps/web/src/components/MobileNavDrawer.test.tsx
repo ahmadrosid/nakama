@@ -331,3 +331,94 @@ test("the sidebar links straight to Automations and Settings", async () => {
 
   await click(await waitFor(() => button("Collapse sidebar")));
 });
+
+const agent = (id: string, name: string) =>
+  /* SAFETY: the drawer reads only these fields of an agent. */
+  ({ id, isSuper: false, name }) as never;
+
+const agentRow = (name: string) =>
+  agentSidebar()?.querySelector<HTMLElement>(`button[aria-label="${name}"]`);
+
+/** The phone drawer in agent mode, on Mira's open chat. */
+async function openAgentDrawer() {
+  const spies = [
+    spyOn(client, "listProfiles").mockResolvedValue({
+      profiles: [agent("mira", "Mira"), agent("bagas", "Bagas")],
+    }),
+    spyOn(client, "listSessions").mockImplementation(
+      async (_profileId, _channel, { query = "" } = {}) => ({
+        nextCursor: null,
+        sessions: ["Stock count", "Promo caption"].flatMap((title, index) =>
+          title.toLowerCase().includes(query.toLowerCase())
+            ? [
+                /* SAFETY: the list reads only these fields of a session. */
+                {
+                  id: `c${index}`,
+                  pinned: false,
+                  profileId: "mira",
+                  title,
+                  updatedAt: "2026-01-01T00:00:00.000Z",
+                } as never,
+              ]
+            : []
+        ),
+      })
+    ),
+  ];
+
+  cleanups.push(() => {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  });
+
+  await renderApp("/chat/mira/c0", <MobileNavDrawer />, "Mozilla/5.0");
+  await click(await waitFor(() => button("Open navigation")));
+  await waitFor(() => agentSidebar());
+}
+
+const chatLink = (id: string) =>
+  agentSidebar()?.querySelector<HTMLElement>(`a[href="/chat/mira/${id}"]`);
+
+test("the agent drawer lists the agents, with the chats of the open one", async () => {
+  await openAgentDrawer();
+
+  await waitFor(() => chatLink("c1"));
+  expect(agentRow("Mira")?.getAttribute("aria-current")).toBe("true");
+
+  // A tap on the open agent folds its chats and stays here.
+  await click(await waitFor(() => agentRow("Mira")));
+  expect(!chatLink("c1")).toBe(true);
+  expect(agentRow("Mira")?.getAttribute("aria-expanded")).toBe("false");
+
+  // A tap on another agent goes there.
+  await click(await waitFor(() => agentRow("Bagas")));
+  await waitFor(() => !agentSidebar());
+});
+
+test("search in the agent drawer finds agents and chats by name", async () => {
+  await openAgentDrawer();
+  await waitFor(() => chatLink("c1"));
+  await click(await waitFor(() => button("Search agents and chats")));
+
+  const input = await waitFor(() =>
+    agentSidebar()?.querySelector<HTMLInputElement>("input")
+  );
+
+  const type = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(input, value);
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+
+  await type("promo");
+  await waitFor(() => !agentRow("Mira") && chatLink("c1"));
+  expect(!chatLink("c0")).toBe(true);
+
+  await type("bag");
+  await waitFor(() => agentRow("Bagas") && !chatLink("c1"));
+  expect(!agentRow("Mira")).toBe(true);
+});
