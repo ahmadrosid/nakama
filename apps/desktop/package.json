@@ -6,7 +6,6 @@
   "author": "Nakama",
   "type": "module",
   "main": "main.mjs",
-  "desktopName": "nakama.desktop",
   "scripts": {
     "build:runtime": "bun scripts/build-runtime.mjs",
     "dev": "bun scripts/dev.mjs",
@@ -25,5 +24,6 @@
   "devDependencies": {
     "electron": "45.2.1",
     "electron-builder": "26.18.0"
-  }
+  },
+  "desktopName": "nakama.desktop"
 }
