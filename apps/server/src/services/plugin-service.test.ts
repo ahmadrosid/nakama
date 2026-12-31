@@ -27,6 +27,7 @@ import {
   closePluginPackageRegistry,
   pluginPackage,
   pluginTarball,
+  publishPluginArchive,
   publishPluginPackageVersion,
 } from "../testing/plugin-package-fixture";
 import { createSuperNakamaTools } from "../tools/super-nakama-tools";
@@ -258,6 +259,83 @@ describe("PluginService", () => {
     expect(
       await service.getOrgPluginDetail("org_local", "notes")
     ).toBeDefined();
+  });
+
+  test("an exported local release installs on another host as the version its author wrote", async () => {
+    const { directory, draft, service, actor } = await localDraft();
+    const longPath = `ui/assets/${"a".repeat(110)}/${"b".repeat(90)}.js`;
+    await mkdir(dirname(join(directory, longPath)), { recursive: true });
+    await writeFile(join(directory, longPath), "export {}");
+    const { digest } = await service.previewLocalPlugin(draft, actor);
+
+    const { selectedVersion } = await service.installLocalPlugin(
+      { ...draft, expectedDigest: digest, expectedRevision: null },
+      actor
+    );
+
+    expect(selectedVersion).toContain("+dev.");
+
+    const { data, filename } = await service.exportPluginRelease(
+      "notes",
+      selectedVersion!
+    );
+
+    expect(filename).toBe("notes-1.0.0.tgz");
+    expect(existsSync(SIDE_EFFECT_MARKER)).toBe(false);
+
+    const files = await new Bun.Archive(data).files();
+    const readJson = (path: string) => files.get(`package/${path}`)!.json();
+    expect(await readJson("nakama.plugin.json")).toEqual(notesManifest());
+    expect(await readJson("package.json")).toEqual({
+      name: "@test/notes",
+      version: "1.0.0",
+    });
+
+    const otherDir = await mkdtemp(join(tmpdir(), "nakama-plugin-u2-"));
+
+    try {
+      const installed = await new PluginService(
+        createInMemoryDatabaseAdapter(),
+        otherDir
+      ).installPluginPackage(
+        publishPluginArchive("@test/notes", "1.0.0", Buffer.from(data))
+      );
+
+      expect(installed.version).toBe("1.0.0");
+      expect(existsSync(join(installed.releaseDir, longPath))).toBe(true);
+    } finally {
+      await rm(otherDir, { force: true, recursive: true });
+    }
+  });
+
+  test("export refuses unknown versions and changed release bytes", async () => {
+    const { draft, service, actor } = await localDraft();
+    const { digest } = await service.previewLocalPlugin(draft, actor);
+
+    const { selectedVersion } = await service.installLocalPlugin(
+      { ...draft, expectedDigest: digest, expectedRevision: null },
+      actor
+    );
+
+    await expect(
+      service.exportPluginRelease("notes", "9.9.9")
+    ).rejects.toMatchObject({ code: "not_found" });
+
+    const releaseDir = getPluginReleaseDir(
+      "notes",
+      selectedVersion!,
+      configDir
+    );
+
+    await appendFile(join(releaseDir, "actions/list.js"), "// changed");
+    await expect(
+      service.exportPluginRelease("notes", selectedVersion!)
+    ).rejects.toMatchObject({ code: "package_unavailable" });
+
+    await rm(releaseDir, { recursive: true });
+    await expect(
+      service.exportPluginRelease("notes", selectedVersion!)
+    ).rejects.toMatchObject({ code: "package_unavailable" });
   });
 
   test("usage lists organizations that hold a plugin and the agents using it", async () => {

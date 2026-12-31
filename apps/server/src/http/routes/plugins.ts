@@ -26,7 +26,12 @@ import {
   requireOrgPermissionFromContext,
   requirePlatformAdminFromContext,
 } from "../org-guards";
-import { type getRequestAuth, json, readJson } from "../shared";
+import {
+  contentDisposition,
+  type getRequestAuth,
+  json,
+  readJson,
+} from "../shared";
 import type { AppEnv, HonoApp } from "../types";
 
 const UI_MIME_TYPES = new Map(
@@ -426,6 +431,31 @@ export function registerPluginRoutes(
       json<PluginUsageResponse>({
         orgs: await plugins.listPluginUsage(param("pluginId")),
       })
+  );
+  route(
+    "get",
+    "/v1/platform/plugins/releases/{pluginId}/{version}/export",
+    "platform-admin",
+    {
+      errors: [403, 404],
+      ok: ["Plugin package archive (.tgz)"],
+      operationId: "exportPluginRelease",
+      summary: "Download a plugin release as an npm package archive",
+    },
+    async ({ param, plugins }) => {
+      const { data, filename } = await plugins.exportPluginRelease(
+        param("pluginId"),
+        param("version")
+      );
+
+      return new Response(data, {
+        headers: {
+          "Cache-Control": "no-store",
+          "Content-Disposition": contentDisposition("attachment", filename),
+          "Content-Type": "application/gzip",
+        },
+      });
+    }
   );
   route(
     "delete",

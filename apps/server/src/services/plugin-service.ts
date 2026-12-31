@@ -1819,6 +1819,59 @@ export class PluginService {
     });
   }
 
+  /** Packs a stored release as the npm tarball that would install it again. */
+  async exportPluginRelease(
+    pluginId: string,
+    version: string
+  ): Promise<{ data: Uint8Array<ArrayBuffer>; filename: string }> {
+    return withPluginMutation(async () => {
+      if (!(await this.db.getPluginRelease(pluginId, version))) {
+        throw new PluginHostError("not_found");
+      }
+
+      const releaseDir = getPluginReleaseDir(pluginId, version, this.configDir);
+
+      if (
+        !(
+          (await pathExists(releaseDir)) &&
+          (await pluginReleaseIntegrityMatches(
+            pluginId,
+            version,
+            this.configDir
+          ))
+        )
+      ) {
+        throw new PluginHostError("package_unavailable");
+      }
+
+      const files = await readLocalPluginFiles(
+        this.configDir,
+        releaseDir,
+        false
+      );
+
+      // npm drops build metadata from the version it publishes, so a package
+      // that keeps the dev tag fails the version check when it is installed.
+      const exportedVersion = version.replace(DEV_VERSION_TAG, "");
+
+      if (exportedVersion !== version) {
+        setPackageVersion(files, exportedVersion, 2);
+      }
+
+      const archive = new Bun.Archive(
+        Object.fromEntries(
+          [...files].map(([path, data]) => [`package/${path}`, data])
+        ),
+        { compress: "gzip" }
+      );
+
+      return {
+        data: await archive.bytes(),
+        filename: `${pluginId}-${exportedVersion}.tgz`,
+      };
+    });
+  }
+
   async resolveEnabledUiAsset(
     orgId: string,
     pluginId: string,
@@ -2824,12 +2877,21 @@ function tagDevVersion(
   files: Map<string, Uint8Array>
 ): void {
   manifest.version = `${manifest.version.split("+")[0]}+dev.${digestLocalFiles(files).slice(0, 12)}`;
+  setPackageVersion(files, manifest.version);
+}
 
+const DEV_VERSION_TAG = /\+dev\.[0-9a-f]{12}$/;
+
+function setPackageVersion(
+  files: Map<string, Uint8Array>,
+  version: string,
+  indent?: number
+): void {
   for (const name of ["package.json", PLUGIN_MANIFEST_FILENAME]) {
     const metadata = JSON.parse(Buffer.from(files.get(name)!).toString());
     files.set(
       name,
-      Buffer.from(JSON.stringify({ ...metadata, version: manifest.version }))
+      Buffer.from(JSON.stringify({ ...metadata, version }, null, indent))
     );
   }
 }
