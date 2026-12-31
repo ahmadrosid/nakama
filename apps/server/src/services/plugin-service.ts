@@ -24,7 +24,9 @@ import {
   getPluginStagingRootDir,
   getPluginsRootDir,
   getProfileSoulDir,
+  isPluginIconFile,
   type OrgPluginDetail,
+  PLUGIN_ICON_MAX_BYTES,
   PLUGIN_MANIFEST_API_VERSION,
   PLUGIN_MANIFEST_FILENAME,
   type PluginActionAccess,
@@ -37,10 +39,12 @@ import {
   type PluginUiContribution,
   type PluginUsageOrg,
   pathExists,
+  pluginIconMediaType,
   resolvePluginReleaseEntry,
   validatePluginJsonInstance,
   validatePluginManifest,
 } from "@nakama/core";
+import { readAttachmentBytes } from "@nakama/core/attachments/store";
 import type {
   InstallLocalPluginRequest,
   LocalPluginDraftRequest,
@@ -78,6 +82,17 @@ const MAX_PATH_BYTES = 240;
 const pluginJsonSchema = z.json();
 
 type PluginJsonValue = z.infer<typeof pluginJsonSchema>;
+
+const pluginManifestObjectSchema = z.record(z.string(), pluginJsonSchema);
+
+/** The first version that accepts an icon file; older ones refuse the package. */
+const ICON_FILE_MIN_VERSION = "0.4.90";
+
+const ICON_EXTENSIONS = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+]);
 
 const pluginRunnerOutputSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), result: pluginJsonSchema }),
@@ -651,7 +666,9 @@ export class PluginService {
   }
 
   private async inspectLocalPlugin(
-    draft: LocalPluginDraftRequest
+    draft: LocalPluginDraftRequest,
+    /** Skips the icon, for a draft whose icon is about to be replaced. */
+    { ignoreIcon = false }: { ignoreIcon?: boolean } = {}
   ): Promise<InspectedPackage> {
     for (const id of [draft.orgId, draft.profileId, draft.draftId]) {
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
@@ -686,7 +703,7 @@ export class PluginService {
       throw new PluginHostError("unsafe_path");
     });
 
-    const { packageJson, validated } = readPackageMetadata(files);
+    const { packageJson, validated } = readPackageMetadata(files, ignoreIcon);
 
     if (!validated.ok) {
       throw invalidLocalManifest(validated.code);
@@ -1030,6 +1047,16 @@ export class PluginService {
 
     if (!validated.ok || validated.manifest.id !== pluginId) {
       throw new PluginHostError("invalid_manifest");
+    }
+
+    const { icon } = validated.manifest;
+
+    if (icon && isPluginIconFile(icon) && !files.has(icon)) {
+      const iconPath = join(directory, icon);
+
+      if (await pathExists(iconPath)) {
+        files.set(icon, await readFile(iconPath));
+      }
     }
 
     assertReferencedFilesExist(validated.manifest, files);
@@ -1888,6 +1915,135 @@ export class PluginService {
         filename: `${pluginId}-${exportedVersion}.tgz`,
       };
     });
+  }
+
+  /** The icon file of a stored release; null when it has none of its own. */
+  async readReleaseIcon(
+    pluginId: string,
+    version: string
+  ): Promise<{ bytes: Uint8Array<ArrayBuffer>; mediaType: string } | null> {
+    const release = await this.db.getPluginRelease(pluginId, version);
+    const icon = release?.manifest.icon;
+    const mediaType = icon ? pluginIconMediaType(icon) : null;
+
+    if (!(icon && mediaType && isPluginIconFile(icon))) {
+      return null;
+    }
+
+    const path = resolvePluginReleaseEntry(
+      getPluginReleaseDir(pluginId, version, this.configDir),
+      icon
+    );
+
+    if (!(await pathExists(path))) {
+      return null;
+    }
+
+    return { bytes: new Uint8Array(await readFile(path)), mediaType };
+  }
+
+  /**
+   * Makes the newest image the user attached in a chat the draft's icon.
+   * Attachment files are closed to agents, so the agent cannot copy the image
+   * itself. A cognito chat has no stored session, so it passes its own ids.
+   */
+  async setDraftIconFromChat(
+    draft: LocalPluginDraftRequest,
+    sessionId: string,
+    cognitoAttachmentIds?: string[] | null
+  ): Promise<void> {
+    // Refuses links and other unsafe entries before anything is written.
+    await this.inspectLocalPlugin(draft, { ignoreIcon: true });
+
+    const attachments = cognitoAttachmentIds
+      ? (
+          await Promise.all(
+            cognitoAttachmentIds.map((id) => this.db.getAttachment(id))
+          )
+        ).filter((item) => item !== null)
+      : await this.db.listAttachmentsForSession(sessionId);
+
+    const image = attachments
+      .filter(
+        (item) =>
+          item.kind === "image" &&
+          // Only an image the agent generated is stored with a filename.
+          item.filename === null &&
+          item.orgId === draft.orgId &&
+          item.profileId === draft.profileId
+      )
+      .toSorted((left, right) => left.createdAt.localeCompare(right.createdAt))
+      .at(-1);
+
+    if (!image) {
+      throw new PluginHostError(
+        "invalid_input",
+        "No image is attached in this chat. Ask the user to attach the logo."
+      );
+    }
+
+    const extension = ICON_EXTENSIONS.get(image.mediaType);
+
+    if (!extension) {
+      throw new PluginHostError(
+        "invalid_input",
+        "The attached logo must be a PNG, JPEG, or WebP image."
+      );
+    }
+
+    if (image.sizeBytes > PLUGIN_ICON_MAX_BYTES) {
+      throw new PluginHostError(
+        "invalid_input",
+        "The attached logo is larger than 1 MB. Ask the user for a smaller image."
+      );
+    }
+
+    const bytes = await readAttachmentBytes(
+      draft.orgId,
+      draft.profileId,
+      image.id
+    );
+
+    if (!bytes) {
+      throw new PluginHostError(
+        "not_found",
+        "The attached logo is no longer stored. Ask the user to attach it again."
+      );
+    }
+
+    const icon = `logo.${extension}`;
+
+    const directory = join(
+      getProfileSoulDir(draft.orgId, draft.profileId, this.configDir),
+      "plugin-drafts",
+      draft.draftId
+    );
+
+    // The inspected copy has a tagged version, so read the author's own file.
+    const manifest = pluginManifestObjectSchema.parse(
+      JSON.parse(
+        await readFile(join(directory, PLUGIN_MANIFEST_FILENAME), "utf8")
+      )
+    );
+
+    const authorVersion = z.string().parse(manifest.minNakamaVersion);
+
+    // This server can run a build from before the release that is named here.
+    const iconVersion =
+      Bun.semver.order(getNakamaVersion(), ICON_FILE_MIN_VERSION) < 0
+        ? getNakamaVersion()
+        : ICON_FILE_MIN_VERSION;
+
+    const minNakamaVersion =
+      Bun.semver.order(authorVersion, iconVersion) > 0
+        ? authorVersion
+        : iconVersion;
+
+    await replaceFile(join(directory, icon), bytes);
+    await replaceFile(
+      join(directory, PLUGIN_MANIFEST_FILENAME),
+      `${JSON.stringify({ ...manifest, icon, minNakamaVersion }, null, 2)}\n`
+    );
   }
 
   async resolveEnabledUiAsset(
@@ -2829,6 +2985,18 @@ function isUiReleasePath(
   return relativePath === assetsDir || relativePath.startsWith(`${assetsDir}/`);
 }
 
+/** Swaps a file in whole. The rename replaces a link instead of following it. */
+async function replaceFile(path: string, data: string | Uint8Array) {
+  const temporary = `${path}.${randomUUID()}.tmp`;
+
+  try {
+    await writeFile(temporary, data, { flag: "wx" });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
 function invalidLocalManifest(reason: string): PluginHostError {
   return new PluginHostError("invalid_manifest", `invalid_manifest: ${reason}`);
 }
@@ -2865,14 +3033,25 @@ const packageJsonSchema = z
   })
   .loose();
 
-function readPackageMetadata(files: Map<string, Uint8Array>) {
+function readPackageMetadata(
+  files: Map<string, Uint8Array>,
+  ignoreIcon = false
+) {
   const read = (name: string) =>
     JSON.parse(Buffer.from(files.get(name) ?? []).toString());
 
   try {
+    const manifest = pluginManifestObjectSchema.parse(
+      read(PLUGIN_MANIFEST_FILENAME)
+    );
+
+    if (ignoreIcon) {
+      delete manifest.icon;
+    }
+
     return {
       packageJson: packageJsonSchema.parse(read("package.json")),
-      validated: validatePluginManifest(read(PLUGIN_MANIFEST_FILENAME)),
+      validated: validatePluginManifest(manifest),
     };
   } catch {
     throw new PluginHostError("invalid_manifest");
@@ -3215,7 +3394,10 @@ async function readLocalPluginFiles(
           "skills",
           "migrations",
           "workers",
-        ].includes(entry.name)
+          "assets",
+        ].includes(entry.name) &&
+        // The logo, such as logo.png, sits beside the manifest.
+        !(entry.isFile() && pluginIconMediaType(entry.name))
       ) {
         continue;
       }
@@ -3395,6 +3577,18 @@ function assertReferencedFilesExist(
   for (const migration of manifest.database?.migrations ?? []) {
     if (!files.has(migration.path)) {
       throw new PluginHostError("missing_referenced_file");
+    }
+  }
+
+  if (manifest.icon && isPluginIconFile(manifest.icon)) {
+    const icon = files.get(manifest.icon);
+
+    if (!icon) {
+      throw new PluginHostError("missing_referenced_file");
+    }
+
+    if (icon.byteLength > PLUGIN_ICON_MAX_BYTES) {
+      throw invalidLocalManifest("icon_too_large");
     }
   }
 }

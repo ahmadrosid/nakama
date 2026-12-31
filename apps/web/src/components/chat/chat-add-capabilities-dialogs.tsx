@@ -30,6 +30,7 @@ import {
 } from "hugeicons-react";
 import { type FormEvent, useId, useState } from "react";
 import { Link } from "react-router-dom";
+import { PluginLogoTile } from "@/components/PluginLogo";
 import { AddSkillDialog } from "@/components/SkillInstallDialog";
 import { McpServerDialog } from "@/components/soul-tools/mcp-tab/McpServerDialog";
 import { ToolAssignDialog } from "@/components/ToolAssignDialog";
@@ -57,8 +58,9 @@ import {
 import { client, formatError } from "@/lib/client";
 import { readRecord, readString } from "@/lib/json-readers";
 import type { McpServerProposal } from "@/lib/mcp-config-import";
-import { pluginIcon, toolPlaygroundPath } from "@/lib/navigation";
+import { toolPlaygroundPath } from "@/lib/navigation";
 import { hasOrgPermission } from "@/lib/org-roles";
+import { pluginLogoSource } from "@/lib/plugin-logo";
 import { invalidateQueries } from "@/lib/query-client";
 import { PLUGIN_DESCRIPTIONS } from "@/pages/plugins/use-plugin-management";
 
@@ -968,7 +970,6 @@ function ChatPluginDialog({
                   tools: tools.data ?? [],
                 });
 
-              const Icon = pluginIcon(plugin.pluginId);
               const description = pluginDescription(plugin);
 
               return (
@@ -976,13 +977,7 @@ function ChatPluginDialog({
                   className="flex items-center gap-3 px-4 py-3"
                   key={plugin.pluginId}
                 >
-                  <div className="flex size-10 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-foreground">
-                    <Icon
-                      aria-hidden="true"
-                      className="size-5"
-                      strokeWidth={1.75}
-                    />
-                  </div>
+                  <PluginLogoTile plugin={pluginLogoSource(plugin)} />
                   <div className="min-w-0 flex-1">
                     <p className="break-words font-medium text-sm">
                       {plugin.name}

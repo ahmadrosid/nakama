@@ -238,6 +238,8 @@ export function createSuperNakamaTools(
       request: AssignSkillRequest,
       meta: ProfileChangeMeta
     ) => Promise<ProfileResponse>;
+    /** Null when the session is not a cognito one. */
+    cognitoAttachmentIds?: (sessionId: string) => string[] | null;
     createGroup?: (
       orgId: string,
       userId: string,
@@ -276,6 +278,11 @@ export function createSuperNakamaTools(
             description: "Folder name under plugin-drafts/.",
             type: "string",
           },
+          useAttachedLogo: {
+            description:
+              "Set true to make the newest image the user attached in this chat the plugin's logo.",
+            type: "boolean",
+          },
         },
         required: ["draftId"],
         type: "object",
@@ -293,12 +300,28 @@ export function createSuperNakamaTools(
           throw new Error("Plugins are not available on this server.");
         }
 
-        const { draftId } = z
-          .object({ draftId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) })
+        const { draftId, useAttachedLogo } = z
+          .object({
+            draftId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+            useAttachedLogo: z.boolean().optional(),
+          })
           .strict()
           .parse(input);
 
         const draft = { draftId, orgId, profileId };
+
+        if (useAttachedLogo) {
+          if (!context.sessionId) {
+            throw new Error("A chat session is required to use its image.");
+          }
+
+          await plugins.setDraftIconFromChat(
+            draft,
+            context.sessionId,
+            services.cognitoAttachmentIds?.(context.sessionId)
+          );
+        }
+
         const preview = await plugins.describeLocalPlugin(draft);
 
         return {

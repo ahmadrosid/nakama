@@ -168,7 +168,7 @@ The whole release is held in memory while it is packed. The release limits apply
 
 `apiVersion` is `1`. `id` is a stable slug (`notes`). `version` and `minNakamaVersion` are SemVer. Unknown API versions fail preview.
 
-Set optional `icon` to an HTTPS image URL, for example `"icon": "https://example.com/icon.svg"`. The plugin list displays it in a 40px square and uses a fallback if the image fails to load. Workflows and Supermemory have distinct built-in fallback icons.
+Set optional `icon` to an image file in the package, for example `"icon": "logo.png"`: PNG, JPEG, WebP, or SVG, at most 1 MB. Set `minNakamaVersion` to `0.4.90` or later, because older versions refuse an icon file. The marketplace shows this logo too. `icon` can also be an HTTPS image URL, but the web app's Content Security Policy blocks images from other hosts, so use a file. The plugin list displays the icon in a 40px square and uses a fallback if the image fails to load. Workflows and Supermemory have distinct built-in fallback icons.
 
 Supported JSON Schema keywords on action input: `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minItems`, `maxItems`. Remote `$ref` and other keywords are rejected.
 
