@@ -69,6 +69,7 @@ import {
   disableBunIdleTimeoutForSse,
 } from "./http/sse-idle-timeout";
 import type { ServerSocketData } from "./http/types";
+import { relocateSavedAcpAgents } from "./providers/acp/acp-agent-presets";
 import { createProviderForInstance } from "./providers/create";
 import { resolveCompactAtPercent } from "./providers/models";
 import { runFirstBootSeed } from "./seed";
@@ -174,6 +175,12 @@ if (process.env.NAKAMA_CHECK_SECRETS_KEY === "1") {
 const MAX_AUTOMATION_RUN_RESUMES = 2;
 
 await seedDatabase(database.adapter, { grantBash: isTenantBashEnabled() });
+
+try {
+  await relocateSavedAcpAgents(database.adapter);
+} catch (error) {
+  console.warn("Could not update saved ACP agent paths:", error);
+}
 
 try {
   await cleanupDataPortabilityTempDirs(getUserConfigDir());
