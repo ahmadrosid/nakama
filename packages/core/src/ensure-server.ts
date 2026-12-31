@@ -38,7 +38,9 @@ export async function ensureServerRunning(
   const projectRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
   const serverEntry = join(projectRoot, "apps/server/src/index.ts");
 
-  const child = Bun.spawn(["bun", "run", serverEntry], {
+  // Not "bun": on Windows that can be a launcher, and stopping the launcher
+  // leaves the server it started running.
+  const child = Bun.spawn([process.execPath, "run", serverEntry], {
     cwd: projectRoot,
     env: withDevSecretsKey(),
     stderr: "inherit",

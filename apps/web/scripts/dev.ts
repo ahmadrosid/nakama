@@ -20,7 +20,7 @@ try {
   const { serverUrl, spawnedChild } = await ensureServerRunning();
   spawnedServer = spawnedChild;
 
-  viteProcess = Bun.spawn(["bun", "run", "vite"], {
+  viteProcess = Bun.spawn([process.execPath, "run", "vite"], {
     cwd: webRoot,
     env: {
       ...process.env,
