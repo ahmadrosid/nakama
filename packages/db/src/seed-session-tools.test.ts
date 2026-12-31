@@ -70,34 +70,7 @@ describe("session tool definitions", () => {
     expect(names).not.toContain("read_profile_session");
   });
 
-  test("assigns both to the Super Nakama profile", async () => {
-    const db = createInMemoryDatabaseAdapter();
-    const now = new Date().toISOString();
-    await db.upsertOrganization({
-      createdAt: now,
-      id: "org_a",
-      name: "Org A",
-      slug: "org-a",
-      updatedAt: now,
-    });
-
-    await seedDatabase(db);
-
-    const superProfile = (await db.listProfilesForOrg("org_a")).find(
-      (candidate) => candidate.isSuper
-    );
-
-    expect(superProfile).toBeDefined();
-
-    const names = (await db.listToolsForProfile(superProfile?.id ?? "")).map(
-      (tool) => tool.name
-    );
-
-    expect(names).toContain("list_profile_sessions");
-    expect(names).toContain("read_profile_session");
-  });
-
-  test("re-assigns both to Super Nakama on the next boot after an unassign", async () => {
+  test("assigns both to Super Nakama, and again on the next boot after an unassign", async () => {
     const db = createInMemoryDatabaseAdapter();
     const now = new Date().toISOString();
     await db.upsertOrganization({
@@ -114,6 +87,13 @@ describe("session tool definitions", () => {
     );
 
     const profileId = superProfile?.id ?? "";
+
+    const afterFirstBoot = (await db.listToolsForProfile(profileId)).map(
+      (tool) => tool.name
+    );
+
+    expect(afterFirstBoot).toContain("list_profile_sessions");
+    expect(afterFirstBoot).toContain("read_profile_session");
 
     for (const id of SESSION_TOOL_IDS) {
       await db.unassignToolFromProfile(profileId, id);
