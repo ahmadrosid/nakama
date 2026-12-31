@@ -390,6 +390,10 @@ describe("attachments left by a cognito session", () => {
     await sendImage(service, sessionId);
     const [attachment] = await db.listEphemeralAttachments();
     const attachmentId = attachment!.id;
+    expect(service.sessions.cognitoAttachmentIds(sessionId)).toEqual([
+      attachmentId,
+    ]);
+    expect(service.sessions.cognitoAttachmentIds("ses_other")).toBeNull();
 
     for (const access of [
       { user: { id: "owner" } },

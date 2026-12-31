@@ -96,7 +96,9 @@ describe("marketplace routes", () => {
     globalThis.fetch = asTestFetch(
       mock(async (input) =>
         String(input) === `${CATALOG}/listings/notes/logo`
-          ? new Response("png", { headers: { "Content-Type": "image/png" } })
+          ? new Response("png", {
+              headers: { "Content-Type": "Image/PNG; charset=utf-8" },
+            })
           : new Response("<script>", {
               headers: { "Content-Type": "text/html" },
             })

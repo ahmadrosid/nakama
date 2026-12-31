@@ -238,6 +238,8 @@ export function createSuperNakamaTools(
       request: AssignSkillRequest,
       meta: ProfileChangeMeta
     ) => Promise<ProfileResponse>;
+    /** Null when the session is not a cognito one. */
+    cognitoAttachmentIds?: (sessionId: string) => string[] | null;
     createGroup?: (
       orgId: string,
       userId: string,
@@ -278,7 +280,7 @@ export function createSuperNakamaTools(
           },
           useAttachedLogo: {
             description:
-              "Set true to make the newest image attached in this chat the plugin's logo.",
+              "Set true to make the newest image the user attached in this chat the plugin's logo.",
             type: "boolean",
           },
         },
@@ -313,7 +315,11 @@ export function createSuperNakamaTools(
             throw new Error("A chat session is required to use its image.");
           }
 
-          await plugins.setDraftIconFromChat(draft, context.sessionId);
+          await plugins.setDraftIconFromChat(
+            draft,
+            context.sessionId,
+            services.cognitoAttachmentIds?.(context.sessionId)
+          );
         }
 
         const preview = await plugins.describeLocalPlugin(draft);

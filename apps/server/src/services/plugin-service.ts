@@ -85,6 +85,9 @@ type PluginJsonValue = z.infer<typeof pluginJsonSchema>;
 
 const pluginManifestObjectSchema = z.record(z.string(), pluginJsonSchema);
 
+/** The first version that accepts an icon file; older ones refuse the package. */
+const ICON_FILE_MIN_VERSION = "0.4.90";
+
 const ICON_EXTENSIONS = new Map([
   ["image/jpeg", "jpg"],
   ["image/png", "png"],
@@ -645,7 +648,9 @@ export class PluginService {
   }
 
   private async inspectLocalPlugin(
-    draft: LocalPluginDraftRequest
+    draft: LocalPluginDraftRequest,
+    /** Skips the icon, for a draft whose icon is about to be replaced. */
+    { ignoreIcon = false }: { ignoreIcon?: boolean } = {}
   ): Promise<InspectedPackage> {
     for (const id of [draft.orgId, draft.profileId, draft.draftId]) {
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
@@ -680,7 +685,7 @@ export class PluginService {
       throw new PluginHostError("unsafe_path");
     });
 
-    const { packageJson, validated } = readPackageMetadata(files);
+    const { packageJson, validated } = readPackageMetadata(files, ignoreIcon);
 
     if (!validated.ok) {
       throw invalidLocalManifest(validated.code);
@@ -1024,6 +1029,16 @@ export class PluginService {
 
     if (!validated.ok || validated.manifest.id !== pluginId) {
       throw new PluginHostError("invalid_manifest");
+    }
+
+    const { icon } = validated.manifest;
+
+    if (icon && isPluginIconFile(icon) && !files.has(icon)) {
+      const iconPath = join(directory, icon);
+
+      if (await pathExists(iconPath)) {
+        files.set(icon, await readFile(iconPath));
+      }
     }
 
     assertReferencedFilesExist(validated.manifest, files);
@@ -1910,20 +1925,32 @@ export class PluginService {
   }
 
   /**
-   * Makes the newest image attached in a chat the draft's icon. Attachment
-   * files are closed to agents, so the agent cannot copy the image itself.
+   * Makes the newest image the user attached in a chat the draft's icon.
+   * Attachment files are closed to agents, so the agent cannot copy the image
+   * itself. A cognito chat has no stored session, so it passes its own ids.
    */
   async setDraftIconFromChat(
     draft: LocalPluginDraftRequest,
-    sessionId: string
+    sessionId: string,
+    cognitoAttachmentIds?: string[] | null
   ): Promise<void> {
     // Refuses links and other unsafe entries before anything is written.
-    await this.inspectLocalPlugin(draft);
+    await this.inspectLocalPlugin(draft, { ignoreIcon: true });
 
-    const image = (await this.db.listAttachmentsForSession(sessionId))
+    const attachments = cognitoAttachmentIds
+      ? (
+          await Promise.all(
+            cognitoAttachmentIds.map((id) => this.db.getAttachment(id))
+          )
+        ).filter((item) => item !== null)
+      : await this.db.listAttachmentsForSession(sessionId);
+
+    const image = attachments
       .filter(
         (item) =>
           item.kind === "image" &&
+          // Only an image the agent generated is stored with a filename.
+          item.filename === null &&
           item.orgId === draft.orgId &&
           item.profileId === draft.profileId
       )
@@ -1981,11 +2008,23 @@ export class PluginService {
       )
     );
 
+    const authorVersion = z.string().parse(manifest.minNakamaVersion);
+
+    // This server can run a build from before the release that is named here.
+    const iconVersion =
+      Bun.semver.order(getNakamaVersion(), ICON_FILE_MIN_VERSION) < 0
+        ? getNakamaVersion()
+        : ICON_FILE_MIN_VERSION;
+
+    const minNakamaVersion =
+      Bun.semver.order(authorVersion, iconVersion) > 0
+        ? authorVersion
+        : iconVersion;
+
     await replaceFile(join(directory, icon), bytes);
     await replaceFile(
       join(directory, PLUGIN_MANIFEST_FILENAME),
-      // An older Nakama refuses an icon file, so the draft needs this version.
-      `${JSON.stringify({ ...manifest, icon, minNakamaVersion: getNakamaVersion() }, null, 2)}\n`
+      `${JSON.stringify({ ...manifest, icon, minNakamaVersion }, null, 2)}\n`
     );
   }
 
@@ -2976,14 +3015,25 @@ const packageJsonSchema = z
   })
   .loose();
 
-function readPackageMetadata(files: Map<string, Uint8Array>) {
+function readPackageMetadata(
+  files: Map<string, Uint8Array>,
+  ignoreIcon = false
+) {
   const read = (name: string) =>
     JSON.parse(Buffer.from(files.get(name) ?? []).toString());
 
   try {
+    const manifest = pluginManifestObjectSchema.parse(
+      read(PLUGIN_MANIFEST_FILENAME)
+    );
+
+    if (ignoreIcon) {
+      delete manifest.icon;
+    }
+
     return {
       packageJson: packageJsonSchema.parse(read("package.json")),
-      validated: validatePluginManifest(read(PLUGIN_MANIFEST_FILENAME)),
+      validated: validatePluginManifest(manifest),
     };
   } catch {
     throw new PluginHostError("invalid_manifest");

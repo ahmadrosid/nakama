@@ -1353,6 +1353,116 @@ describe("PluginService", () => {
     expect(Buffer.from(icon!.bytes).toString()).toBe("new image");
   });
 
+  test("a chat logo replaces a broken icon, skips generated images, and works in cognito", async () => {
+    const { db, directory, draft, service } = await localDraft();
+    const { orgId, profileId } = draft;
+    process.env.NAKAMA_CONFIG_DIR = configDir;
+
+    for (const [id, filename] of [
+      ["att_user", null],
+      ["att_generated", "illustration.png"],
+    ] as const) {
+      const bytes = Buffer.from(id);
+
+      await db.insertAttachment({
+        channel: "web",
+        createdAt: new Date().toISOString(),
+        ephemeral: true,
+        filename,
+        id,
+        kind: "image",
+        mediaType: "image/png",
+        orgId,
+        profileId,
+        sessionId: null,
+        sizeBytes: bytes.byteLength,
+        storagePath: await saveAttachmentBytes(orgId, profileId, id, bytes),
+      });
+    }
+
+    const manifestPath = join(directory, "nakama.plugin.json");
+    await writeFile(
+      manifestPath,
+      JSON.stringify(notesManifest({ icon: "logo.png" }))
+    );
+    await writeFile(join(directory, "logo.png"), "x".repeat(1024 * 1024 + 1));
+
+    const submit = createSuperNakamaTools(
+      // SAFETY: submit_plugin_draft never touches profile management.
+      {} as ProfileService,
+      new SuperNakamaSessionState(),
+      undefined,
+      () => service,
+      { cognitoAttachmentIds: () => ["att_user", "att_generated"] }
+    ).find((tool) => tool.name === "submit_plugin_draft");
+
+    const context = { orgId, profileId, sessionId: "ses_cognito" };
+
+    await expect(
+      submit?.run({ draftId: draft.draftId }, context)
+    ).rejects.toThrow();
+    await submit?.run(
+      { draftId: draft.draftId, useAttachedLogo: true },
+      context
+    );
+    expect(await readFile(join(directory, "logo.png"), "utf8")).toBe(
+      "att_user"
+    );
+  });
+
+  test.each([
+    ["0.1.0", "0.4.90"],
+    ["0.5.2", "0.5.2"],
+  ])(
+    "a chat logo on a draft for %s needs Nakama %s",
+    async (author, needed) => {
+      const { db, directory, draft, service } = await localDraft();
+      const { orgId, profileId } = draft;
+      process.env.NAKAMA_CONFIG_DIR = configDir;
+      const originalVersion = process.env.NAKAMA_VERSION;
+      process.env.NAKAMA_VERSION = "0.5.10";
+
+      try {
+        const manifestPath = join(directory, "nakama.plugin.json");
+        await writeFile(
+          manifestPath,
+          JSON.stringify(notesManifest({ minNakamaVersion: author }))
+        );
+        await db.insertAttachment({
+          channel: "web",
+          createdAt: new Date().toISOString(),
+          ephemeral: true,
+          filename: null,
+          id: "att_logo",
+          kind: "image",
+          mediaType: "image/png",
+          orgId,
+          profileId,
+          sessionId: null,
+          sizeBytes: 4,
+          storagePath: await saveAttachmentBytes(
+            orgId,
+            profileId,
+            "att_logo",
+            Buffer.from("logo")
+          ),
+        });
+        await service.setDraftIconFromChat(draft, "ses_cognito", ["att_logo"]);
+
+        expect(JSON.parse(await readFile(manifestPath, "utf8"))).toMatchObject({
+          icon: "logo.png",
+          minNakamaVersion: needed,
+        });
+      } finally {
+        if (originalVersion === undefined) {
+          delete process.env.NAKAMA_VERSION;
+        } else {
+          process.env.NAKAMA_VERSION = originalVersion;
+        }
+      }
+    }
+  );
+
   test("refuses a package whose icon file is missing or too large", async () => {
     const service = new PluginService(
       createInMemoryDatabaseAdapter(),

@@ -72,9 +72,9 @@ To change an installed plugin, read `references/change-installed.md` first. For 
 
 A plugin without a logo gets a standard icon. Do not ask for a logo and do not draw one unless the user wants it.
 
-- **The user attached an image as the logo:** call `submit_plugin_draft` with `useAttachedLogo: true`. It copies the newest image in the chat into the draft and sets `icon`. You cannot copy it yourself. If a newer image in the chat is not the logo, ask the user to attach the logo again.
+- **The user attached an image as the logo:** call `submit_plugin_draft` with `useAttachedLogo: true`. It copies the newest image the user attached into the draft and sets `icon`. You cannot copy it yourself. If a newer attached image is not the logo, ask the user to attach the logo again.
 - **The user wants you to draw one, or gave SVG code:** write it to `plugin-drafts/<plugin-id>/logo.svg` with a square `viewBox`, and set `"icon": "logo.svg"` in the manifest.
-- **The image is already a file in the workspace:** copy it into the draft and set `icon` to its path there.
+- **The image is already a file in the workspace:** copy it beside `nakama.plugin.json` or into `assets/` in the draft, and set `icon` to its path there.
 
 An icon file is PNG, JPEG, WebP, or SVG, at most 1 MB, and square looks best. It shows as small as 16px. When you set an icon file yourself, set `minNakamaVersion` to at least `0.4.90`.
 

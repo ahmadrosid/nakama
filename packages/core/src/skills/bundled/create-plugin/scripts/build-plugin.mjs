@@ -22,6 +22,17 @@ export const OFFICIAL_IDS = new Set([
 
 const ICON_MAX_BYTES = 1024 * 1024;
 
+// The host reads only these folders of a draft, and images beside the manifest.
+const DRAFT_FOLDERS = new Set([
+  "actions",
+  "assets",
+  "migrations",
+  "skills",
+  "src",
+  "ui",
+  "workers",
+]);
+
 const SCHEMA_KEYWORDS = new Set([
   "additionalProperties",
   "enum",
@@ -517,8 +528,13 @@ export async function buildDraft(draft, design = false) {
 
   if (isIconFile(manifest.icon)) {
     const icon = path.join(draft, manifest.icon);
+    const [folder, ...rest] = manifest.icon.split("/");
 
-    if (!(await exists(icon))) {
+    if (rest.length && !DRAFT_FOLDERS.has(folder)) {
+      problems.push(
+        `${manifest.icon}: put the icon beside nakama.plugin.json or in assets/`
+      );
+    } else if (!(await exists(icon))) {
       problems.push(`${manifest.icon}: icon file is missing`);
     } else if ((await stat(icon)).size > ICON_MAX_BYTES) {
       problems.push(`${manifest.icon}: icon must be 1 MB or smaller`);

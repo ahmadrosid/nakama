@@ -238,7 +238,12 @@ export async function readMarketplaceLogo(slug: string) {
   }
 
   const response = await fetchCatalog(`/listings/${slug}/logo`);
-  const mediaType = response.headers.get("content-type") ?? "";
+
+  // A server may add a parameter, such as "image/svg+xml; charset=utf-8".
+  const mediaType = (response.headers.get("content-type") ?? "")
+    .split(";")[0]!
+    .trim()
+    .toLowerCase();
 
   if (!isPluginIconMediaType(mediaType)) {
     await response.body?.cancel();
