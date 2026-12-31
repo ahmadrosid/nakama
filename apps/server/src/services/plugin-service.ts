@@ -187,6 +187,10 @@ const PLUGIN_RUNNER_PATH = fileURLToPath(
 
 const DEFAULT_PLUGIN_INVOCATIONS = 4;
 
+// An action can run one tool of its own plugin while it holds a slot, so with
+// a limit of 1 that inner call could never start.
+const MIN_PLUGIN_INVOCATIONS = 2;
+
 // Each running call is its own Bun process, so an operator cannot go past this.
 const MAX_PLUGIN_INVOCATIONS = 16;
 
@@ -194,7 +198,10 @@ function resolvePluginInvocationLimit(): number {
   const configured = Number(process.env.NAKAMA_PLUGIN_MAX_INVOCATIONS);
 
   return Number.isSafeInteger(configured) && configured > 0
-    ? Math.min(configured, MAX_PLUGIN_INVOCATIONS)
+    ? Math.min(
+        Math.max(configured, MIN_PLUGIN_INVOCATIONS),
+        MAX_PLUGIN_INVOCATIONS
+      )
     : DEFAULT_PLUGIN_INVOCATIONS;
 }
 

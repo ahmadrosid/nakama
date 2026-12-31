@@ -73,7 +73,7 @@ A profile with a few plugin tools pays for that extra step in each message, and 
 
 One plugin runs up to 4 calls at the same time in an organization. When long calls use all 4, other people see "This plugin is busy". Operators can set `NAKAMA_PLUGIN_MAX_INVOCATIONS` in the server environment, then restart Nakama.
 
-- Use a whole number from 1 to 16. A higher number counts as 16.
+- Use a whole number from 2 to 16. A higher number counts as 16, and 1 counts as 2.
 - The option applies to every plugin on the server. Each plugin has its own limit.
 - Each running call uses memory. 16 calls of a small plugin added about 50 MB in our test; larger plugins use more.
 

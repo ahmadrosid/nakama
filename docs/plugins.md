@@ -333,6 +333,6 @@ Operators can set `NAKAMA_PLUGIN_TOOLS_UPFRONT=1` in the server environment, the
 
 ### Concurrent calls
 
-One plugin runs at most 4 calls at the same time in an organization. All its users and actions share this limit, and the next call is refused with `busy` (HTTP 429). Operators can set `NAKAMA_PLUGIN_MAX_INVOCATIONS` to a whole number from 1 to 16 in the server environment, then restart Nakama. A higher number counts as 16; any other value keeps 4.
+One plugin runs at most 4 calls at the same time in an organization. All its users and actions share this limit, and the next call is refused with `busy` (HTTP 429). Operators can set `NAKAMA_PLUGIN_MAX_INVOCATIONS` to a whole number from 2 to 16 in the server environment, then restart Nakama. A higher number counts as 16, and 1 counts as 2, because an action can run a tool of its own plugin while it holds a slot. Any other value keeps 4.
 
 Each running call is its own Bun process. In a 512 MB container, 16 calls of a small action added about 50 MB. An action that loads large libraries or files adds more, and the limit applies to each plugin separately, so measure your plugins before you raise it.
