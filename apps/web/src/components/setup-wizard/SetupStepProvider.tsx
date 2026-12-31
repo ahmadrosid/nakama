@@ -1,24 +1,75 @@
-import type { CreateProviderResponse } from "@nakama/core/contract";
+import {
+  CODING_AGENT_LABELS,
+  type CodingAgentId,
+  type UpdateProfileRequest,
+} from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { useState } from "react";
-import { ProviderSetupForm } from "@/components/ProviderSetupForm";
+import { ProviderSetupFormBody } from "@/components/ProviderSetupForm";
+import { useAuth } from "@/context/use-auth";
+import {
+  useCodingAgentProvidersQuery,
+  useCreateCodingAgentProviderMutation,
+} from "@/hooks/use-app-queries";
+import { useProviderSetupForm } from "@/hooks/use-provider-setup-form";
 import { useUpdateProfileMutation } from "@/hooks/use-resource-mutations";
 import { client, formatError } from "@/lib/client";
 import { encodeModelSelection } from "@/lib/models";
 
 interface SetupStepProviderProps {
-  onNext: (result: CreateProviderResponse) => void;
+  onNext: () => void;
   onSkip: () => void;
 }
 
+/** What makes a starter profile run on the provider just added. */
+type StarterProfileInput = Pick<UpdateProfileRequest, "acpAgent" | "model">;
+
 export function SetupStepProvider({ onNext, onSkip }: SetupStepProviderProps) {
+  const { user } = useAuth();
   const updateProfile = useUpdateProfileMutation();
-  const [provider, setProvider] = useState<CreateProviderResponse | null>(null);
+
+  const [starterInput, setStarterInput] = useState<StarterProfileInput | null>(
+    null
+  );
+
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function finishSetup(result: CreateProviderResponse) {
-    setProvider(result);
+  const form = useProviderSetupForm({
+    onSuccess: ({ initialModel, provider }) =>
+      void finishSetup({
+        model: encodeModelSelection(provider.id, initialModel),
+      }),
+  });
+
+  const { data: codingAgents } = useCodingAgentProvidersQuery({
+    enabled: user?.isPlatformAdmin === true,
+  });
+
+  const [codingAgent, setCodingAgent] = useState<CodingAgentId | null>(null);
+  const createCodingAgent = useCreateCodingAgentProviderMutation();
+
+  async function addCodingAgent(agent: CodingAgentId) {
+    // Code mode can have added it before: a second add is an error.
+    const saved = codingAgents?.providers.find(
+      (provider) => provider.agent === agent
+    );
+
+    if (saved) {
+      await finishSetup({ acpAgent: saved.acpAgent });
+
+      return;
+    }
+
+    // Not called after "Set up later": the starter profiles then stay as they are.
+    createCodingAgent.mutate(
+      { agent },
+      { onSuccess: ({ acpAgent }) => void finishSetup({ acpAgent }) }
+    );
+  }
+
+  async function finishSetup(input: StarterProfileInput) {
+    setStarterInput(input);
     setBusy(true);
     setError(null);
 
@@ -40,17 +91,9 @@ export function SetupStepProvider({ onNext, onSkip }: SetupStepProviderProps) {
         );
       }
 
-      const model = encodeModelSelection(
-        result.provider.id,
-        result.initialModel
-      );
-
       const updates = await Promise.allSettled(
         starterProfiles.map((profile) =>
-          updateProfile.mutateAsync({
-            input: { model },
-            profileId: profile.id,
-          })
+          updateProfile.mutateAsync({ input, profileId: profile.id })
         )
       );
 
@@ -60,7 +103,7 @@ export function SetupStepProvider({ onNext, onSkip }: SetupStepProviderProps) {
         throw failed.reason;
       }
 
-      onNext(result);
+      onNext();
     } catch (failure) {
       setError(formatError(failure));
     } finally {
@@ -70,7 +113,7 @@ export function SetupStepProvider({ onNext, onSkip }: SetupStepProviderProps) {
 
   return (
     <div className="[&_[type=submit]]:w-full">
-      {provider ? (
+      {starterInput ? (
         <div className="space-y-3">
           {error ? (
             <p className="text-destructive text-sm" role="alert">
@@ -79,7 +122,7 @@ export function SetupStepProvider({ onNext, onSkip }: SetupStepProviderProps) {
           ) : null}
           <Button
             disabled={busy}
-            onClick={() => void finishSetup(provider)}
+            onClick={() => void finishSetup(starterInput)}
             type="button"
           >
             {busy ? "Setting up your assistants…" : "Try again"}
@@ -87,9 +130,32 @@ export function SetupStepProvider({ onNext, onSkip }: SetupStepProviderProps) {
         </div>
       ) : (
         <div className="space-y-4">
-          <ProviderSetupForm
+          <ProviderSetupFormBody
+            codingAgent={{
+              busy: createCodingAgent.isPending,
+              error: createCodingAgent.error
+                ? formatError(createCodingAgent.error)
+                : null,
+              // Like the LLM providers here, it starts with its default models.
+              fields: null,
+              onSelect: (agent) => {
+                setCodingAgent(agent);
+                createCodingAgent.reset();
+              },
+              onSubmit: async () => {
+                if (codingAgent) {
+                  await addCodingAgent(codingAgent);
+                }
+              },
+              options: (codingAgents?.installedAgents ?? []).map((agent) => ({
+                id: agent,
+                label: CODING_AGENT_LABELS[agent],
+              })),
+              selected: codingAgent,
+              summary: null,
+            }}
             density="compact"
-            onSuccess={(result) => void finishSetup(result)}
+            form={form}
             showHeading={false}
             showModelPicker={false}
             submitLabel="Continue"
