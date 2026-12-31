@@ -98,6 +98,7 @@ interface PluginRowProps {
           "package" | "package-entry" | "remove-release" | "official-install"
         >
       | "reinstall"
+      | "export"
       | "access"
       | "remove-plugin"
       | "force-delete",
@@ -312,6 +313,7 @@ function pluginMenuActions({
         (plugin?.lifecycleState === "enabled" ||
           plugin?.lifecycleState === "disabled"),
     ],
+    ["export", "Export", !official && releases.length > 0],
     ["uninstall", "Remove", actions?.uninstall],
     ["purge", "Delete saved data", actions?.purge],
     [
