@@ -6,11 +6,13 @@
   "author": "Nakama",
   "type": "module",
   "main": "main.mjs",
+  "desktopName": "nakama.desktop",
   "scripts": {
     "build:runtime": "bun scripts/build-runtime.mjs",
     "dev": "bun scripts/dev.mjs",
     "dev:runtime": "bun scripts/build-runtime.mjs --code-mode && electron .",
     "package": "bun run build:runtime && electron-builder --mac --arm64 --publish never",
+    "package:linux": "bun run build:runtime && electron-builder --linux AppImage --x64 --publish never",
     "package:store": "pwsh -NoProfile -File scripts/package-store.ps1",
     "package:windows": "bun run build:runtime && electron-builder --win nsis --x64 --publish never",
     "test": "bun test scripts/publish-release.test.mjs tests/runtime.test.mjs tests/first-run.test.mjs tests/code-simulator.test.mjs && electron tests/smoke.mjs --smoke-test",

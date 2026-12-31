@@ -20,10 +20,13 @@ const output = join(root, "apps/desktop/dist/runtime");
 if (
   !(
     (process.platform === "darwin" && process.arch === "arm64") ||
-    (process.platform === "win32" && process.arch === "x64")
+    (process.platform === "win32" && process.arch === "x64") ||
+    (process.platform === "linux" && process.arch === "x64")
   )
 ) {
-  throw new Error("Build the desktop runtime on macOS ARM64 or Windows x64.");
+  throw new Error(
+    "Build the desktop runtime on macOS ARM64, Windows x64 or Linux x64."
+  );
 }
 
 // The temporary browser package opts into Code mode by staging a pinned driver.
@@ -261,13 +264,24 @@ const claude = createRequire(
   createRequire(
     server.resolve("@agentclientprotocol/claude-agent-acp/package.json")
   ).resolve("@anthropic-ai/claude-agent-sdk")
-).resolve(`@anthropic-ai/claude-agent-sdk-${target}/package.json`);
+);
 
 await rm(join(dirname(codex), "vendor"), { recursive: true });
 
-await rm(
-  join(dirname(claude), process.platform === "win32" ? "claude.exe" : "claude")
-);
+// Bun installs both libc builds on Linux. One that stays makes the server treat
+// Claude as bundled, so it would not look for the user's own CLI.
+for (const name of process.platform === "linux"
+  ? [target, `${target}-musl`]
+  : [target]) {
+  await rm(
+    join(
+      dirname(
+        claude.resolve(`@anthropic-ai/claude-agent-sdk-${name}/package.json`)
+      ),
+      process.platform === "win32" ? "claude.exe" : "claude"
+    )
+  );
+}
 
 if (process.platform === "win32") {
   // Hoisting removes dependency links, but workspace packages remain junctions.

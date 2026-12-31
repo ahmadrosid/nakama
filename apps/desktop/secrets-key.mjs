@@ -9,8 +9,12 @@ export async function loadDesktopSecretsKey() {
     !safeStorage.isEncryptionAvailable() ||
     safeStorage.getSelectedStorageBackend?.() === "basic_text"
   ) {
+    // Electron picks the store from the desktop's name, so it misses a keyring
+    // that runs on a desktop it does not know, such as Sway or i3.
     throw new Error(
-      "Unlock the operating-system credential store before starting Nakama."
+      process.platform === "linux"
+        ? "Nakama needs GNOME Keyring or KWallet to protect your keys. Install and unlock one, then open Nakama again. If a keyring already runs, start Nakama with --password-store=gnome-libsecret."
+        : "Unlock the operating-system credential store before starting Nakama."
     );
   }
 
@@ -114,6 +118,9 @@ export async function importRecoveryKey(runtime, dataDir) {
     mode: 0o600,
   });
   await rename(nextPath, keyPath);
-  app.relaunch();
+  // An AppImage unmounts when it quits, so its own executable is gone by then.
+  app.relaunch(
+    process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : undefined
+  );
   app.quit();
 }

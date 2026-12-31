@@ -12,7 +12,7 @@ Releases through 0.1.8 do not include the EXE. Until the first signed Windows in
 
 ## Develop and build
 
-From an Apple Silicon Mac or Windows x64 machine with this Git checkout and Bun installed:
+From an Apple Silicon Mac, a Windows x64 or a Linux x64 machine with this Git checkout and Bun installed:
 
 ```sh
 bun install
@@ -32,6 +32,17 @@ On Windows x64, create the full NSIS installer:
 ```powershell
 bun run --cwd apps/desktop package:windows
 ```
+
+On Linux x64, create the AppImage:
+
+```sh
+bun run --cwd apps/desktop package:linux
+```
+
+There is no public Linux download or automatic update yet. To build one in CI, select **Actions → Desktop Release → Run workflow → Artifact: linux** and download `nakama-linux-appimage`.
+
+- The app needs GNOME Keyring or KWallet. Electron does not detect the keyring on some desktops, such as Sway or i3. Start the app there with `--password-store=gnome-libsecret`.
+- Where the system blocks unprivileged user namespaces, the AppImage starts without the Chromium sandbox.
 
 The build includes Bun, the production server and worker dependencies, and the built web UI. Outputs are in `apps/desktop/dist/electron/`. Local builds are unsigned without signing credentials. macOS targets macOS 15 (Sequoia) or later on Apple Silicon; Windows targets Windows 10 build 19041+ and Windows 11 x64. CI tests the unpacked runtime, not an installed GUI.
 
@@ -55,7 +66,7 @@ To use the browser panel in `bun run desktop`, set the same variable when you st
 
 On first launch, sign in to Nakama or use your own API keys. macOS releases include Code mode (`build:runtime --code-mode`), which makes an account for this computer; builds without it open the normal setup wizard. Configure your model provider as on the web; cloud models still require internet access and provider credentials.
 
-Desktop stores its browser session in `~/Library/Application Support/Nakama Desktop Electron` on macOS, or Electron's app-data directory under `Nakama Desktop Electron` on Windows. Store installs may virtualize the Windows app-data location. On macOS, server data is stored in `~/.nakama-desktop` so agent tools do not scan through the protected `~/Library` tree; existing server data is migrated there on first launch. Existing web-server data is not imported. Updates preserve these directories. Server diagnostics are in `server.log`.
+Desktop stores its browser session in `~/Library/Application Support/Nakama Desktop Electron` on macOS, `~/.config/Nakama Desktop Electron` on Linux, or Electron's app-data directory under `Nakama Desktop Electron` on Windows. Store installs may virtualize the Windows app-data location. On macOS, server data is stored in `~/.nakama-desktop` so agent tools do not scan through the protected `~/Library` tree; existing server data is migrated there on first launch. Existing web-server data is not imported. Updates preserve these directories. Server diagnostics are in `server.log`.
 
 A run of the bundled server from source (`bun run --cwd apps/desktop dev:runtime`) is a separate app named `Nakama Dev`. It uses `Nakama Desktop Electron Dev` and `~/.nakama-desktop-dev`, so it does not share data or a secrets key with an installed app. On macOS its keychain item is `Nakama Dev Safe Storage`; macOS can ask for the keychain password again after an Electron update.
 
@@ -119,7 +130,7 @@ The NSIS job uses electron-builder v26 certificate signing. Configure the **code
 
 Store identity settings do not sign an EXE. If your signing key is hardware-backed or uses Azure Artifact Signing, integrate that provider's v26 signing configuration before enabling releases; do not export a non-exportable key or disable signature verification. With only some of the three values set, the tag also publishes macOS alone.
 
-1. Select **Actions → Desktop Release → Run workflow → Windows artifact: installer**, using the candidate branch and leaving the tag blank. Manual runs only upload an artifact; they never publish releases or update feeds.
+1. Select **Actions → Desktop Release → Run workflow → Artifact: installer**, using the candidate branch and leaving the tag blank. Manual runs only upload an artifact; they never publish releases or update feeds.
 2. Download `nakama-windows-installer`. Once, on disposable standard-user Windows 10 19041+ and Windows 11 accounts, install the EXE and check setup, restart, shutdown, uninstall/reinstall, and saved data. Check the installed uninstaller's Authenticode signature. Record the commit, artifact checksum, OS build, and results.
 3. Before the first Windows release, test an actual upgrade between two privately signed, ordered versions with the same identity and a private generic update feed. Check data preservation and worker shutdown; a corrupt download must not replace the app. Build these on an approved signing machine or use separate manual installer runs on test refs, adapting their feed validation to the private URL. Never change the production feed or export CI signing secrets for testing.
 4. Tag the exact candidate commit after validation. The tag workflow rebuilds and verifies it; signing timestamps can change the binary checksum. Repeat manual checks only when installer, signing, updater, or shutdown behavior changes.
@@ -140,7 +151,7 @@ The Windows build produces an **unsigned MSIX for Partner Center upload**. Micro
    | `WINDOWS_STORE_PUBLISHER_DISPLAY_NAME` | Package/Properties/PublisherDisplayName |
    | `WINDOWS_STORE_DISPLAY_NAME` | Reserved app display name |
 
-3. Run **Actions → Desktop Release → Run workflow** on the desired branch with **Windows artifact: store** (the default). A supplied tag must name an existing desktop release; leave it blank to build the selected branch. Each Store update requires a higher stable desktop package version; the generated fourth version component stays zero.
+3. Run **Actions → Desktop Release → Run workflow** on the desired branch with **Artifact: store** (the default). A supplied tag must name an existing desktop release; leave it blank to build the selected branch. Each Store update requires a higher stable desktop package version; the generated fourth version component stays zero.
 4. Download the `nakama-windows-store` workflow artifact and upload its `.msix` to the app submission. Complete the listing, privacy policy, screenshots, age rating, and certification questions. Explain `runFullTrust`: Nakama runs an Electron desktop UI and a bundled local Bun server with background workers.
 5. Test the installed package through a Store package flight before making it public: first-run setup, chat, restart, worker shutdown, and an update that preserves saved data. The workflow tests the unpacked runtime; it cannot prove installed MSIX behavior or Store acceptance.
 
