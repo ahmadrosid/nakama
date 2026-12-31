@@ -339,3 +339,20 @@ test("passkey sign-in is locked while a password sign-in runs", async () => {
     button(container, "Sign in with a passkey")?.hasAttribute("disabled")
   ).toBe(true);
 });
+
+test("a wrong code marks the field until the code changes", async () => {
+  const { container } = renderLogin([MFA_REQUIRED, MFA_REQUIRED]);
+  await signIn(container);
+
+  const invalid = () =>
+    field(container, "login-mfa-code")?.getAttribute("aria-invalid");
+
+  expect(invalid()).toBeNull();
+
+  await typeInto(container, "login-mfa-code", "123456");
+  await submit(container);
+  expect(invalid()).toBe("true");
+
+  await typeInto(container, "login-mfa-code", "12345");
+  expect(invalid()).toBeNull();
+});
