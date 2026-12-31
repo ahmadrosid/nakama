@@ -53,6 +53,7 @@ export function PluginsPage() {
     closeDialog,
     confirmDialog,
     dialog,
+    handleExport,
     handleUpdate,
     previewNpmPackage,
     reinstallOfficial,
@@ -174,6 +175,20 @@ export function PluginsPage() {
               type,
               versions: pluginReleases.map((item) => item.version),
             });
+
+            return;
+          }
+
+          if (type === "export") {
+            // The version this organization runs, or else the newest one.
+            const release =
+              pluginReleases.find(
+                (item) => item.version === plugin?.selectedVersion
+              ) ?? pluginReleases.at(-1);
+
+            if (release) {
+              void handleExport(pluginId, release.version);
+            }
 
             return;
           }

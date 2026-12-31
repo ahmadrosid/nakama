@@ -357,10 +357,36 @@ describe("plugin HTTP API", () => {
 
     // SAFETY: The preceding successful install route returns an organization installation.
     const installBody = (await installed.json()) as {
-      install: { lifecycleState: string };
+      install: { lifecycleState: string; selectedVersion: string };
     };
 
     expect(installBody.install.lifecycleState).toBe("disabled");
+
+    const exportPath = `/v1/platform/plugins/releases/local-notes/${encodeURIComponent(installBody.install.selectedVersion)}/export`;
+
+    expect((await jsonRequest(app, exportPath, admin)).status).toBe(403);
+    expect((await jsonRequest(app, exportPath, null)).status).toBe(401);
+
+    const exported = await jsonRequest(app, exportPath, platform);
+
+    expect(exported.status).toBe(200);
+    expect(exported.headers.get("content-disposition")).toContain(
+      "local-notes-1.0.0.tgz"
+    );
+    expect(
+      (await new Bun.Archive(await exported.bytes()).files()).has(
+        "package/actions/list.js"
+      )
+    ).toBe(true);
+    expect(
+      (
+        await jsonRequest(
+          app,
+          "/v1/platform/plugins/releases/local-notes/9.9.9/export",
+          platform
+        )
+      ).status
+    ).toBe(404);
 
     for (const changes of [
       { orgId: "foreign" },

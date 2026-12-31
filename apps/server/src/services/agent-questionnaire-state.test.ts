@@ -20,7 +20,7 @@ async function createState() {
   return { db, state };
 }
 
-test("write persists a questionnaire", async () => {
+test("write persists a questionnaire and clear removes it", async () => {
   const { state, db } = await createState();
 
   const questionnaire = await state.write("session_test", {
@@ -40,23 +40,6 @@ test("write persists a questionnaire", async () => {
   expect(await db.getSessionQuestionnaire("session_test")).toEqual(
     questionnaire
   );
-});
-
-test("clear removes the questionnaire", async () => {
-  const { state, db } = await createState();
-
-  await state.write("session_test", {
-    id: "q_1",
-    questions: [
-      {
-        allowCustomAnswer: true,
-        choices: [],
-        id: "role",
-        prompt: "Role?",
-      },
-    ],
-    title: "Need input",
-  });
 
   await state.clear("session_test");
 

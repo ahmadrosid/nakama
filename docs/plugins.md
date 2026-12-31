@@ -156,6 +156,14 @@ Preview records the package digest and registry SHA-512 integrity. Installation 
 
 Actions must be prebuilt, self-contained JavaScript. Declare build tools and libraries in `devDependencies` and bundle them into the output. Nonempty `dependencies`, `optionalDependencies`, and `peerDependencies` are rejected; Nakama never installs dependencies or runs package lifecycle scripts. Do not rely on `node_modules` at runtime. Nakama starts plugin children with `--no-install`.
 
+## Export a release
+
+`GET /v1/platform/plugins/releases/<pluginId>/<version>/export` returns a stored release as an npm tarball, for platform admins. The web app calls it from **Export** in the plugin menu. The archive holds the release files only, never organization data. A release whose bytes no longer match its stored hash is refused.
+
+A local release is stored as `<version>+dev.<digest>`. Export writes the author's version back to `package.json` and `nakama.plugin.json`, because npm drops build metadata and the install would then fail the version check. All other files stay as stored.
+
+The whole release is held in memory while it is packed. The release limits apply: 100 MB unpacked, 2000 files.
+
 ## Manifest
 
 `apiVersion` is `1`. `id` is a stable slug (`notes`). `version` and `minNakamaVersion` are SemVer. Unknown API versions fail preview.
