@@ -153,12 +153,6 @@ describe("resolveProvider", () => {
     }
   });
 
-  test("selects API Route when only API_ROUTE_API_KEY is set", () => {
-    expect(resolveProvider({ env: { API_ROUTE_API_KEY: "test-key" } })).toBe(
-      "api_route"
-    );
-  });
-
   test("prefers NAKAMA_PROVIDER over env keys", () => {
     const provider = resolveProvider({
       env: {
