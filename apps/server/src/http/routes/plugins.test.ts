@@ -357,10 +357,36 @@ describe("plugin HTTP API", () => {
 
     // SAFETY: The preceding successful install route returns an organization installation.
     const installBody = (await installed.json()) as {
-      install: { lifecycleState: string };
+      install: { lifecycleState: string; selectedVersion: string };
     };
 
     expect(installBody.install.lifecycleState).toBe("disabled");
+
+    const exportPath = `/v1/platform/plugins/releases/local-notes/${encodeURIComponent(installBody.install.selectedVersion)}/export`;
+
+    expect((await jsonRequest(app, exportPath, admin)).status).toBe(403);
+    expect((await jsonRequest(app, exportPath, null)).status).toBe(401);
+
+    const exported = await jsonRequest(app, exportPath, platform);
+
+    expect(exported.status).toBe(200);
+    expect(exported.headers.get("content-disposition")).toContain(
+      "local-notes-1.0.0.tgz"
+    );
+    expect(
+      (await new Bun.Archive(await exported.bytes()).files()).has(
+        "package/actions/list.js"
+      )
+    ).toBe(true);
+    expect(
+      (
+        await jsonRequest(
+          app,
+          "/v1/platform/plugins/releases/local-notes/9.9.9/export",
+          platform
+        )
+      ).status
+    ).toBe(404);
 
     for (const changes of [
       { orgId: "foreign" },
@@ -634,6 +660,48 @@ describe("plugin HTTP API", () => {
         )
       ).status
     ).toBe(401);
+  });
+
+  test("serves a release's icon file to members only, never as a page", async () => {
+    const { app, authService, databaseAdapter } = createApp();
+    const admin = await setupFreshInstallSession(app, databaseAdapter);
+
+    const platform = await loginPlatformAdminSession(
+      app,
+      authService,
+      databaseAdapter
+    );
+
+    await installRelease(
+      app,
+      platform,
+      pluginPackage({
+        "logo.svg": "<svg/>",
+        "nakama.plugin.json": JSON.stringify({
+          apiVersion: PLUGIN_MANIFEST_API_VERSION,
+          author: "Nakama",
+          description: "Notes",
+          icon: "logo.svg",
+          id: "notes",
+          license: "MIT",
+          minNakamaVersion: "0.1.0",
+          name: "Notes",
+          version: "1.0.0",
+        }),
+      })
+    );
+
+    const path = "/v1/plugins/notes/icon?version=1.0.0";
+    const icon = await jsonRequest(app, path, admin);
+    expect(icon.status).toBe(200);
+    expect(icon.headers.get("content-type")).toBe("image/svg+xml");
+    expect(icon.headers.get("content-disposition")).toBe("attachment");
+    expect(await icon.text()).toBe("<svg/>");
+    expect((await jsonRequest(app, path, null)).status).toBe(401);
+    expect(
+      (await jsonRequest(app, "/v1/plugins/notes/icon?version=9.9.9", admin))
+        .status
+    ).toBe(404);
   });
 
   test("plugin modules use JavaScript MIME and retain frame protection", async () => {

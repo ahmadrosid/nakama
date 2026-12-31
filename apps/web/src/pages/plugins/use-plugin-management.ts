@@ -10,6 +10,7 @@ import {
   useDeleteRetainedPluginData,
   useDisableOrgPlugin,
   useEnableOrgPlugin,
+  useExportPluginRelease,
   useInstallOfficialPlugin,
   useInstallOrgPlugin,
   useInstallPluginPackage,
@@ -27,6 +28,7 @@ import {
   useUpdateOrgPlugin,
 } from "@/hooks/use-plugins";
 import { client, formatError } from "@/lib/client";
+import { downloadBlob } from "@/lib/download-blob";
 
 export const PLUGIN_DESCRIPTIONS = new Map([
   ["supermemory", "Save and search agent memories."],
@@ -111,6 +113,7 @@ export function usePluginManagement(
   const previewPackage = usePreviewPluginPackage();
   const installPackage = useInstallPluginPackage();
   const removeRelease = useRemovePluginRelease();
+  const exportRelease = useExportPluginRelease();
   const installOrg = useInstallOrgPlugin();
   const enableOrg = useEnableOrgPlugin();
   const disableOrg = useDisableOrgPlugin();
@@ -133,6 +136,7 @@ export function usePluginManagement(
     previewPackage,
     installPackage,
     removeRelease,
+    exportRelease,
     installOrg,
     enableOrg,
     disableOrg,
@@ -186,6 +190,21 @@ export function usePluginManagement(
       });
 
       setDialog({ plugin, preview, targetVersion, type: "update" });
+    } catch (err) {
+      setActionError(formatError(err));
+    }
+  }
+
+  async function handleExport(pluginId: string, version: string) {
+    setActionError(null);
+
+    try {
+      const { data, filename } = await exportRelease.mutateAsync({
+        pluginId,
+        version,
+      });
+
+      downloadBlob(filename, data);
     } catch (err) {
       setActionError(formatError(err));
     }
@@ -295,6 +314,7 @@ export function usePluginManagement(
     closeDialog,
     confirmDialog,
     dialog,
+    handleExport,
     handleUpdate,
     previewNpmPackage,
     reinstallOfficial,

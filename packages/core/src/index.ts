@@ -109,6 +109,13 @@ export * from "./ollama-provider-config";
 
 export * from "./openrouter-model-slug";
 
+export {
+  isPluginIconFile,
+  isPluginIconMediaType,
+  PLUGIN_ICON_MAX_BYTES,
+  pluginIconMediaType,
+} from "./plugin-files";
+
 export * from "./plugins";
 
 export * from "./profile-avatar";

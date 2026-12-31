@@ -73,6 +73,8 @@ export function ProviderSetupForm({
 
 /** A coding agent picked in the provider list instead of an LLM provider. */
 interface CodingAgentChoice {
+  /** Set while the agent is added and the form stays open. */
+  busy?: boolean;
   error: string | null;
   /** The agent's own fields, such as its models. */
   fields: ReactNode;
@@ -141,7 +143,7 @@ export function ProviderSetupFormBody({
         <ProviderSelect
           codingAgents={codingAgent?.options}
           configuredTypes={form.configuredTypes}
-          disabled={form.busy}
+          disabled={form.busy || codingAgent?.busy}
           id="provider"
           onCodingAgentSelect={codingAgent?.onSelect}
           onValueChange={(value, option) => {
@@ -162,7 +164,7 @@ export function ProviderSetupFormBody({
             </p>
           ) : null}
           <ProviderSetupActions
-            busy={false}
+            busy={codingAgent.busy ?? false}
             discardPrompt={discardPrompt}
             onCancel={onCancel}
             primary

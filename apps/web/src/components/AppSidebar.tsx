@@ -1,10 +1,11 @@
 import { Button } from "@nakama/ui/button";
 import { cn } from "@nakama/ui/utils";
 import { PanelLeftIcon } from "hugeicons-react";
-import type { ElementType } from "react";
+import type { ElementType, ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { GroupRecents } from "@/components/agent-groups/group-recents";
 import { ModeSwitch } from "@/components/CodeModeSidebar";
+import { PluginLogo } from "@/components/PluginLogo";
 import { SidebarNotifications } from "@/components/SidebarNotifications";
 import { RecentChats } from "@/components/SidebarRecentChats";
 import { useAuth } from "@/context/use-auth";
@@ -142,6 +143,9 @@ export function AppSidebar({
             <SidebarNavLink
               active={entry.pluginId === activePluginId}
               icon={pluginIcon(entry.pluginId)}
+              iconNode={
+                <PluginLogo className="sidebar-nav-icon" plugin={entry.logo} />
+              }
               item={{
                 description: entry.label,
                 icon: pluginIcon(entry.pluginId),
@@ -204,6 +208,7 @@ function SidebarCollapseButton({ onToggle }: { onToggle: () => void }) {
 function SidebarNavLink({
   item,
   icon: Icon,
+  iconNode,
   active,
   onFocus,
   to,
@@ -211,6 +216,8 @@ function SidebarNavLink({
 }: {
   item: NavItem;
   icon: ElementType;
+  /** Shown in place of `icon`. */
+  iconNode?: ReactNode;
   active: boolean;
   onFocus?: () => void;
   to: string;
@@ -231,11 +238,13 @@ function SidebarNavLink({
       title={item.description}
       to={to}
     >
-      <Icon
-        aria-hidden="true"
-        className="sidebar-nav-icon"
-        strokeWidth={1.75}
-      />
+      {iconNode ?? (
+        <Icon
+          aria-hidden="true"
+          className="sidebar-nav-icon"
+          strokeWidth={1.75}
+        />
+      )}
       <span className="sidebar-nav-label truncate">{item.label}</span>
       <UnreadBadge count={unreadCount} />
     </Link>

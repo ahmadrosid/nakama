@@ -12,6 +12,7 @@ import {
   PLUGIN_MANIFEST_API_VERSION,
 } from "@nakama/core";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
+import { withTestEnv } from "../test-config-dir";
 import {
   closePluginPackageRegistry,
   pluginPackage,
@@ -639,6 +640,51 @@ describe("plugin runtime", () => {
       code: "admission_closed",
     });
   });
+
+  test.each([
+    ["", 4],
+    ["0", 4],
+    ["-1", 4],
+    ["2.5", 4],
+    ["abc", 4],
+    ["1", 2],
+    ["2", 2],
+    ["8", 8],
+    ["100", 16],
+  ])(
+    "NAKAMA_PLUGIN_MAX_INVOCATIONS=%p admits %i calls at once",
+    async (value, limit) => {
+      const db = createInMemoryDatabaseAdapter();
+      const service = new PluginService(db, configDir);
+      // Long enough that every call is admitted or refused before one finishes.
+      await service.installPluginPackage(
+        bundle("slow", slowJs.replace("400", "1000"))
+      );
+      await enablePlugin(db, "org_a", "slow", "1.0.0");
+
+      const results = await withTestEnv(
+        { NAKAMA_PLUGIN_MAX_INVOCATIONS: value },
+        () =>
+          Promise.allSettled(
+            Array.from({ length: limit + 1 }, () =>
+              service.invokePluginAction({
+                access: "ui",
+                actionKey: "echo",
+                actor: { id: "user_1", role: "member" },
+                input: {},
+                orgId: "org_a",
+                pluginId: "slow",
+              })
+            )
+          )
+      );
+
+      const refused = results.filter((result) => result.status === "rejected");
+
+      expect(refused).toHaveLength(1);
+      expect(refused[0]?.reason).toMatchObject({ code: "busy" });
+    }
+  );
 
   test("drain fails the lifecycle close when children are still active", async () => {
     const db = createInMemoryDatabaseAdapter();

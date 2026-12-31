@@ -38,6 +38,7 @@ export function agentListing(
     },
     category: "Research",
     description: "",
+    hasLogo: false,
     installCount: 3,
     kind: "agent",
     name: "Research Buddy",

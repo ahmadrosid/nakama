@@ -6,6 +6,7 @@ import { Tick02Icon } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import { WIDE_ARTIFACT_PANEL_WIDTH } from "@/components/chat/artifact-attachment-panel-body.shared";
 import { clampAttachmentPanelWidth } from "@/components/chat/attachment-panel-width";
+import { PluginLogoTile } from "@/components/PluginLogo";
 import { PluginSurface } from "@/components/PluginSurface";
 import { useAuth, useHasOrgPermission } from "@/context/use-auth";
 import { useOptionalChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
@@ -18,6 +19,7 @@ import {
 import type { ChatListItem } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
 import { readRecord, readString } from "@/lib/json-readers";
+import { pluginLogoSource } from "@/lib/plugin-logo";
 import { findPluginTool } from "@/lib/plugin-runtime";
 import { LocalPluginInstaller } from "@/pages/plugins/local-plugin-installer";
 import { PluginAgentAccessDialog } from "@/pages/plugins/plugin-agent-access-dialog";
@@ -278,6 +280,19 @@ function PluginPanelBody({ pluginId }: { pluginId: string }) {
   );
 }
 
+/** The draft's own logo, once it is installed and has one. */
+function DraftLogo({
+  installed,
+  plugin,
+}: {
+  installed: boolean | undefined;
+  plugin: OrgPluginDetail | undefined;
+}) {
+  return installed && plugin?.icon ? (
+    <PluginLogoTile plugin={pluginLogoSource(plugin)} />
+  ) : null;
+}
+
 function PluginDraftProgress({
   openControl,
   reviewControl,
@@ -365,7 +380,8 @@ function PluginDraftProgress({
   return (
     <>
       <header className="flex items-center justify-between gap-3 border-border border-b px-4 py-3">
-        <div className="min-w-0">
+        <DraftLogo installed={installed} plugin={plugin} />
+        <div className="min-w-0 flex-1">
           <h3 className="truncate font-medium text-foreground text-sm">
             {draft.name}
           </h3>

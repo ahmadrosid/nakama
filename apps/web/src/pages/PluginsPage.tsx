@@ -15,6 +15,7 @@ import {
 } from "@/hooks/use-plugins";
 import { formatError } from "@/lib/client";
 import { canManagePluginReleases } from "@/lib/navigation";
+import { pluginLogoSource } from "@/lib/plugin-logo";
 import { LocalPluginInstaller } from "@/pages/plugins/local-plugin-installer";
 import { PluginAgentAccessDialog } from "@/pages/plugins/plugin-agent-access-dialog";
 import { PluginConfirmDialog } from "@/pages/plugins/plugin-confirm-dialog";
@@ -25,6 +26,8 @@ import {
   usePluginCatalog,
   usePluginManagement,
 } from "@/pages/plugins/use-plugin-management";
+
+type CatalogData = ReturnType<typeof usePluginCatalog>;
 
 export function PluginsPage() {
   const { pluginId: selectedPluginId } = useParams<{ pluginId: string }>();
@@ -53,6 +56,7 @@ export function PluginsPage() {
     closeDialog,
     confirmDialog,
     dialog,
+    handleExport,
     handleUpdate,
     previewNpmPackage,
     reinstallOfficial,
@@ -143,8 +147,8 @@ export function PluginsPage() {
         canManageAgentAccess={isPlatformAdmin}
         catalogDescription={catalog?.description}
         detail={Boolean(selectedPluginId)}
-        icon={plugin?.icon ?? catalog?.icon ?? pluginReleases[0]?.manifest.icon}
         key={pluginId}
+        logo={rowLogo(pluginId, plugin, catalog, pluginReleases[0])}
         name={
           plugin?.name ??
           catalog?.name ??
@@ -174,6 +178,20 @@ export function PluginsPage() {
               type,
               versions: pluginReleases.map((item) => item.version),
             });
+
+            return;
+          }
+
+          if (type === "export") {
+            // The version this organization runs, or else the newest one.
+            const release =
+              pluginReleases.find(
+                (item) => item.version === plugin?.selectedVersion
+              ) ?? pluginReleases.at(-1);
+
+            if (release) {
+              void handleExport(pluginId, release.version);
+            }
 
             return;
           }
@@ -299,6 +317,24 @@ export function PluginsPage() {
       />
     </div>
   );
+}
+
+/** An installed plugin's logo, or the one its catalog entry or release has. */
+function rowLogo(
+  pluginId: string,
+  plugin: CatalogData["plugins"][number] | undefined,
+  catalog: CatalogData["official"][number] | undefined,
+  release: CatalogData["releases"][number] | undefined
+) {
+  if (plugin) {
+    return { ...pluginLogoSource(plugin), icon: plugin.icon ?? catalog?.icon };
+  }
+
+  return {
+    icon: catalog?.icon ?? release?.manifest.icon,
+    pluginId,
+    version: release?.version ?? null,
+  };
 }
 
 function PluginEmptyState({
