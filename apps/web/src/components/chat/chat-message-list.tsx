@@ -240,8 +240,11 @@ function estimateTurnHeight(turn: MessageTurn): number {
     }
   }
 
+  // Bubble padding and the gap below, or the gap and the reply actions.
+  const chrome = turn.kind === "user" ? 56 : 80;
+
   // Long code folds, so a turn is rarely taller than this.
-  return Math.min(80 + lines * TEXT_LINE_HEIGHT, MAX_TURN_ESTIMATE);
+  return Math.min(chrome + lines * TEXT_LINE_HEIGHT, MAX_TURN_ESTIMATE);
 }
 
 /**
@@ -536,7 +539,8 @@ function ChatMessageListSession({
       const itemClassName = cn(
         "shrink-0 overflow-visible",
         contentClassName ?? "px-4",
-        turnIndex === turns.length - 1 ? "pb-4" : "pb-6"
+        turn.kind === "user" ? "pb-8" : "pb-6",
+        turnIndex === turns.length - 1 && "pb-4"
       );
 
       if (turn.kind === "user") {
@@ -1394,7 +1398,6 @@ function ChatMessageRow({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
 
-  // A disabled button keeps its place, or the row grows when the chat is ready.
   const canEdit = Boolean(onEditMessage) && isEditableUserMessage(message);
 
   if (draft !== null && onEditMessage) {
@@ -1469,7 +1472,7 @@ function ChatMessageRow({
 
   return (
     <Message
-      className="mr-0 ml-auto min-w-0 max-w-full items-end justify-end gap-1.5 overflow-visible"
+      className="relative mr-0 ml-auto min-w-0 max-w-full items-end justify-end gap-1.5 overflow-visible"
       from="user"
     >
       <UserMessageAttachments message={message} />
@@ -1478,10 +1481,11 @@ function ChatMessageRow({
           <UserMessageContent message={message} />
         </MessageContent>
       ) : null}
+      {/* Sits in the turn gap, so the hidden button adds no height. */}
       {canEdit ? (
         <button
           aria-label="Edit message"
-          className="mr-1 inline-flex size-8 items-center justify-center self-end rounded-lg text-muted-foreground opacity-0 transition-colors transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-0 group-focus-within:opacity-100 group-hover:opacity-60 group-hover:hover:opacity-100"
+          className="absolute top-full right-1 inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground opacity-0 transition-colors transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-0 group-focus-within:opacity-100 group-hover:opacity-60 group-hover:hover:opacity-100"
           disabled={busy || disabled}
           onClick={() => setDraft(message.content)}
           title="Edit message"
