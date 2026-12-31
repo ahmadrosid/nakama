@@ -39,6 +39,7 @@ import {
   useAuditEvents,
 } from "@/hooks/use-audit-events";
 import { client, formatError } from "@/lib/client";
+import { downloadBlob } from "@/lib/download-blob";
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
 
@@ -107,21 +108,6 @@ function formatTime(value: string): string {
   const date = new Date(value);
 
   return Number.isNaN(date.getTime()) ? value : TIME_FORMAT.format(date);
-}
-
-function downloadBlob(filename: string, blob: Blob): void {
-  const url = URL.createObjectURL(blob);
-
-  try {
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
 
 export function EventsPage() {

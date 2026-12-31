@@ -168,6 +168,25 @@ export function pluginPackage(
   return source;
 }
 
+/** Puts a finished archive in the registry under the name it already carries. */
+export function publishPluginArchive(
+  packageName: string,
+  version: string,
+  archive: Buffer
+): PluginPackageRequest {
+  registry.close();
+  registry.listen({ onUnhandledRequest: "bypass" });
+  const source = { packageName, version };
+
+  packages.set(packageName, {
+    archive,
+    integrity: `sha512-${createHash("sha512").update(archive).digest("base64")}`,
+    source,
+  });
+
+  return source;
+}
+
 /** Makes the registry answer with a newer latest version of a fixture package. */
 export function publishPluginPackageVersion(
   packageName: string,

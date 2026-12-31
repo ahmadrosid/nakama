@@ -455,6 +455,13 @@ export function useRemovePluginRelease() {
   );
 }
 
+export function useExportPluginRelease() {
+  return usePluginMutation(
+    ({ pluginId, version }: { pluginId: string; version: string }) =>
+      client.exportPluginRelease(pluginId, version)
+  );
+}
+
 export function useInstallOrgPlugin() {
   return usePluginMutation(
     ({ pluginId, version }: { pluginId: string; version?: string }, orgId) =>
