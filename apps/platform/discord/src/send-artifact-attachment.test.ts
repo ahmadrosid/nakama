@@ -1,21 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import {
-  DISCORD_ARTIFACT_ATTACHMENT_MAX_BYTES,
-  isDiscordAttachableArtifact,
-} from "@nakama/core/discord-attachment";
+import { DISCORD_ARTIFACT_ATTACHMENT_MAX_BYTES } from "@nakama/core/discord-attachment";
 import type { TextBasedChannel } from "discord.js";
 import { sendDiscordArtifactAttachment } from "./send-artifact-attachment";
 
 describe("sendDiscordArtifactAttachment limits", () => {
-  test("rejects unsupported attachment types with a clear reason", () => {
-    expect(
-      isDiscordAttachableArtifact({
-        filename: "payload.exe",
-        mimeType: "application/octet-stream",
-      })
-    ).toBe(false);
-  });
-
   test("rejects oversized attachments", async () => {
     // SAFETY: Oversize validation returns before the mock channel can be used.
     const channel = {

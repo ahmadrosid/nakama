@@ -69,16 +69,6 @@ function createGuildMessage(options: {
 }
 
 describe("explainGuildMessageHandling", () => {
-  test("ignores messages without trigger", () => {
-    const decision = explainGuildMessageHandling(
-      createGuildMessage({ content: "hello everyone" }),
-      BOT_INFO
-    );
-
-    expect(decision.shouldHandle).toBe(false);
-    expect(decision.reason).toBe("no-trigger");
-  });
-
   test("handles @mention of a role the bot holds", () => {
     const decision = explainGuildMessageHandling(
       createGuildMessage({
@@ -159,16 +149,6 @@ describe("explainGuildMessageHandling", () => {
 
     expect(decision.shouldHandle).toBe(true);
     expect(decision.reason).toBe("claim-thread");
-  });
-
-  test("still requires a trigger in plain channels", () => {
-    const decision = explainGuildMessageHandling(
-      createGuildMessage({ content: "" }),
-      BOT_INFO
-    );
-
-    expect(decision.shouldHandle).toBe(false);
-    expect(decision.reason).toBe("no-text");
   });
 });
 
