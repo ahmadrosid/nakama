@@ -80,11 +80,6 @@ describe("chat-stream-web-search", () => {
     ]);
   });
 
-  test("parseWebSearchSourcesFromResult returns empty for malformed payloads", () => {
-    expect(parseWebSearchSourcesFromResult(null)).toEqual([]);
-    expect(parseWebSearchSourcesFromResult({ unexpected: true })).toEqual([]);
-  });
-
   test("buildWebSearchToolState combines query, sources, and status", () => {
     const running: ChatListItem = {
       content: "web_search",

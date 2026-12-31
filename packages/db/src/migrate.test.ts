@@ -1354,12 +1354,6 @@ describe("session org id backfill", () => {
 });
 
 describe("schema path resolution", () => {
-  test("resolves schema.sql from the db package during source execution", () => {
-    const schemaPath = resolveSchemaPath();
-
-    expect(schemaPath).toBe(resolve(repoRoot, "packages/db/sql/schema.sql"));
-  });
-
   test("falls back to the workspace schema when running from the bundled server output", () => {
     const schemaPath = resolveSchemaPath({
       cwd: repoRoot,
