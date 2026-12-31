@@ -3,7 +3,7 @@ import { Button } from "@nakama/ui/button";
 import { Switch } from "@nakama/ui/switch";
 import { Add01Icon } from "hugeicons-react";
 import { useState } from "react";
-import { PluginLogo, pluginLogoSource } from "@/components/PluginLogo";
+import { PluginLogo } from "@/components/PluginLogo";
 import { SkillProposalsPanel } from "@/components/profiles/SkillProposalsPanel";
 import { ToolAssignDialog } from "@/components/ToolAssignDialog";
 import { useAuth } from "@/context/use-auth";
@@ -15,6 +15,7 @@ import {
 import { useSkillProposals } from "@/hooks/use-skill-proposals";
 import { formatError } from "@/lib/client";
 import { hasOrgPermission } from "@/lib/org-roles";
+import { pluginLogoSource } from "@/lib/plugin-logo";
 import { ProfileComposioSection } from "@/pages/profiles/profile-composio-section";
 import { ProfileToolsSection } from "@/pages/profiles/profile-tools-section";
 import type { ProfilesPageState } from "@/pages/profiles/use-profiles-page";

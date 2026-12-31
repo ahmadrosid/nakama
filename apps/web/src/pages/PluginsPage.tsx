@@ -6,7 +6,6 @@ import {
   IntegrationsTabs,
   PLUGIN_ADD_PARAM,
 } from "@/components/IntegrationsTabs";
-import { pluginLogoSource } from "@/components/PluginLogo";
 import { useAuth, useHasOrgPermission } from "@/context/use-auth";
 import {
   isNewerPluginVersion,
@@ -16,6 +15,7 @@ import {
 } from "@/hooks/use-plugins";
 import { formatError } from "@/lib/client";
 import { canManagePluginReleases } from "@/lib/navigation";
+import { pluginLogoSource } from "@/lib/plugin-logo";
 import { LocalPluginInstaller } from "@/pages/plugins/local-plugin-installer";
 import { PluginAgentAccessDialog } from "@/pages/plugins/plugin-agent-access-dialog";
 import { PluginConfirmDialog } from "@/pages/plugins/plugin-confirm-dialog";

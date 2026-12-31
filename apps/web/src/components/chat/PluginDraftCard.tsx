@@ -6,7 +6,7 @@ import { Tick02Icon } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import { WIDE_ARTIFACT_PANEL_WIDTH } from "@/components/chat/artifact-attachment-panel-body.shared";
 import { clampAttachmentPanelWidth } from "@/components/chat/attachment-panel-width";
-import { PluginLogoTile, pluginLogoSource } from "@/components/PluginLogo";
+import { PluginLogoTile } from "@/components/PluginLogo";
 import { PluginSurface } from "@/components/PluginSurface";
 import { useAuth, useHasOrgPermission } from "@/context/use-auth";
 import { useOptionalChatAttachmentPanel } from "@/context/use-chat-attachment-panel";
@@ -19,6 +19,7 @@ import {
 import type { ChatListItem } from "@/lib/chat-history";
 import { formatError } from "@/lib/client";
 import { readRecord, readString } from "@/lib/json-readers";
+import { pluginLogoSource } from "@/lib/plugin-logo";
 import { findPluginTool } from "@/lib/plugin-runtime";
 import { LocalPluginInstaller } from "@/pages/plugins/local-plugin-installer";
 import { PluginAgentAccessDialog } from "@/pages/plugins/plugin-agent-access-dialog";

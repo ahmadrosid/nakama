@@ -30,7 +30,7 @@ import {
 } from "hugeicons-react";
 import { type FormEvent, useId, useState } from "react";
 import { Link } from "react-router-dom";
-import { PluginLogoTile, pluginLogoSource } from "@/components/PluginLogo";
+import { PluginLogoTile } from "@/components/PluginLogo";
 import { AddSkillDialog } from "@/components/SkillInstallDialog";
 import { McpServerDialog } from "@/components/soul-tools/mcp-tab/McpServerDialog";
 import { ToolAssignDialog } from "@/components/ToolAssignDialog";
@@ -60,6 +60,7 @@ import { readRecord, readString } from "@/lib/json-readers";
 import type { McpServerProposal } from "@/lib/mcp-config-import";
 import { toolPlaygroundPath } from "@/lib/navigation";
 import { hasOrgPermission } from "@/lib/org-roles";
+import { pluginLogoSource } from "@/lib/plugin-logo";
 import { invalidateQueries } from "@/lib/query-client";
 import { PLUGIN_DESCRIPTIONS } from "@/pages/plugins/use-plugin-management";
 

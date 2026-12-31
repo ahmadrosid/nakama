@@ -12,10 +12,11 @@ import {
 import { Add01Icon, MoreHorizontalIcon, Tick02Icon } from "hugeicons-react";
 import { type MouseEvent, useRef } from "react";
 import { Link } from "react-router-dom";
-import { type PluginLogoSource, PluginLogoTile } from "@/components/PluginLogo";
+import { PluginLogoTile } from "@/components/PluginLogo";
 import { pluginRowActions } from "@/hooks/use-plugins";
 import { usePinnedPlugins } from "@/hooks/use-sidebar-collapsed";
 import { pluginPagePath } from "@/lib/navigation";
+import type { PluginLogoSource } from "@/lib/plugin-logo";
 import {
   PLUGIN_DESCRIPTIONS,
   type PluginDialog,
