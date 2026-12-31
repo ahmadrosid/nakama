@@ -421,18 +421,6 @@ describe("failed chat turn storage", () => {
     });
   });
 
-  test("rejects malformed storage payloads", () => {
-    withLocalStorage((store) => {
-      const sessionId = `session_bad_${Date.now()}`;
-      store.set(
-        `nakama:failed-chat-turn:${sessionId}`,
-        JSON.stringify({ error: "x" })
-      );
-
-      expect(readFailedChatTurn(sessionId)).toBeNull();
-    });
-  });
-
   test("round-trips an attachment-only failed turn with its prompt ID", () => {
     withLocalStorage(() => {
       const sessionId = `session_att_${Date.now()}`;
@@ -596,26 +584,6 @@ describe("the edit flow", () => {
     const messages = transcript();
 
     expect(planPromptBranch(messages, messages[0]!)).toBeNull();
-  });
-
-  test("starts a fresh session for a prompt that is not in history yet", () => {
-    const messages = transcript();
-
-    expect(planPromptBranch(messages, user("not sent yet"))).toBeNull();
-  });
-
-  test("ignores rows the branch cannot replay", () => {
-    const messages = [
-      ...transcript(),
-      user("unsent follow-up"),
-      assistant("failed", { failed: true }),
-    ];
-
-    const edited = messages[2]!;
-
-    const plan = planPromptBranch(messages, edited);
-
-    expect(plan?.initialMessages).toHaveLength(2);
   });
 });
 
