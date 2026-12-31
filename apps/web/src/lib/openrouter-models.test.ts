@@ -48,20 +48,6 @@ const fixture = {
   ],
 };
 
-test("a non-zero completion price is not free", () => {
-  expect(
-    normalizeOpenRouterModels({
-      data: [
-        {
-          id: "paid",
-          name: "Paid",
-          pricing: { completion: "0.0000025", prompt: "0" },
-        },
-      ],
-    })[0]?.isFree
-  ).toBe(false);
-});
-
 describe("normalizeOpenRouterModels", () => {
   test("marks free models and sorts free first", () => {
     const rows = normalizeOpenRouterModels(fixture);

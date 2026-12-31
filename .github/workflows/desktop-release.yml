@@ -9,11 +9,11 @@ on:
         description: "Desktop tag to build (blank for selected ref; Store requires an existing release). Artifact only."
         required: false
         type: string
-      windows_target:
-        description: "Windows artifact to build; manual runs never publish"
+      target:
+        description: "Artifact to build; manual runs never publish"
         type: choice
         default: store
-        options: [store, installer]
+        options: [store, installer, linux]
 
 # Default to read-only. Jobs that publish declare contents: write themselves, so
 # an install or build step never runs with a release-capable token.
@@ -61,10 +61,28 @@ jobs:
           bun install --frozen-lockfile --ignore-scripts
           bun apps/desktop/node_modules/electron/install.js
 
+      # Builds the simulator helper. No cache: this job signs the app.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.26.x
+          cache: false
+
+      # The checksum pins the archive: an upstream tag can move.
+      - name: Download the simulator companion
+        env:
+          IDB_VERSION: 1.8.0
+          IDB_SHA256: 0c6712efea15926e163160bce2295c02a01dd26b2e488089536e2f18028c4c3a
+        run: |
+          archive="$RUNNER_TEMP/idb-companion.tar.gz"
+          curl -fsSL --retry 3 --max-time 300 -o "$archive" "https://github.com/facebook/idb/releases/download/v$IDB_VERSION/idb-companion.macos-arm64.tar.gz"
+          echo "$IDB_SHA256  $archive" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/idb-companion"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/idb-companion"
+
       - name: Build runtime and run smoke tests
         run: |
           bun run --cwd apps/desktop test
-          bun run --cwd apps/desktop build:runtime --code-mode
+          NAKAMA_DESKTOP_SIMULATOR_COMPANION="$RUNNER_TEMP/idb-companion/idb_companion" bun run --cwd apps/desktop build:runtime --code-mode
           bun run --cwd apps/desktop test:runtime
 
       - name: Sign, notarize, and package
@@ -86,6 +104,11 @@ jobs:
           codesign --verify --deep --strict apps/desktop/dist/electron/mac-arm64/Nakama.app
           xcrun stapler validate apps/desktop/dist/electron/mac-arm64/Nakama.app
           spctl --assess --type execute apps/desktop/dist/electron/mac-arm64/Nakama.app
+          # The app hides the simulator without an error when a file is missing.
+          bin=apps/desktop/dist/electron/mac-arm64/Nakama.app/Contents/Resources/runtime/bin
+          codesign --verify --strict "$bin/nakama-simulator"
+          codesign --verify --strict "$bin/idb_companion"
+          "$bin/idb_companion" --version
           NAKAMA_DESKTOP_TEST_RUNTIME="$PWD/apps/desktop/dist/electron/mac-arm64/Nakama.app/Contents/Resources/runtime" bun run --cwd apps/desktop test:runtime
 
       # Hand-off only: publishing runs in a separate job without signing access.
@@ -157,7 +180,7 @@ jobs:
 
   windows-installer:
     needs: windows-signing
-    if: (github.event_name == 'push' && needs.windows-signing.outputs.configured == 'true') || inputs.windows_target == 'installer'
+    if: (github.event_name == 'push' && needs.windows-signing.outputs.configured == 'true') || inputs.target == 'installer'
     environment: code-signing
     runs-on: windows-latest
     timeout-minutes: 60
@@ -235,9 +258,82 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  # Manual only: there is no Linux update feed or public download yet.
+  linux:
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'linux'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Electron picks the keyring from the name of the desktop.
+      XDG_CURRENT_DESKTOP: GNOME
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - name: Install dependencies
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun apps/desktop/node_modules/electron/install.js
+          sudo chown root:root apps/desktop/node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 apps/desktop/node_modules/electron/dist/chrome-sandbox
+          sudo apt-get update
+          sudo apt-get install -y gnome-keyring imagemagick
+      - name: Test desktop and package the AppImage
+        run: |
+          xvfb-run -a bun run --cwd apps/desktop test
+          bun run --cwd apps/desktop package:linux
+      - name: Verify packaged runtime
+        env:
+          NAKAMA_DESKTOP_TEST_RUNTIME: ${{ github.workspace }}/apps/desktop/dist/electron/linux-unpacked/resources/runtime
+        run: |
+          test -z "$(find "$NAKAMA_DESKTOP_TEST_RUNTIME" -type f -name claude -size +1M)"
+          dbus-run-session -- bash -euc '
+            echo test | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            xvfb-run -a bun run --cwd apps/desktop test:runtime
+          '
+      - name: Open and quit the AppImage
+        run: |
+          dbus-run-session -- bash -euc '
+            echo test | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            Xvfb :77 -screen 0 1280x800x24 &
+            xvfb=$!
+            DISPLAY=:77 apps/desktop/dist/electron/Nakama-*.AppImage > app.log 2>&1 &
+            app=$!
+            for _ in $(seq 60); do
+              port=$(cat ~/.nakama-desktop/desktop-port 2>/dev/null || true)
+              [ -n "$port" ] && curl -fsS "http://127.0.0.1:$port/health" && break
+              sleep 1
+            done || true
+            server=$(pgrep -xo bun || true)
+            if [ -z "$server" ]; then cat app.log ~/.nakama-desktop/server.log; exit 1; fi
+            if tr "\0" "\n" < "/proc/$server/environ" | grep -F /tmp/.mount_ | grep -v "^PATH="; then
+              echo "The server inherited AppImage paths"; exit 1
+            fi
+            sleep 5
+            import -display :77 -window root linux-app.png
+            kill -TERM "$app"
+            for _ in $(seq 20); do grep -q /tmp/.mount_ /proc/mounts || break; sleep 1; done
+            if pgrep -lx "bun|nakama" || grep /tmp/.mount_ /proc/mounts; then
+              echo "The app did not quit fully"; exit 1
+            fi
+            kill "$xvfb"
+          '
+      - name: Upload AppImage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nakama-linux-appimage
+          path: |
+            apps/desktop/dist/electron/*.AppImage
+            linux-app.png
+          compression-level: 0
+          if-no-files-found: error
+
   windows-store:
     needs: publish
-    if: ${{ !cancelled() && (needs.publish.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.windows_target == 'store')) }}
+    if: ${{ !cancelled() && (needs.publish.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.target == 'store')) }}
     environment: code-signing
     runs-on: windows-latest
     timeout-minutes: 60

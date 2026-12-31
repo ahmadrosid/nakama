@@ -51,6 +51,18 @@ dmg:
   window:
     width: 540
     height: 380
+# The default AppImage tool needs FUSE 2 and always turns the sandbox off.
+toolsets:
+  appimage: "1.0.3"
+linux:
+  executableName: nakama
+  icon: ../web/public/icons/icon-512-v2.png
+  category: Utility
+  target:
+    - target: AppImage
+      arch: [x64]
+appImage:
+  artifactName: Nakama-${version}-${arch}.AppImage
 win:
   icon: ../web/public/icons/icon-512-v2.png
   target:

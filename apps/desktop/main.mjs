@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
 import {
   access,
   mkdir,
@@ -10,7 +11,7 @@ import {
 } from "node:fs/promises";
 import { createServer } from "node:net";
 import { userInfo } from "node:os";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, sep } from "node:path";
 import { promisify } from "node:util";
 import {
   app,
@@ -328,13 +329,64 @@ const run = promisify(execFile);
 
 let loginPath;
 
+/** By real path: the temp folder an AppImage mounts in can be a link. */
+function isInsideFolder(file, folder) {
+  try {
+    return realpathSync(file).startsWith(`${realpathSync(folder)}${sep}`);
+  } catch {
+    // A folder that is gone holds nothing.
+    return false;
+  }
+}
+
 /**
- * A macOS app launched from Finder gets launchd's PATH, which leaves out
- * Homebrew's bin: the server then cannot find tools like `gh`. The login shell
- * knows the real PATH, so read it once.
+ * AppRun puts the AppImage's own folders in these variables, and every child
+ * process inherits them: a system program would then load our libraries.
+ * APPIMAGE stays when it is our own file, as a restart needs its path. One
+ * inherited from another app, such as an editor's terminal, goes.
+ */
+export function dropAppImagePaths(env, execPath = process.execPath) {
+  const { APPDIR: appDir, APPIMAGE: appImage } = env;
+
+  if (!(appDir && isInsideFolder(execPath, appDir))) {
+    delete env.APPIMAGE;
+  }
+
+  if (!(appImage && appDir)) {
+    return;
+  }
+
+  for (const key of [
+    "GSETTINGS_SCHEMA_DIR",
+    "LD_LIBRARY_PATH",
+    "PATH",
+    "XDG_DATA_DIRS",
+  ]) {
+    const kept = (env[key] ?? "")
+      .split(":")
+      .filter(
+        (entry) => entry && entry !== appDir && !entry.startsWith(`${appDir}/`)
+      );
+
+    if (kept.length > 0) {
+      env[key] = kept.join(":");
+    } else {
+      delete env[key];
+    }
+  }
+
+  delete env.APPDIR;
+  // zsh gives this name to every program it starts.
+  delete env.ARGV0;
+}
+
+/**
+ * An app launched from Finder or a Linux app menu can miss folders that the
+ * login shell adds, such as Homebrew's bin or `~/.local/bin`: the server then
+ * cannot find tools like `gh`. Read the login shell's PATH once.
  */
 function loginShellPath() {
-  if (process.platform !== "darwin") {
+  if (process.platform === "win32") {
     return Promise.resolve("");
   }
 
@@ -343,7 +395,9 @@ function loginShellPath() {
 
   loginPath ??= run(
     // A desktop app opened from the Dock can start with no SHELL.
-    process.env.SHELL?.trim() || userInfo().shell || "/bin/zsh",
+    process.env.SHELL?.trim() ||
+      userInfo().shell ||
+      (process.platform === "darwin" ? "/bin/zsh" : "/bin/sh"),
     ["-l", "-c", `printf '${marker}%s${marker}' "$PATH"`],
     // A login file can ignore SIGTERM and hold up the start.
     { encoding: "utf8", killSignal: "SIGKILL", timeout: 3000 }
@@ -813,6 +867,7 @@ if (!process.argv.includes("--smoke-test")) {
   let report = () => {};
 
   let started = false;
+  dropAppImagePaths(process.env);
   const identity = desktopIdentity(app.isPackaged);
   app.setName(identity.name);
   app.setPath("userData", join(app.getPath("appData"), identity.userDataName));
@@ -1002,7 +1057,13 @@ if (!process.argv.includes("--smoke-test")) {
         started = true;
         installDesktopMenu(null, recovery);
 
-        if (app.isPackaged && !process.windowsStore && !quitting) {
+        // Linux has no update feed yet, so every check would fail.
+        if (
+          app.isPackaged &&
+          !process.windowsStore &&
+          process.platform !== "linux" &&
+          !quitting
+        ) {
           const { autoUpdater } = (await import("electron-updater")).default;
           configureUpdates(
             autoUpdater,

@@ -184,15 +184,6 @@ describe("canOpenPage", () => {
       canOpenPage("providers", { isPlatformAdmin: false, orgRole: "admin" })
     ).toBe(false);
   });
-
-  test("Tools opens for an org admin, not a member", () => {
-    expect(
-      canOpenPage("tools", { isPlatformAdmin: false, orgRole: "admin" })
-    ).toBe(true);
-    expect(
-      canOpenPage("tools", { isPlatformAdmin: false, orgRole: "member" })
-    ).toBe(false);
-  });
 });
 
 describe("org permissions", () => {

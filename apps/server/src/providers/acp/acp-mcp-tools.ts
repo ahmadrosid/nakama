@@ -275,8 +275,15 @@ export function endAllAcpToolsWaits(): void {
   }
 }
 
+// Claude Code shows only the names of MCP tools until it searches for one. With
+// a simulator server of the person's own, it then never picks Nakama's.
+const ALWAYS_LOADED_TOOL_NAMES = new Set(["code_simulator"]);
+
 function mcpToolList({ tools }: ToolAccess) {
   return tools.map((tool) => ({
+    ...(ALWAYS_LOADED_TOOL_NAMES.has(tool.name) && {
+      _meta: { "anthropic/alwaysLoad": true as const },
+    }),
     description: tool.description,
     inputSchema: tool.parameters ?? { properties: {}, type: "object" as const },
     name: tool.name,
@@ -445,6 +452,7 @@ type McpResult =
       /** The bridge reports this mark once the agent has the list. */
       _meta: { toolsMark: string };
       tools: Array<{
+        _meta?: { "anthropic/alwaysLoad": true };
         description: string;
         inputSchema: JsonSchema;
         name: string;

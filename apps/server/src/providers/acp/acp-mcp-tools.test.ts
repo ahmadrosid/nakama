@@ -85,6 +85,40 @@ describe("ACP MCP tools", () => {
     expect(names).toEqual(["echo_tool"]);
   });
 
+  test("asks Claude Code to load only the simulator tool up front", async () => {
+    const session = freshSession();
+    setAcpToolAccess(
+      session.key,
+      [echoTool, { ...echoTool, name: "code_simulator" }],
+      context
+    );
+
+    const list = await handleAcpMcpRequest(session.token, {
+      id: 1,
+      jsonrpc: "2.0",
+      method: "tools/list",
+    });
+
+    // SAFETY: The tools/list reply carries { result: { tools } } once its kind is "reply".
+    const upFront =
+      list.kind === "reply" &&
+      (
+        list.body as {
+          result: {
+            tools: { _meta?: Record<string, boolean>; name: string }[];
+          };
+        }
+      ).result.tools.map((tool) => [
+        tool.name,
+        tool._meta?.["anthropic/alwaysLoad"] ?? false,
+      ]);
+
+    expect(upFront).toEqual([
+      ["echo_tool", false],
+      ["code_simulator", true],
+    ]);
+  });
+
   test("lists and runs the chat's tools for the token that owns them", async () => {
     const session = freshSession();
     setAcpToolAccess(session.key, [echoTool], context);

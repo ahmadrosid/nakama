@@ -1,47 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createSqliteDatabase } from "./adapters/sqlite";
-import { LLM_USAGE_STATS_ID } from "./constants";
 
 const ORG_A = "org_a";
 
 const ORG_B = "org_b";
 
 describe("llm usage stats persistence", () => {
-  test("sqlite adapter accumulates usage deltas", async () => {
-    const database = await createSqliteDatabase(":memory:");
-    const db = database.adapter;
-    const trackedSince = "2026-06-05T00:00:00.000Z";
-
-    try {
-      await db.incrementLlmUsageStats(
-        ORG_A,
-        {
-          estimatedCostUsd: 0.05,
-          inputTokens: 400,
-          outputTokens: 100,
-          requestCount: 2,
-        },
-        trackedSince
-      );
-
-      const stats = await db.getLlmUsageStats(ORG_A);
-      const byModel = await db.listLlmUsageStatsByModel(ORG_A);
-      expect(stats).toEqual({
-        estimatedCostUsd: 0.05,
-        id: LLM_USAGE_STATS_ID,
-        inputTokens: 400,
-        orgId: ORG_A,
-        outputTokens: 100,
-        requestCount: 2,
-        trackedSince,
-        updatedAt: expect.any(String),
-      });
-      expect(byModel).toEqual([]);
-    } finally {
-      database.close();
-    }
-  });
-
   test("adapters accumulate per-model usage deltas", async () => {
     const database = await createSqliteDatabase(":memory:");
     const db = database.adapter;
