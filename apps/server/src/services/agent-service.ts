@@ -1091,6 +1091,8 @@ export class AgentService {
       {
         assignSkill: (orgId, profileId, request, meta) =>
           this.assignSkill(orgId, profileId, request, meta),
+        cognitoAttachmentIds: (sessionId) =>
+          this.sessions.cognitoAttachmentIds(sessionId),
         createGroup: (orgId, userId, name, memberIds, brief) =>
           this.groups.create(orgId, userId, name, memberIds, brief),
         getModels: () => this.getModels(),

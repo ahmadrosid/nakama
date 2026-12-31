@@ -86,3 +86,28 @@ test("a written plan is named by its action, not by its first line", () => {
   expect(label).not.toContain("Goal");
   expect(label).not.toContain("write_plan");
 });
+
+test("a command reads as the agent's description of it", () => {
+  expect(
+    formatToolActionLabel("bash", {
+      command: "git fetch --quiet; git status -sb | head",
+      description: "Check git status",
+    })
+  ).toBe("Check git status");
+});
+
+test.each([
+  ["git fetch --quiet 2>&1; git status -sb | head", "Ran git fetch"],
+  ["git worktree list --porcelain | sed -n p", "Ran git worktree list"],
+  ["cd /w && FOO=1 bun run test apps/web", "Ran bun run test"],
+  ["gh api 'repos/a/b/pulls/1' --jq .state", "Ran gh api"],
+  ["ls -la", "Ran ls"],
+  ["./scripts/build.sh --fast", "Ran ./scripts/build.sh"],
+  ["for f in *; do rm $f; done", "Ran command"],
+  ["# list files\nls", "Ran command"],
+])(
+  "a command with no description keeps its name only: %j",
+  (command, label) => {
+    expect(shellLabels(command)[0]).toBe(label);
+  }
+);

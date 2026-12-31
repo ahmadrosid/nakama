@@ -525,6 +525,32 @@ const LEADING_CD = /^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/;
 const HEREDOC_WRITE =
   /^cat\s+>\s*(?:"([^"]+)"|'([^']+)'|(\S+))\s*<<(-?)\s*\\?(["']?)([^\s"';&|<>()]+)\5(.*)$/;
 
+// A loop or a condition has no command to name in its first word.
+const SHELL_KEYWORDS = new Set(["case", "for", "if", "until", "while"]);
+
+/**
+ * The program and its subcommand, e.g. "git worktree list" for
+ * `git worktree list --porcelain | head`. Null when the line does not start
+ * with a plain command.
+ */
+function shortCommand(line: string): string | null {
+  const [program = "", ...words] = line
+    .replace(/^(?:\w+=[^\s"'$`]*\s+)+/, "")
+    .split(/[;|&<>()]/, 1)
+    .join("")
+    .trim()
+    .split(/\s+/);
+
+  if (!/^[\w./~+-]+$/.test(program) || SHELL_KEYWORDS.has(program)) {
+    return null;
+  }
+
+  const end = words.findIndex((word) => !/^[a-z][\w:-]*$/i.test(word));
+  const subcommand = words.slice(0, end === -1 ? 2 : Math.min(end, 2));
+
+  return [program, ...subcommand].join(" ");
+}
+
 function commandLabel(command: string): string {
   let rest = command.trim();
 
@@ -556,7 +582,7 @@ function commandLabel(command: string): string {
     return more ? `${label}, then ${truncateDisplay(more, 96)}` : label;
   }
 
-  return `Ran ${truncateDisplay(firstLine, 96)}`;
+  return `Ran ${truncateDisplay(shortCommand(firstLine) ?? "command", 96)}`;
 }
 
 function simulatorLabel(
@@ -611,6 +637,13 @@ export function formatToolActionLabel(
   }
 
   if (tool === "bash") {
+    // Claude says what each command is for. Other agents send the command only.
+    const description = readString(input?.description)?.split("\n")[0];
+
+    if (description) {
+      return truncateDisplay(description, 96);
+    }
+
     return summary ? commandLabel(summary) : "Ran command";
   }
 

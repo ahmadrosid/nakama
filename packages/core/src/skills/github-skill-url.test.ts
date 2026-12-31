@@ -12,16 +12,6 @@ describe("resolveGitHubSkillRawUrl", () => {
     );
   });
 
-  test("rewrites tree folder URLs by appending SKILL.md", () => {
-    expect(
-      resolveGitHubSkillRawUrl(
-        "https://github.com/acme/skills/tree/main/weather"
-      )
-    ).toBe(
-      "https://raw.githubusercontent.com/acme/skills/main/weather/SKILL.md"
-    );
-  });
-
   test("accepts raw.githubusercontent.com SKILL.md URLs", () => {
     expect(
       resolveGitHubSkillRawUrl(

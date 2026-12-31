@@ -622,3 +622,151 @@ for (const isPlatformAdmin of [true, false]) {
     );
   });
 }
+
+test("Export downloads the version the organization runs", async () => {
+  const release = {
+    createdAt: "",
+    digest: "a".repeat(64),
+    manifest: preview().manifest,
+    pluginId: "notes",
+    source: "local" as const,
+  };
+
+  const exportRelease = spyOn(client, "exportPluginRelease").mockResolvedValue({
+    data: new Blob(["archive"]),
+    filename: "notes-1.0.0.tgz",
+  });
+
+  let downloaded = "";
+
+  const spies = [
+    exportRelease,
+    spyOn(client, "listOrgPlugins").mockResolvedValue({
+      plugins: [
+        {
+          ...retainedWorkflows,
+          lifecycleState: "enabled",
+          name: "Notes",
+          pluginId: "notes",
+          selectedVersion: "1.0.0+dev.aaaaaaaaaaaa",
+        },
+      ],
+    }),
+    spyOn(client, "listOfficialPlugins").mockResolvedValue({ plugins: [] }),
+    spyOn(client, "listPluginUpdates").mockResolvedValue({ updates: [] }),
+    spyOn(client, "listPluginReleases").mockResolvedValue({
+      releases: [
+        { ...release, version: "1.0.0+dev.aaaaaaaaaaaa" },
+        { ...release, version: "1.0.0+dev.bbbbbbbbbbbb" },
+      ],
+    }),
+    spyOn(window.HTMLAnchorElement.prototype, "click").mockImplementation(
+      function (this: HTMLAnchorElement) {
+        downloaded = this.download;
+      }
+    ),
+  ];
+
+  // SAFETY: The page reads only the active org, its role, and the user.
+  const auth = {
+    activeOrg: {
+      createdAt: "",
+      id: "org-a",
+      name: "A",
+      role: "admin",
+      slug: "a",
+      updatedAt: "",
+    },
+    user: { email: "admin@example.com", id: "admin", isPlatformAdmin: true },
+  } as AuthContextValue;
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  cleanups.push(() => {
+    act(() => root.unmount());
+    container.remove();
+
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  });
+
+  await act(async () =>
+    root.render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <AuthContext.Provider value={auth}>
+          <MemoryRouter>
+            <PluginsPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>
+    )
+  );
+  await settle();
+
+  async function chooseExport() {
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Actions for Notes"]')
+        ?.click()
+    );
+    await settle();
+    await act(async () =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        .find((item) => item.textContent === "Export")
+        ?.click()
+    );
+    await settle();
+  }
+
+  await chooseExport();
+  expect(exportRelease).toHaveBeenCalledWith("notes", "1.0.0+dev.aaaaaaaaaaaa");
+  expect(downloaded).toBe("notes-1.0.0.tgz");
+
+  exportRelease.mockRejectedValueOnce(new Error("package_unavailable"));
+  await chooseExport();
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    "package_unavailable"
+  );
+});
+
+test("draft review shows a logo as an image, not as text", async () => {
+  const previewCall = spyOn(client, "previewLocalPlugin").mockResolvedValue({
+    ...preview(),
+    files: [{ path: "logo.png", size: 3 }],
+  });
+
+  const fileCall = spyOn(client, "readLocalPluginFile").mockResolvedValue({
+    content: btoa("png"),
+    encoding: "base64",
+    nextOffset: null,
+    path: "logo.png",
+  });
+
+  cleanups.push(() => {
+    previewCall.mockRestore();
+    fileCall.mockRestore();
+  });
+  await mount();
+  await openDraft();
+
+  for (const label of ["Preview draft", "logo.png"]) {
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((item) => item.textContent?.includes(label))
+        ?.click()
+    );
+    await settle();
+  }
+
+  const image = document.querySelector<HTMLImageElement>('img[alt="logo.png"]');
+
+  expect(image?.src).toStartWith("blob:");
+  expect(document.querySelector('pre[aria-label="logo.png"]')).toBeNull();
+});

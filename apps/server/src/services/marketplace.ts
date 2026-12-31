@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import { getNakamaVersion, NakamaApiError } from "@nakama/core";
+import {
+  getNakamaVersion,
+  isPluginIconMediaType,
+  NakamaApiError,
+  PLUGIN_ICON_MAX_BYTES,
+} from "@nakama/core";
 import type {
   MarketplaceInstallPreviewResponse,
   MarketplaceInstallResponse,
@@ -42,6 +47,7 @@ const listingSchema = z.object({
     .nullable(),
   category: z.string().catch(""),
   description: z.string().catch(""),
+  hasLogo: z.boolean().catch(false),
   installCount: z.number().catch(0),
   kind: z.enum(["agent", "plugin"]),
   name: z.string(),
@@ -223,6 +229,34 @@ async function readAtMost(
 
     chunks.push(value);
   }
+}
+
+/** A listing's logo. The app's own pages load no image from another host. */
+export async function readMarketplaceLogo(slug: string) {
+  if (!SLUG.test(slug)) {
+    throw new NakamaApiError("That listing is no longer available.", 404);
+  }
+
+  const response = await fetchCatalog(`/listings/${slug}/logo`);
+
+  // A server may add a parameter, such as "image/svg+xml; charset=utf-8".
+  const mediaType = (response.headers.get("content-type") ?? "")
+    .split(";")[0]!
+    .trim()
+    .toLowerCase();
+
+  if (!isPluginIconMediaType(mediaType)) {
+    await response.body?.cancel();
+    throw unavailable();
+  }
+
+  const bytes = await readAtMost(response, PLUGIN_ICON_MAX_BYTES);
+
+  if (!bytes) {
+    throw unavailable();
+  }
+
+  return { bytes: new Uint8Array(bytes), mediaType };
 }
 
 /** The listing's pack, only when it is the exact file the marketplace reviewed. */

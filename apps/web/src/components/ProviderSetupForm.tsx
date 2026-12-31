@@ -9,19 +9,12 @@ import { Button } from "@nakama/ui/button";
 import { FormField } from "@nakama/ui/form-field";
 import { Input } from "@nakama/ui/input";
 import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@nakama/ui/input-group";
-import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@nakama/ui/select";
-import { ViewIcon, ViewOffIcon } from "hugeicons-react";
 import { type ReactNode, useState } from "react";
 import { CatalogProviderModelFields } from "@/components/CatalogProviderModelFields";
 import {
@@ -42,11 +35,11 @@ import {
   type DiscardPrompt,
   ProviderSetupActions,
 } from "@/components/provider-setup-actions";
+import { ProviderSetupApiKeyField } from "@/components/provider-setup-api-key-field";
 import { ShortlistBrowseProviderModelFields } from "@/components/ShortlistBrowseProviderModelFields";
 import { isShortlistBrowseProvider } from "@/components/shortlist-browse-providers.shared";
 import { focusModelsField } from "@/hooks/focus-models-field";
 import { useProviderSetupForm } from "@/hooks/use-provider-setup-form";
-import { apiKeyPlaceholder, isLocalBaseUrl } from "@/lib/models";
 
 interface ProviderSetupFormProps {
   density?: "default" | "compact";
@@ -73,6 +66,8 @@ export function ProviderSetupForm({
 
 /** A coding agent picked in the provider list instead of an LLM provider. */
 interface CodingAgentChoice {
+  /** Set while the agent is added and the form stays open. */
+  busy?: boolean;
   error: string | null;
   /** The agent's own fields, such as its models. */
   fields: ReactNode;
@@ -141,7 +136,7 @@ export function ProviderSetupFormBody({
         <ProviderSelect
           codingAgents={codingAgent?.options}
           configuredTypes={form.configuredTypes}
-          disabled={form.busy}
+          disabled={form.busy || codingAgent?.busy}
           id="provider"
           onCodingAgentSelect={codingAgent?.onSelect}
           onValueChange={(value, option) => {
@@ -162,7 +157,7 @@ export function ProviderSetupFormBody({
             </p>
           ) : null}
           <ProviderSetupActions
-            busy={false}
+            busy={codingAgent.busy ?? false}
             discardPrompt={discardPrompt}
             onCancel={onCancel}
             primary
@@ -183,96 +178,6 @@ export function ProviderSetupFormBody({
         />
       )}
     </form>
-  );
-}
-
-// The key error, or the result of the live check after leaving the field.
-function ApiKeyFieldFooter({
-  form,
-}: {
-  form: ReturnType<typeof useProviderSetupForm>;
-}) {
-  if (form.apiKeyError) {
-    return (
-      <p className="text-destructive text-sm" id="api-key-error" role="alert">
-        {form.apiKeyError}
-      </p>
-    );
-  }
-
-  if (form.keyCheck?.key !== form.apiKey.trim()) {
-    return null;
-  }
-
-  return (
-    <p
-      className={
-        form.keyCheck.status === "ok"
-          ? "text-emerald-700 text-sm dark:text-emerald-300"
-          : "text-muted-foreground text-sm"
-      }
-      role="status"
-    >
-      {form.keyCheck.status === "ok" ? "Key works" : "Checking key…"}
-    </p>
-  );
-}
-
-function ProviderSetupApiKeyField({
-  apiKeyOptional,
-  density,
-  form,
-}: {
-  apiKeyOptional: boolean;
-  density: "default" | "compact";
-  form: ReturnType<typeof useProviderSetupForm>;
-}) {
-  const hostedCustomEndpoint =
-    form.selectedProvider === "openai_compatible" &&
-    !isLocalBaseUrl(form.baseUrl);
-
-  return (
-    <FormField
-      density={density}
-      footer={<ApiKeyFieldFooter form={form} />}
-      id="api-key"
-      label={
-        apiKeyOptional && !hostedCustomEndpoint
-          ? "API key (optional)"
-          : hostedCustomEndpoint && form.displayName.trim()
-            ? `API key for ${form.displayName.trim()}`
-            : "API key"
-      }
-    >
-      <InputGroup>
-        <InputGroupInput
-          aria-describedby={form.apiKeyError ? "api-key-error" : undefined}
-          aria-invalid={form.apiKeyError != null}
-          autoComplete="off"
-          className="!rounded-l-md pl-3"
-          disabled={form.busy}
-          id="api-key"
-          onBlur={form.handleApiKeyBlur}
-          onChange={(event) => form.handleApiKeyChange(event.target.value)}
-          placeholder={
-            hostedCustomEndpoint
-              ? "sk-…"
-              : apiKeyPlaceholder(form.selectedProvider)
-          }
-          type={form.showApiKey ? "text" : "password"}
-          value={form.apiKey}
-        />
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton
-            aria-label={form.showApiKey ? "Hide API key" : "Show API key"}
-            onClick={() => form.setShowApiKey((current) => !current)}
-            size="icon-sm"
-          >
-            {form.showApiKey ? <ViewOffIcon /> : <ViewIcon />}
-          </InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
-    </FormField>
   );
 }
 

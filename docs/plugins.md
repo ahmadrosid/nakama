@@ -156,11 +156,19 @@ Preview records the package digest and registry SHA-512 integrity. Installation 
 
 Actions must be prebuilt, self-contained JavaScript. Declare build tools and libraries in `devDependencies` and bundle them into the output. Nonempty `dependencies`, `optionalDependencies`, and `peerDependencies` are rejected; Nakama never installs dependencies or runs package lifecycle scripts. Do not rely on `node_modules` at runtime. Nakama starts plugin children with `--no-install`.
 
+## Export a release
+
+`GET /v1/platform/plugins/releases/<pluginId>/<version>/export` returns a stored release as an npm tarball, for platform admins. The web app calls it from **Export** in the plugin menu. The archive holds the release files only, never organization data. A release whose bytes no longer match its stored hash is refused.
+
+A local release is stored as `<version>+dev.<digest>`. Export writes the author's version back to `package.json` and `nakama.plugin.json`, because npm drops build metadata and the install would then fail the version check. All other files stay as stored.
+
+The whole release is held in memory while it is packed. The release limits apply: 100 MB unpacked, 2000 files.
+
 ## Manifest
 
 `apiVersion` is `1`. `id` is a stable slug (`notes`). `version` and `minNakamaVersion` are SemVer. Unknown API versions fail preview.
 
-Set optional `icon` to an HTTPS image URL, for example `"icon": "https://example.com/icon.svg"`. The plugin list displays it in a 40px square and uses a fallback if the image fails to load. Workflows and Supermemory have distinct built-in fallback icons.
+Set optional `icon` to an image file in the package, for example `"icon": "logo.png"`: PNG, JPEG, WebP, or SVG, at most 1 MB. Set `minNakamaVersion` to `0.4.90` or later, because older versions refuse an icon file. The marketplace shows this logo too. `icon` can also be an HTTPS image URL, but the web app's Content Security Policy blocks images from other hosts, so use a file. The plugin list displays the icon in a 40px square and uses a fallback if the image fails to load. Workflows and Supermemory have distinct built-in fallback icons.
 
 Supported JSON Schema keywords on action input: `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minItems`, `maxItems`. Remote `$ref` and other keywords are rejected.
 
@@ -322,3 +330,9 @@ Chat keeps ordinary tools available immediately. Assigned plugin actions contrib
 Discovery cannot add unassigned actions. Execution still checks the current organization, profile assignment, actor role, and plugin lifecycle state. Discovery does not execute an action, and a newly discovered action cannot execute until the next model call. This reduces initial schema size; a turn using every action still pays for those definitions after discovery.
 
 Operators can set `NAKAMA_PLUGIN_TOOLS_UPFRONT=1` in the server environment, then restart Nakama. Chat then sends every assigned plugin action with the first model call, and `find_tools` does not list plugin actions. Use this when profiles have few plugin actions and use several of them in one turn, or when the model calls actions before it loads them. Keep the default when tool lists are large; a profile with more than 50 plugin actions (`MAX_UPFRONT_PLUGIN_TOOLS`) stays deferred with the switch on. Assignment and execution checks do not change.
+
+### Concurrent calls
+
+One plugin runs at most 4 calls at the same time in an organization. All its users and actions share this limit, and the next call is refused with `busy` (HTTP 429). Operators can set `NAKAMA_PLUGIN_MAX_INVOCATIONS` to a whole number from 2 to 16 in the server environment, then restart Nakama. A higher number counts as 16, and 1 counts as 2, because an action can run a tool of its own plugin while it holds a slot. Any other value keeps 4.
+
+Each running call is its own Bun process. In a 512 MB container, 16 calls of a small action added about 50 MB. An action that loads large libraries or files adds more, and the limit applies to each plugin separately, so measure your plugins before you raise it.

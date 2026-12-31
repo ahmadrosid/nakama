@@ -52,7 +52,7 @@ Do these steps in order. After the user answers the questions, do steps 2 to 5 i
    Add `--design` only when the page follows a design from the user; it skips the style checks.
 
    It checks the manifest with the host's rules, bundles every `src/<name>.js` to its manifest entry and `src/ui.jsx` to `ui/app.js`, and lints the page style. It lists every problem at once: fix all of them, then run it again.
-5. **Hand off.** When the build passes, call `submit_plugin_draft` with the draft ID. If it fails, fix the reported problem, build, and call it again. Then report in one or two lines: what the plugin does, that the draft is not installed, and any choice you made for the user. An admin reviews the files, installs, enables, and gives profiles access from the card. Installed plugins have full server and browser privileges.
+5. **Hand off.** When the build passes, call `submit_plugin_draft` with the draft ID. When the user attached a logo for the plugin, add `useAttachedLogo: true` (see Logo). If it fails, fix the reported problem, build, and call it again. Then report in one or two lines: what the plugin does, that the draft is not installed, and any choice you made for the user. An admin reviews the files, installs, enables, and gives profiles access from the card. Installed plugins have full server and browser privileges.
 
 To change an installed plugin, read `references/change-installed.md` first. For plugin skills, a SQLite database, or workers, read `references/skills-database-workers.md`.
 
@@ -67,6 +67,16 @@ To change an installed plugin, read `references/change-installed.md` first. For 
 ## Manifest
 
 `access: "admin"` for admin-only actions; `effect: "write"` for actions that change data; `exposeAsTool: true` lets profiles call the action in chat. Input schemas take only: `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minItems`, `maxItems`. No `description`, `default`, `title`, or `format`: describe inputs in the action description and apply defaults in `run`.
+
+## Logo
+
+A plugin without a logo gets a standard icon. Do not ask for a logo and do not draw one unless the user wants it.
+
+- **The user attached an image as the logo:** call `submit_plugin_draft` with `useAttachedLogo: true`. It copies the newest image the user attached into the draft and sets `icon`. You cannot copy it yourself. If a newer attached image is not the logo, ask the user to attach the logo again.
+- **The user wants you to draw one, or gave SVG code:** write it to `plugin-drafts/<plugin-id>/logo.svg` with a square `viewBox`, and set `"icon": "logo.svg"` in the manifest.
+- **The image is already a file in the workspace:** copy it beside `nakama.plugin.json` or into `assets/` in the draft, and set `icon` to its path there.
+
+An icon file is PNG, JPEG, WebP, or SVG, at most 1 MB, and square looks best. It shows as small as 16px. When you set an icon file yourself, set `minNakamaVersion` to at least `0.4.90`.
 
 ## Actions
 

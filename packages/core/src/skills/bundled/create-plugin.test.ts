@@ -432,6 +432,17 @@ describe("create-plugin scaffold", () => {
     ).toContain("run");
     expect(await readdir(join(draft, "actions"))).toEqual(["list_tasks.js"]);
 
+    // The host reads an icon beside the manifest or in assets/, nowhere else.
+    for (const [icon, exitCode] of [
+      ["images/logo.png", 1],
+      ["assets/logo.png", 0],
+      ["logo.png", 0],
+    ] as const) {
+      await Bun.write(join(draft, icon), "png");
+      await Bun.write(manifestPath, JSON.stringify({ ...manifest, icon }));
+      expect(run("build-plugin.mjs", "task-hub").exitCode).toBe(exitCode);
+    }
+
     manifest.actions[0].inputSchema.properties.name.default = "me";
     await Bun.write(manifestPath, JSON.stringify(manifest, null, 2));
 

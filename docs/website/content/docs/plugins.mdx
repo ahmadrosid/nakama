@@ -48,6 +48,17 @@ When someone uses the plugin, the page and the chat both run the same plugin act
 
 **5. Update or remove (org admin).** Choose **Update** to move to a newer approved release. A platform admin also sees an **Update** tag on a plugin when the registry has a version nobody approved yet. Choosing **Update** there opens the same package review as the first install, then updates the plugin, so the package name is typed only once. An enabled plugin is switched off for the update and back on afterwards, so its tools are unavailable for a moment. To remove a plugin, uninstall it. Uninstall keeps the organization's plugin data until you confirm a separate delete.
 
+### Export a plugin
+
+Export a plugin to publish it, keep a copy of its code, or move it to another Nakama. A platform admin opens the menu on the plugin in **Settings → Agent tools → Plugins** and chooses **Export**. Nakama downloads the version your organization runs as a `.tgz` npm package. If your organization does not have the plugin, you get the newest version.
+
+The file holds the plugin's code only. It has no organization data, saved settings, or agent assignments. Built-in plugins have no **Export**, because each Nakama already includes them.
+
+Nakama does not accept the file as an upload. To use the plugin on another Nakama, choose one of these:
+
+- **Through npm.** Unpack the file. In `package.json`, set a package name you own and remove `"private": true` if it is there. Then [publish it](/build-a-plugin#6-publish-and-try-it-in-nakama) and install the package.
+- **Through a folder.** Unpack the contents of its `package` folder into `plugin-drafts/<plugin ID>/` in an agent's workspace on the other server. Then use **Install from folder**.
+
 ### Load plugin tools up front
 
 In chat, the agent first sees only the names of its plugin tools. It loads a tool with `find_tools`, then calls it on the next step. This keeps requests small when a profile has many plugin tools.
@@ -57,6 +68,14 @@ A profile with a few plugin tools pays for that extra step in each message, and 
 - The option applies to all profiles on the server.
 - A profile with more than 50 plugin tools keeps the default behavior.
 - Assignment and permission checks do not change.
+
+### Run more plugin calls at once
+
+One plugin runs up to 4 calls at the same time in an organization. When long calls use all 4, other people see "This plugin is busy". Operators can set `NAKAMA_PLUGIN_MAX_INVOCATIONS` in the server environment, then restart Nakama.
+
+- Use a whole number from 2 to 16. A higher number counts as 16, and 1 counts as 2.
+- The option applies to every plugin on the server. Each plugin has its own limit.
+- Each running call uses memory. 16 calls of a small plugin added about 50 MB in our test; larger plugins use more.
 
 ## Create a plugin with an agent
 
@@ -75,6 +94,7 @@ A clear request gives a draft that needs fewer changes. Tell the agent:
 - **Who can run it.** Every member, or admins only.
 - **Whether it changes data.** Say if an action saves, sends, or deletes something.
 - **The page.** What people see and which buttons they use. Skip this if you only need an agent tool.
+- **The logo.** Attach a square PNG, JPEG, or WebP image of at most 1 MB and say it is the logo. Without one, the plugin gets a standard icon.
 - **Agent use.** Say if profiles should call the action as a tool in chat.
 
 For example:
@@ -140,7 +160,7 @@ Use a dedicated Supermemory server per organization. Once content has been saved
 
 | Action | Who |
 |---|---|
-| Install or remove a package | Platform admin |
+| Install, export, or remove a package | Platform admin |
 | Enable, disable, update, uninstall, delete retained data | Org admin |
 | Open plugin pages and call plugin actions | Members and admins |
 

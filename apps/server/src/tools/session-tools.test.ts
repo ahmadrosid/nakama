@@ -151,23 +151,6 @@ describe("session reader tools", () => {
     expect(transcript.totalMessages).toBe(3);
   });
 
-  test("lists another profile's sessions in the same org", async () => {
-    const { listTool, webSessionId } = await setUp(
-      createInMemoryDatabaseAdapter()
-    );
-
-    // SAFETY: The tool result is the documented session-list or transcript shape asserted below.
-    const result = (await listTool.run(
-      { profileId: "profile_target" },
-      context(ORG_A)
-    )) as { sessions: Array<{ id: string; profileId: string }> };
-
-    expect(result.sessions.map((session) => session.id)).toEqual([
-      webSessionId,
-    ]);
-    expect(result.sessions[0]?.profileId).toBe("profile_target");
-  });
-
   test("defaults to the web channel and returns cli sessions on request", async () => {
     const { cliSessionId, listTool } = await setUp(
       createInMemoryDatabaseAdapter()
@@ -334,43 +317,17 @@ describe("session reader tools", () => {
     const allowed = (await listTool.run(
       { profileId: "profile_target" },
       context(ORG_A)
-    )) as { sessions: Array<{ id: string }> };
+    )) as { sessions: Array<{ id: string; profileId: string }> };
 
     expect(allowed.sessions.map((session) => session.id)).toEqual([
       webSessionId,
     ]);
+    expect(allowed.sessions[0]?.profileId).toBe("profile_target");
   });
 
   test("refuses a session in another org with the same error as an unknown one", async () => {
-    const { foreignSessionId, readTool, webSessionId } = await setUp(
-      createInMemoryDatabaseAdapter()
-    );
-
-    const foreign = await captureError(
-      readTool.run({ sessionId: foreignSessionId }, context(ORG_A))
-    );
-
-    const unknown = await captureError(
-      readTool.run({ sessionId: "session_does_not_exist" }, context(ORG_A))
-    );
-
-    expect(foreign).not.toBeNull();
-    expect(unknown).not.toBeNull();
-    expect(foreign?.message).toBe(unknown?.message);
-
-    // Positive control, as above.
-    // SAFETY: The tool result is the documented session-list or transcript shape asserted below.
-    const allowed = (await readTool.run(
-      { sessionId: webSessionId },
-      context(ORG_A)
-    )) as { totalMessages: number };
-
-    expect(allowed.totalMessages).toBe(3);
-  });
-
-  test("refuses a session in another org on real SQLite too", async () => {
     // sessions has no org_id column, so the in-memory adapter can keep an orgId
-    // the SQL adapter drops. This runs the same case against the real schema.
+    // the SQL adapter drops. Use the real schema.
     const database = await createSqliteDatabase(":memory:");
 
     try {
@@ -390,6 +347,7 @@ describe("session reader tools", () => {
       expect(unknown).not.toBeNull();
       expect(foreign?.message).toBe(unknown?.message);
 
+      // Positive control, as above.
       // SAFETY: The tool result is the documented session-list or transcript shape asserted below.
       const allowed = (await readTool.run(
         { sessionId: webSessionId },
