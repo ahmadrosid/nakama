@@ -185,7 +185,18 @@ const PLUGIN_RUNNER_PATH = fileURLToPath(
   new URL("./plugin-runner.js", import.meta.url)
 );
 
-const MAX_PLUGIN_INVOCATIONS = 4;
+const DEFAULT_PLUGIN_INVOCATIONS = 4;
+
+// Each running call is its own Bun process, so an operator cannot go past this.
+const MAX_PLUGIN_INVOCATIONS = 16;
+
+function resolvePluginInvocationLimit(): number {
+  const configured = Number(process.env.NAKAMA_PLUGIN_MAX_INVOCATIONS);
+
+  return Number.isSafeInteger(configured) && configured > 0
+    ? Math.min(configured, MAX_PLUGIN_INVOCATIONS)
+    : DEFAULT_PLUGIN_INVOCATIONS;
+}
 
 const SPOOFABLE_INPUT_KEYS = new Set([
   "actor",
@@ -2105,7 +2116,7 @@ export class PluginService {
         throw new PluginHostError("not_enabled");
       }
 
-      if (gate.active >= MAX_PLUGIN_INVOCATIONS) {
+      if (gate.active >= resolvePluginInvocationLimit()) {
         throw new PluginHostError("busy");
       }
 

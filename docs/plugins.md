@@ -330,3 +330,9 @@ Chat keeps ordinary tools available immediately. Assigned plugin actions contrib
 Discovery cannot add unassigned actions. Execution still checks the current organization, profile assignment, actor role, and plugin lifecycle state. Discovery does not execute an action, and a newly discovered action cannot execute until the next model call. This reduces initial schema size; a turn using every action still pays for those definitions after discovery.
 
 Operators can set `NAKAMA_PLUGIN_TOOLS_UPFRONT=1` in the server environment, then restart Nakama. Chat then sends every assigned plugin action with the first model call, and `find_tools` does not list plugin actions. Use this when profiles have few plugin actions and use several of them in one turn, or when the model calls actions before it loads them. Keep the default when tool lists are large; a profile with more than 50 plugin actions (`MAX_UPFRONT_PLUGIN_TOOLS`) stays deferred with the switch on. Assignment and execution checks do not change.
+
+### Concurrent calls
+
+One plugin runs at most 4 calls at the same time in an organization. All its users and actions share this limit, and the next call is refused with `busy` (HTTP 429). Operators can set `NAKAMA_PLUGIN_MAX_INVOCATIONS` to a whole number from 1 to 16 in the server environment, then restart Nakama. A higher number counts as 16; any other value keeps 4.
+
+Each running call is its own Bun process. In a 512 MB container, 16 calls of a small action added about 50 MB. An action that loads large libraries or files adds more, and the limit applies to each plugin separately, so measure your plugins before you raise it.
