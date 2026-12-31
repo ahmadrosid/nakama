@@ -257,7 +257,7 @@ jobs:
           sudo chown root:root apps/desktop/node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 apps/desktop/node_modules/electron/dist/chrome-sandbox
           sudo apt-get update
-          sudo apt-get install -y gnome-keyring
+          sudo apt-get install -y gnome-keyring imagemagick
       - name: Test desktop and package the AppImage
         run: |
           xvfb-run -a bun run --cwd apps/desktop test
@@ -284,15 +284,16 @@ jobs:
               [ -n "$port" ] && curl -fsS "http://127.0.0.1:$port/health" && break
               sleep 1
             done || true
-            # The brackets keep pgrep from finding this script.
-            server=$(pgrep -of "[a]pps/server/dist/index.js" || true)
+            server=$(pgrep -xo bun || true)
             if [ -z "$server" ]; then cat app.log ~/.nakama-desktop/server.log; exit 1; fi
             if tr "\0" "\n" < "/proc/$server/environ" | grep -F /tmp/.mount_ | grep -v "^PATH="; then
               echo "The server inherited AppImage paths"; exit 1
             fi
+            sleep 5
+            import -display :77 -window root linux-app.png
             kill -TERM "$app"
             for _ in $(seq 20); do grep -q /tmp/.mount_ /proc/mounts || break; sleep 1; done
-            if pgrep -af "[/]tmp/.mount_" || grep /tmp/.mount_ /proc/mounts; then
+            if pgrep -lx "bun|nakama" || grep /tmp/.mount_ /proc/mounts; then
               echo "The app did not quit fully"; exit 1
             fi
             kill "$xvfb"
@@ -301,7 +302,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nakama-linux-appimage
-          path: apps/desktop/dist/electron/*.AppImage
+          path: |
+            apps/desktop/dist/electron/*.AppImage
+            linux-app.png
           compression-level: 0
           if-no-files-found: error
 
