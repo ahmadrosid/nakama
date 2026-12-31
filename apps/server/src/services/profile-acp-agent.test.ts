@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { createInMemoryDatabaseAdapter } from "@nakama/db";
+import {
+  listAcpAgentPresets,
+  relocateSavedAcpAgents,
+} from "../providers/acp/acp-agent-presets";
 import { ProfileService } from "./profile-service";
 
 const ORG_ID = "org_acp_agent";
@@ -77,5 +81,49 @@ describe("profile ACP agent", () => {
 
     const saved = await db.getProfileForOrg(PROFILE_ID, ORG_ID);
     expect(saved?.acpAgent).toEqual({ args: [], command: "codex-acp" });
+  });
+
+  test("points a bundled agent at this server after its folder moved", async () => {
+    const { db, service } = await seedProfile();
+
+    for (const id of ["claude", "codex"]) {
+      const { agent } = listAcpAgentPresets().find(
+        (preset) => preset.id === id
+      )!;
+
+      await service.updateProfile(ORG_ID, PROFILE_ID, {
+        acpAgent: {
+          args: [
+            `/tmp/.mount_NakamaOld/node_modules/@agentclientprotocol/${id === "claude" ? "claude-agent-acp" : "codex-acp"}/dist/index.js`,
+            "--extra",
+          ],
+          command: "/tmp/.mount_NakamaOld/bin/bun",
+        },
+      });
+
+      await relocateSavedAcpAgents(db);
+
+      const saved = await db.getProfileForOrg(PROFILE_ID, ORG_ID);
+      expect(saved?.acpAgent).toEqual({
+        args: [...agent.args, "--extra"],
+        command: agent.command,
+      });
+    }
+  });
+
+  test("leaves agents that did not move or are not bundled", async () => {
+    const { db, service } = await seedProfile();
+
+    for (const acpAgent of [
+      listAcpAgentPresets()[0]!.agent,
+      { args: ["-y", "@agentclientprotocol/codex-acp@2.1.1"], command: "npx" },
+      { args: ["/gone/my-agent.js"], command: "/gone/bun" },
+    ]) {
+      await service.updateProfile(ORG_ID, PROFILE_ID, { acpAgent });
+      await relocateSavedAcpAgents(db);
+
+      const saved = await db.getProfileForOrg(PROFILE_ID, ORG_ID);
+      expect(saved?.acpAgent).toEqual(acpAgent);
+    }
   });
 });
