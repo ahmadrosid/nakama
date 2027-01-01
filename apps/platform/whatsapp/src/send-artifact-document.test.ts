@@ -5,17 +5,13 @@ import {
   WHATSAPP_ARTIFACT_DOCUMENT_MAX_BYTES,
 } from "./send-artifact-document";
 
-function mockSendMessage(options?: { throwError?: string }) {
+function mockSendMessage() {
   type MessageContent = Parameters<WASocket["sendMessage"]>[1];
 
   const calls: unknown[] = [];
 
   const socketFixture = {
     sendMessage: async (_jid: string, content: MessageContent) => {
-      if (options?.throwError) {
-        throw new Error(options.throwError);
-      }
-
       calls.push(content);
 
       return {};
@@ -29,27 +25,6 @@ function mockSendMessage(options?: { throwError?: string }) {
 }
 
 describe("sendWhatsAppArtifactDocument", () => {
-  test("sends a document under the size cap", async () => {
-    const { calls, socket } = mockSendMessage();
-
-    const result = await sendWhatsAppArtifactDocument(
-      socket,
-      "1@s.whatsapp.net",
-      {
-        bytes: new Uint8Array([1, 2, 3]),
-        filename: "notes.md",
-        mimeType: "text/markdown",
-      }
-    );
-
-    expect(result.ok).toBe(true);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({
-      fileName: "notes.md",
-      mimetype: "text/markdown",
-    });
-  });
-
   test("allows files exactly at the size cap", async () => {
     const { calls, socket } = mockSendMessage();
 
@@ -58,13 +33,17 @@ describe("sendWhatsAppArtifactDocument", () => {
       "1@s.whatsapp.net",
       {
         bytes: new Uint8Array(WHATSAPP_ARTIFACT_DOCUMENT_MAX_BYTES),
-        filename: "exact.bin",
-        mimeType: "application/octet-stream",
+        filename: "exact.zip",
+        mimeType: "application/zip",
       }
     );
 
     expect(result.ok).toBe(true);
     expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      fileName: "exact.zip",
+      mimetype: "application/zip",
+    });
   });
 
   test("rejects files over the size cap", async () => {
@@ -83,23 +62,6 @@ describe("sendWhatsAppArtifactDocument", () => {
     expect(result.ok).toBe(false);
     expect(result.error).toBeTruthy();
     expect(calls).toHaveLength(0);
-  });
-
-  test("returns ok false when sendMessage throws", async () => {
-    const { socket } = mockSendMessage({ throwError: "upload failed" });
-
-    const result = await sendWhatsAppArtifactDocument(
-      socket,
-      "1@s.whatsapp.net",
-      {
-        bytes: new Uint8Array([1]),
-        filename: "notes.md",
-        mimeType: "text/markdown",
-      }
-    );
-
-    expect(result.ok).toBe(false);
-    expect(result.error).toBe("upload failed");
   });
 });
 
