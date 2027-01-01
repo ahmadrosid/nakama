@@ -106,7 +106,7 @@ export function isPrivateWhatsAppChat(jid: string): boolean {
   return Boolean(isPnUser(jid) || isLidUser(jid));
 }
 
-export function isSelfWhatsAppChat(
+function isSelfWhatsAppChat(
   remoteJid: string,
   me: WhatsAppAccount | undefined
 ): boolean {

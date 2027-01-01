@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   extractInboundText,
-  isSelfWhatsAppChat,
   isWhatsAppOutboundEcho,
   parseInboundWhatsAppMessage,
   rememberWhatsAppOutbound,
@@ -68,7 +67,6 @@ describe("inbound message routing", () => {
         me
       )
     ).toBe(true);
-    expect(isSelfWhatsAppChat("236283431522503@lid", me)).toBe(true);
   });
 
   test("ignores fromMe messages in other chats", () => {
