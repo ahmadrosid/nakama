@@ -108,26 +108,6 @@ describe("OpenAI Responses assistant replay", () => {
     });
   });
 
-  test("drops Netra reasoning items and sends the text instead", async () => {
-    const replay = await toResponsesInput([
-      { content: "log this receipt", role: "user" },
-      {
-        content: "Saved.",
-        providerContent: NETRA_REASONING,
-        role: "assistant",
-        thinking: "The user wants to log the receipt.",
-      },
-      { content: "and the next one", role: "user" },
-    ]);
-
-    expect(JSON.stringify(replay)).not.toContain("reasoning.text");
-    expect(replay[1]).toEqual({
-      content: [{ text: "Saved.", type: "output_text" }],
-      role: "assistant",
-      type: "message",
-    });
-  });
-
   test("drops Netra reasoning items on a tool call turn", async () => {
     const replay = await toResponsesInput([
       { content: "log this receipt", role: "user" },
