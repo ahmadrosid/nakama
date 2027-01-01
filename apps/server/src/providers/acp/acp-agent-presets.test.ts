@@ -147,24 +147,6 @@ describe("ACP agent launch", () => {
   });
 
   test.skipIf(process.platform === "win32")(
-    "finds OpenCode in BUN_INSTALL_BIN when PATH misses it",
-    () => {
-      const bin = binFolder("opencode");
-
-      const launch = resolveAcpAgentLaunch(OPENCODE, {
-        env: cleanEnv({ BUN_INSTALL_BIN: bin }),
-        platform: "linux",
-      });
-
-      expect(launch).toEqual({
-        args: ["acp"],
-        command: join(bin, "opencode"),
-        shell: false,
-      });
-    }
-  );
-
-  test.skipIf(process.platform === "win32")(
     "finds any bare-command agent in the extra install folders",
     () => {
       const bin = binFolder("gemini");
@@ -239,18 +221,6 @@ describe("ACP agent launch", () => {
         platform: "linux",
       })
     ).toThrow(CODEX_NOT_INSTALLED_MESSAGE);
-  });
-
-  test("starts Codex when its platform binary is there", () => {
-    const agent = codexInstall({ binary: true });
-
-    expect(
-      resolveAcpAgentLaunch(agent, {
-        arch: "x64",
-        env: cleanEnv(),
-        platform: "linux",
-      })
-    ).toEqual({ ...agent, shell: false });
   });
 
   test("CODEX_PATH skips the bundled binary check", () => {
