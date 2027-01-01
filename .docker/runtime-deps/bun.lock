@@ -6,7 +6,7 @@
       "name": "nakama-runtime-deps",
       "dependencies": {
         "@agentclientprotocol/claude-agent-acp": "0.120.1",
-        "@agentclientprotocol/codex-acp": "2.16.1",
+        "@agentclientprotocol/codex-acp": "2.18.0",
         "@firecrawl/anydoc": "0.2.5",
         "@vscode/ripgrep": "1.18.0",
         "opencode-ai": "1.19.6",
@@ -26,7 +26,7 @@
   "packages": {
     "@agentclientprotocol/claude-agent-acp": ["@agentclientprotocol/claude-agent-acp@0.120.1", "", { "dependencies": { "@agentclientprotocol/sdk": "2.16.0", "@anthropic-ai/claude-agent-sdk": "0.3.355", "diff": "9.0.0", "zod": "4.6.7" }, "bin": { "claude-agent-acp": "dist/index.js" } }, "sha512-nGiRJyubVQaToGCUtegc8QZHwOr/Nobkkq1VEa9PqYwYQehn9IyrxY5VWtyIBOrXTjvDl2mwFoNlAW27Lf9ALA=="],
 
-    "@agentclientprotocol/codex-acp": ["@agentclientprotocol/codex-acp@2.16.1", "", { "dependencies": { "@agentclientprotocol/sdk": "~2.15.0", "@openai/codex": "^0.178.0", "cross-spawn": "^7.0.6", "diff": "^9.0.0", "open": "^11.0.1", "vscode-jsonrpc": "^9.0.1", "zod": "^4.0.0" }, "bin": { "codex-acp": "dist/index.js" } }, "sha512-N37j29uZeTTd56RZEIkAAMUy8ptRGstpopBOQAg6dVdlJcdp2DLsNSfa+SUw4EFcalQhJg75ZOOxd8xjvpn7uw=="],
+    "@agentclientprotocol/codex-acp": ["@agentclientprotocol/codex-acp@2.18.0", "", { "dependencies": { "@agentclientprotocol/sdk": "~2.16.0", "@openai/codex": "^0.180.0", "cross-spawn": "^7.0.6", "diff": "^9.0.0", "open": "^11.0.1", "vscode-jsonrpc": "^9.0.1", "zod": "^4.0.0" }, "bin": { "codex-acp": "dist/index.js" } }, "sha512-OXeyd7mG8ZOIGGiW+ZwoW6G6Exm1VC/+UH9gVGKa/PwH50fY4e3zTCccPgpFhYVDs1CbfC7cJIQTdE+M0FyPNg=="],
 
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.16.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-5OZ8Q5YBQDMjaPyn1K6L1VjnJpPMG8x3szl1a66mKMY3a70mKdyOGoyrwZO3pguxkuM6rvIhRuX+Qr91/lF+gA=="],
 
@@ -128,19 +128,19 @@
 
     "@modelcontextprotocol/sdk": ["@modelcontextprotocol/sdk@1.32.1", "", { "dependencies": { "@hono/node-server": "^1.19.9 || ^2.0.5", "ajv": "^8.17.1", "ajv-formats": "^3.0.1", "content-type": "^1.0.5", "cors": "^2.8.5", "cross-spawn": "^7.0.5", "eventsource": "^3.0.2", "eventsource-parser": "^3.0.0", "express": "^5.2.1", "express-rate-limit": "^8.2.1", "hono": "^4.11.4", "jose": "^6.1.3", "json-schema-typed": "^8.0.2", "pkce-challenge": "^5.0.0", "raw-body": "^3.0.0", "zod": "^3.25 || ^4.0", "zod-to-json-schema": "^3.25.1" }, "peerDependencies": { "@cfworker/json-schema": "^4.1.1" }, "optionalPeers": ["@cfworker/json-schema"] }, "sha512-2DdE+SJDtzLEEWzY1ZjY7Q+VcPhcV1KisD3zI4u0XZyktsjHum1mwbMI+JaulUBi2OZk+KJAi2uPXzxichPkdw=="],
 
-    "@openai/codex": ["@openai/codex@0.178.0", "", { "optionalDependencies": { "@openai/codex-darwin-arm64": "npm:@openai/codex@0.178.0-darwin-arm64", "@openai/codex-darwin-x64": "npm:@openai/codex@0.178.0-darwin-x64", "@openai/codex-linux-arm64": "npm:@openai/codex@0.178.0-linux-arm64", "@openai/codex-linux-x64": "npm:@openai/codex@0.178.0-linux-x64", "@openai/codex-win32-arm64": "npm:@openai/codex@0.178.0-win32-arm64", "@openai/codex-win32-x64": "npm:@openai/codex@0.178.0-win32-x64" }, "bin": { "codex": "bin/codex.js" } }, "sha512-DuGFizIjJCu0g9bAfstSBgZDlmAj1IxelDnzWQD0yzRp9AZP/ZSYnf8TcoAUA3znmi+kusmAvqZF+gugeB04AQ=="],
+    "@openai/codex": ["@openai/codex@0.180.0", "", { "optionalDependencies": { "@openai/codex-darwin-arm64": "npm:@openai/codex@0.180.0-darwin-arm64", "@openai/codex-darwin-x64": "npm:@openai/codex@0.180.0-darwin-x64", "@openai/codex-linux-arm64": "npm:@openai/codex@0.180.0-linux-arm64", "@openai/codex-linux-x64": "npm:@openai/codex@0.180.0-linux-x64", "@openai/codex-win32-arm64": "npm:@openai/codex@0.180.0-win32-arm64", "@openai/codex-win32-x64": "npm:@openai/codex@0.180.0-win32-x64" }, "bin": { "codex": "bin/codex.js" } }, "sha512-zzTQhaseqFwVMeOSQmZEsNfdB/WfNwntpu2AQ9LBpolgdCPJswsdPSbjqT4e4jzrUjM/bcNyCtzoVEfk3UUNXA=="],
 
-    "@openai/codex-darwin-arm64": ["@openai/codex@0.178.0-darwin-arm64", "", { "os": "darwin", "cpu": "arm64" }, "sha512-q28a5045JXJ76XC+YkT/YdBg3Ua9VkycXxhK2YEO41FeTWoFA/Vypsd2xpfp6//+k8oQp9c+Enhkb0IesB0yQg=="],
+    "@openai/codex-darwin-arm64": ["@openai/codex@0.180.0-darwin-arm64", "", { "os": "darwin", "cpu": "arm64" }, "sha512-19IG8fNGmwNPqdkP9EusfDJKCP1iexr+WqpgUMSBD5fSstK25p4G+g4w43G1Mlu286PI+nFEDWyA1bjVSTxAJA=="],
 
-    "@openai/codex-darwin-x64": ["@openai/codex@0.178.0-darwin-x64", "", { "os": "darwin", "cpu": "x64" }, "sha512-mJ/DMpC5UqlqcO44b0x50dNb674Ml4UZA44b5CmqqCm+PFcHUdQLkwprXF/moj+6H0MFapPKN4DX6eF3kE65sA=="],
+    "@openai/codex-darwin-x64": ["@openai/codex@0.180.0-darwin-x64", "", { "os": "darwin", "cpu": "x64" }, "sha512-ActayWiZ1sOVQCZkZEMFzRB5eEYi8Baiesav+QLZSkwjH8ZTPMRVVM/9mRkHRXv0LYdsjYrEr8okKSPNiqmHCA=="],
 
-    "@openai/codex-linux-arm64": ["@openai/codex@0.178.0-linux-arm64", "", { "os": "linux", "cpu": "arm64" }, "sha512-gWK0bE5DGVbjihSwp/gC60ihEdEx+Sdyth1mR8xojzFkLIjG24qP+5wKHPCm18/yYvudQKiey0z9KxC+ZsY5kQ=="],
+    "@openai/codex-linux-arm64": ["@openai/codex@0.180.0-linux-arm64", "", { "os": "linux", "cpu": "arm64" }, "sha512-8biBqj5XLrjfB1PKB5/WlZjKUGhQ8koRBVi5CIRwg97ZXlcd039vizJ3gOfr/3z/0sUaI+9Rx8GVEtS+fsQ5sA=="],
 
-    "@openai/codex-linux-x64": ["@openai/codex@0.178.0-linux-x64", "", { "os": "linux", "cpu": "x64" }, "sha512-B/+rnXGqC65TJO29PE38R2W/q+fdUe3l/+EMtStML5l2+0RHWO++8U2nOYMz26CYIeXO4b/m6eQluGbi9Upb+g=="],
+    "@openai/codex-linux-x64": ["@openai/codex@0.180.0-linux-x64", "", { "os": "linux", "cpu": "x64" }, "sha512-J4NDVus5omTCK+onN+a8KFUcXmP2ddc3FB/FPikrGQfIU5eJyMZ/5gu5bvp49+9pbbvx2YwO6VDMqmT+arcyQg=="],
 
-    "@openai/codex-win32-arm64": ["@openai/codex@0.178.0-win32-arm64", "", { "os": "win32", "cpu": "arm64" }, "sha512-Jjm78BUZa0emHO1MzFsmj/8M+rsmyUWcBvBJwILosu0CIqCZ894YyxEAI7Z/8a7Eebd1RgUgLJ8yNPoKOhfxCA=="],
+    "@openai/codex-win32-arm64": ["@openai/codex@0.180.0-win32-arm64", "", { "os": "win32", "cpu": "arm64" }, "sha512-Xgm/yL/aXoyP3AGMPKCGf7n0MK6svAjEr9KZCjodbGnhESTLEpxgw13Qotc4swycbqmRVLOTMvArq/jrVOFbcw=="],
 
-    "@openai/codex-win32-x64": ["@openai/codex@0.178.0-win32-x64", "", { "os": "win32", "cpu": "x64" }, "sha512-/U9I4O4fMDw6NHxvFhgtWnE0LVnQHIOz/dE8ktVFCH/K6dE/3AeDTa2/02KJ9/Itle7zxIyTjYepypJJmLnzAg=="],
+    "@openai/codex-win32-x64": ["@openai/codex@0.180.0-win32-x64", "", { "os": "win32", "cpu": "x64" }, "sha512-d2lvL89PG2IqUOoF66EeGOUP9swhXcXDrjcEUqf0oEwa6jUWbGGpi6pnZWugr4UsqsHNcPgMlA5JnHINRH6g0Q=="],
 
     "@pm2/js-api": ["@pm2/js-api@0.8.1", "", { "dependencies": { "async": "^2.6.3", "debug": "~4.3.1", "eventemitter2": "^6.3.1", "extrareqp2": "^1.0.0", "ws": "^8.21.0" } }, "sha512-n9tDOz1ojyDOs05XthEXrLFVQYbbh2oAN19UakLPyEZDrUyEq05h8wIZU8+dNXBQY/KeFlWMLVA76nnX52ofRg=="],
 
@@ -485,8 +485,6 @@
     "zod": ["zod@4.6.6", "", {}, "sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA=="],
 
     "zod-to-json-schema": ["zod-to-json-schema@3.25.2", "", { "peerDependencies": { "zod": "^3.25.28 || ^4" } }, "sha512-O/PgfnpT1xKSDeQYSCfRI5Gy3hPf91mKVDuYLUHZJMiDFptvP41MSnWofm8dnCm0256ZNfZIM7DSzuSMAFnjHA=="],
-
-    "@agentclientprotocol/codex-acp/@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.15.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-mB6TH8bRutv8sIO6/nfUzPbTGU+8wYgrK/YCl77CZppBw+LJngYIWVqho5W5ZdkUc7gApjw973HrRIAwfu6Cbg=="],
 
     "@pm2/js-api/async": ["async@2.6.4", "", { "dependencies": { "lodash": "^4.17.14" } }, "sha512-mzo5dfJYwAn29PeiJ0zvwTo04zj8HDJj0Mn8TD7sno7q12prdbnasKJHhkm2c1LgrhlJ0teaea8860oxi51mGA=="],
 
