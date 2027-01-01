@@ -88,6 +88,7 @@ describe("createRateLimitMiddleware", () => {
   });
 
   test.each([
+    "/v1/auth/oidc/callback",
     "/v1/auth/mfa/backup-codes",
     "/v1/auth/mfa/disable",
     "/v1/auth/mfa/passkey/start",

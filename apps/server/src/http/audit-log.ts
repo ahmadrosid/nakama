@@ -62,6 +62,7 @@ export function createAuditLogMiddleware(
 
     const status = c.res.status;
     const auth = c.get("auth");
+    const signIn = c.get("auditSignIn");
     const responseIdentity = await resolveResponseIdentity(c.res);
 
     const responseUserId = responseIdentity.email
@@ -70,6 +71,7 @@ export function createAuditLogMiddleware(
       : null;
 
     const actorUserId =
+      signIn?.userId ??
       auth?.user.id ??
       responseIdentity.userId ??
       responseUserId ??
@@ -77,7 +79,7 @@ export function createAuditLogMiddleware(
 
     const orgId = Object.hasOwn(descriptor, "orgId")
       ? (descriptor.orgId ?? null)
-      : (auth?.activeOrgId ?? responseIdentity.orgId ?? null);
+      : (signIn?.orgId ?? auth?.activeOrgId ?? responseIdentity.orgId ?? null);
 
     try {
       const record: CreateAuditEventInput = {

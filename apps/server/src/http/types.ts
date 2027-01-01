@@ -22,6 +22,8 @@ export type AppEnv = {
   Variables: RequestIdVariables & {
     /** Resource id a route resolved itself, for the audit row. */
     auditResourceId?: string;
+    /** Who a sign-in signed in, for a response that is a redirect and has no user in it. */
+    auditSignIn?: { orgId: string | null; userId: string };
     auth: RequestAuthContext;
   };
 };
