@@ -409,20 +409,6 @@ describe("WhatsApp socket reconnect", () => {
     expect(await readFile(getWhatsAppQrCodePath(null), "utf8")).toBe("new-qr");
   });
 
-  test("ends the previous socket and waits before reconnecting on 408", async () => {
-    const handle = await createWhatsAppSocket({ onMessage: async () => {} });
-    await handle.start();
-
-    expect(createSocket).toHaveBeenCalledTimes(1);
-
-    emit(0, TIMEOUT_CLOSE);
-    await flush();
-
-    expect(delays).toEqual([1000]);
-    expect(sockets[0]?.end).toHaveBeenCalled();
-    expect(createSocket).toHaveBeenCalledTimes(2);
-  });
-
   test("ignores a second close on the same socket so reconnect does not storm", async () => {
     const handle = await createWhatsAppSocket({ onMessage: async () => {} });
     await handle.start();
@@ -433,6 +419,7 @@ describe("WhatsApp socket reconnect", () => {
 
     expect(createSocket).toHaveBeenCalledTimes(2);
     expect(delays).toEqual([1000]);
+    expect(sockets[0]?.end).toHaveBeenCalled();
   });
 
   test.each([
