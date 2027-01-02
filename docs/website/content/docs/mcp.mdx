@@ -89,6 +89,24 @@ An MCP tool can request images and verified WhatsApp sender details from the cur
 
 Nakama hides this property from the model and adds it to the MCP call. `nakamaContext.images` contains current-message images as `{ "data": "<base64>", "mediaType": "image/png" }`. `nakamaContext.whatsapp` contains chat and sender IDs, group status, and `fromMe`. Nakama accepts this sender context only from its authenticated WhatsApp worker. This sends that data to the MCP server.
 
+#### Share caller identity
+
+An MCP server sees the same headers and token for every user. To let it record who called a tool, a platform admin can turn on **Share caller identity** when adding or editing the server in **Settings → Agent tools → MCP**. It is off by default.
+
+Tools on that server that declare `nakamaContext` then also get `nakamaContext.caller`. Nakama fills it in; a value from the model is dropped.
+
+| Call from | `caller` fields |
+|-----------|-----------------|
+| Chat, sub-agent, or automation | `userId`, `orgId`, `orgRole`, `sessionId` |
+| Plugin action | `actorId`, `pluginId`, `orgId`, `orgRole` |
+
+Fields without a value are left out. For example, an automation has no chat, so it sends no `sessionId`.
+
+- **Privacy:** this sends personal data to the MCP server. The setting covers every organization that uses the server.
+- **`userId` is the owner of the chat.** When a platform admin writes in another person's chat, the owner is named.
+- **Messaging channels share one account.** Slack, Telegram, WhatsApp, Discord, and Teams chats send `user_local_client`, not the person who wrote the message.
+- **For server authors:** trust `caller` only on connections you authenticate as Nakama. Any other client can send any value.
+
 ## Setup
 
 Platform admins manage servers in **Settings → Agent tools → MCP** and assign them by opening **Agent**, selecting a profile, and choosing **MCP**. Registering a server does not assign it to any profile.

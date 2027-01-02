@@ -171,6 +171,7 @@ describe("createHonoApp", () => {
         "PATCH",
         { config: { args: [7], command: "bun" } },
       ],
+      ["/v1/mcp/servers/server", "PATCH", { shareCaller: "false" }],
       [
         "/v1/mcp/servers/test",
         "POST",

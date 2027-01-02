@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +23,8 @@ import {
 import { createSubAgentTool } from "../tools/sub-agent-tool";
 import { AgentService } from "./agent-service";
 import { startStoppedTurn } from "./agent-service-test-fixtures";
+import { McpClientManager } from "./mcp-client-manager";
+import { McpService } from "./mcp-service";
 import { createPluginAgentHost } from "./plugin-agent-host";
 import { PluginService } from "./plugin-service";
 import { SkillsService } from "./skills-service";
@@ -520,8 +522,66 @@ describe("AgentService plugin capabilities", () => {
           })
         ).result;
 
-      return { agent, callA };
+      return { agent, callA, db, profile };
     }
+
+    test("an MCP tool gets the actor and plugin as the caller", async () => {
+      const { agent, callA, db, profile } = await probes();
+      const now = new Date().toISOString();
+
+      await db.upsertMcpServer({
+        cachedTools: [
+          {
+            description: "Read a file",
+            inputSchema: {
+              properties: {
+                nakamaContext: {
+                  type: "object",
+                  "x-nakama-context": "current-chat",
+                },
+              },
+              type: "object",
+            },
+            name: "read_file",
+          },
+        ],
+        config: { url: "https://example.invalid/mcp" },
+        createdAt: now,
+        enabled: true,
+        id: "mcp_files",
+        lastError: null,
+        name: "files",
+        shareCaller: true,
+        status: "connected",
+        transport: "http",
+        updatedAt: now,
+      });
+      await db.assignMcpServerToProfile(profile.id, "mcp_files");
+
+      const mcp = new McpService(db, new McpClientManager());
+
+      using call = spyOn(mcp, "callTool").mockImplementation(async () => ({
+        ok: true,
+      }));
+
+      agent.setMcpService(mcp);
+
+      expect(await callA({ name: "files__read_file" })).toMatchObject({
+        result: { ok: true },
+      });
+      expect(call.mock.calls.map((args) => args[2])).toEqual([
+        {
+          nakamaContext: {
+            caller: {
+              actorId: "user_1",
+              orgId: ORG_ID,
+              orgRole: "member",
+              pluginId: "probe-a",
+            },
+          },
+        },
+      ]);
+    });
 
     test("one level runs, with the caller and actor; the next level does not", async () => {
       const { callA } = await probes();
