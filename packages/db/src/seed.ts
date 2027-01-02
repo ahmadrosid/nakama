@@ -207,6 +207,7 @@ export async function ensurePreinstalledMcpServers(
       id: server.id,
       lastError: existing?.lastError ?? null,
       name: server.name,
+      shareCaller: existing?.shareCaller,
       status: existing?.status ?? "disconnected",
       transport: server.transport,
       updatedAt: now,

@@ -53,6 +53,7 @@ type McpFormSetters = {
   setCommand: (value: string) => void;
   setArgs: (value: string[]) => void;
   setEnv: (value: McpHeaderRow[]) => void;
+  setShareCaller: (value: boolean) => void;
   setSubmitError: (value: string | null) => void;
   setTestResult: (value: McpTestResult | null) => void;
   setTesting: (value: boolean) => void;
@@ -128,6 +129,7 @@ function applyMcpFormReset({
     setters.setCommand("");
     setters.setArgs([]);
     setters.setEnv([emptyHeaderRow()]);
+    setters.setShareCaller(false);
     setters.setSubmitError(null);
     setters.setTestResult(null);
     setters.setTesting(false);
@@ -141,6 +143,7 @@ function applyMcpFormReset({
 
   setters.setName(detail.name);
   setters.setKind(mcpServerKind(detail.transport, detail.usesOAuth));
+  setters.setShareCaller(detail.shareCaller);
   setters.setSubmitError(null);
   setters.setTestResult(null);
   setters.setTesting(false);
@@ -175,6 +178,7 @@ function buildMcpServerRequest({
   headers,
   name,
   isEdit,
+  shareCaller,
   signIn,
   server,
 }: {
@@ -186,6 +190,7 @@ function buildMcpServerRequest({
   headers: McpHeaderRow[];
   name: string;
   isEdit: boolean;
+  shareCaller: boolean;
   signIn: boolean;
   server?: McpServerSummary | null;
 }): CreateMcpServerRequest {
@@ -200,6 +205,7 @@ function buildMcpServerRequest({
       },
       connect: false,
       name: name.trim(),
+      shareCaller,
       transport: "stdio",
     };
 
@@ -221,6 +227,7 @@ function buildMcpServerRequest({
     config,
     connect: false,
     name: name.trim(),
+    shareCaller,
     transport: "http",
   };
 
@@ -340,7 +347,7 @@ function mcpFormResetKey({
 
   if (server) {
     return detail
-      ? `edit-${server.id}-${detail.name}-${detail.transport}`
+      ? `edit-${server.id}-${detail.name}-${detail.transport}-${detail.shareCaller}`
       : `edit-${server.id}-loading`;
   }
 
@@ -383,6 +390,7 @@ export function useMcpServerDialogState({
   const [command, setCommand] = useState("");
   const [args, setArgs] = useState<string[]>([]);
   const [env, setEnv] = useState<McpHeaderRow[]>([emptyHeaderRow()]);
+  const [shareCaller, setShareCaller] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<McpTestResult | null>(null);
@@ -425,6 +433,7 @@ export function useMcpServerDialogState({
     setImportOpen,
     setKind,
     setName,
+    setShareCaller,
     setSubmitError,
     setTesting,
     setTestResult,
@@ -446,6 +455,7 @@ export function useMcpServerDialogState({
       isEdit,
       name,
       server,
+      shareCaller,
       signIn,
       transport,
       url,
@@ -594,7 +604,9 @@ export function useMcpServerDialogState({
     setImportError,
     setImportOpen,
     setName,
+    setShareCaller,
     setUrl,
+    shareCaller,
     submitError,
     testing,
     testResult,

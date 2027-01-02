@@ -78,7 +78,11 @@ export function buildMcpToolDefinitions(
             const parsedInput = parseMcpToolArguments(input);
 
             const arguments_ = hasCurrentChatContext
-              ? await withCurrentChatContext(parsedInput, context)
+              ? await withCurrentChatContext(
+                  parsedInput,
+                  context,
+                  currentServer.shareCaller === true
+                )
               : parsedInput;
 
             return await mcpService.callTool(
@@ -119,7 +123,8 @@ function withoutNakamaContext(schema: JsonSchema): JsonSchema {
 
 async function withCurrentChatContext(
   input: McpToolArguments,
-  context: ToolContext
+  context: ToolContext,
+  shareCaller: boolean
 ): Promise<McpToolArguments> {
   const args = { ...input };
 
@@ -142,7 +147,7 @@ async function withCurrentChatContext(
 
   validateImageAttachments(images);
 
-  if (images.length || context.whatsappMessage) {
+  if (images.length || context.whatsappMessage || shareCaller) {
     const currentContext: McpToolArguments = {};
 
     if (images.length) {
@@ -153,10 +158,35 @@ async function withCurrentChatContext(
       currentContext.whatsapp = context.whatsappMessage;
     }
 
+    if (shareCaller) {
+      currentContext.caller = callerFrom(context);
+    }
+
     args.nakamaContext = currentContext;
   }
 
   return args;
+}
+
+/** Who started this call, from trusted context only. Empty fields are left out. */
+function callerFrom(context: ToolContext): Record<string, string> {
+  const { callerPlugin, orgId, orgRole, sessionId, userId } = context;
+
+  // A plugin action's person is its actor, never `userId`.
+  const caller = callerPlugin
+    ? {
+        actorId: callerPlugin.actorId,
+        orgId,
+        orgRole,
+        pluginId: callerPlugin.pluginId,
+      }
+    : { orgId, orgRole, sessionId, userId };
+
+  return Object.fromEntries(
+    Object.entries(caller).filter((entry): entry is [string, string] =>
+      Boolean(entry[1])
+    )
+  );
 }
 
 export function sanitizeLlmToolNamePart(name: string): string {

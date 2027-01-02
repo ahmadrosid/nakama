@@ -2,6 +2,7 @@ import type { CachedMcpToolSummary } from "@nakama/core/contract";
 import { Button } from "@nakama/ui/button";
 import { Input } from "@nakama/ui/input";
 import { Spinner } from "@nakama/ui/spinner";
+import { Switch } from "@nakama/ui/switch";
 import { cn } from "@nakama/ui/utils";
 import { CodeIcon } from "hugeicons-react";
 import { McpToolList } from "@/components/soul-tools/McpToolList";
@@ -59,6 +60,7 @@ export function McpServerDialogForm({
   command,
   args,
   env,
+  shareCaller,
   formDisabled,
   loadingForm,
   testResult,
@@ -71,6 +73,7 @@ export function McpServerDialogForm({
   onCommandChange,
   onArgsChange,
   onEnvChange,
+  onShareCallerChange,
 }: {
   idPrefix: string;
   isEdit: boolean;
@@ -83,6 +86,7 @@ export function McpServerDialogForm({
   command: string;
   args: string[];
   env: McpHeaderRow[];
+  shareCaller: boolean;
   formDisabled: boolean;
   loadingForm: boolean;
   testResult: {
@@ -101,6 +105,7 @@ export function McpServerDialogForm({
   onCommandChange: (value: string) => void;
   onArgsChange: (args: string[]) => void;
   onEnvChange: (rows: McpHeaderRow[]) => void;
+  onShareCallerChange: (value: boolean) => void;
 }) {
   if (loadingForm) {
     return (
@@ -242,6 +247,30 @@ export function McpServerDialogForm({
             </McpFormField>
           </>
         )}
+      </div>
+
+      <div className="flex items-center justify-between gap-4">
+        <div className="space-y-1">
+          <label
+            className="font-medium text-sm"
+            htmlFor={`${idPrefix}-share-caller`}
+          >
+            Share caller identity
+          </label>
+          <p
+            className="text-muted-foreground text-xs"
+            id={`${idPrefix}-share-caller-hint`}
+          >
+            Sends user ID, organization, role, and chat ID to this server.
+          </p>
+        </div>
+        <Switch
+          aria-describedby={`${idPrefix}-share-caller-hint`}
+          checked={shareCaller}
+          disabled={formDisabled}
+          id={`${idPrefix}-share-caller`}
+          onCheckedChange={onShareCallerChange}
+        />
       </div>
 
       {testResult ? (

@@ -555,6 +555,7 @@ function migrateMcpTables(db: Database): void {
       status TEXT NOT NULL DEFAULT 'disconnected',
       last_error TEXT,
       cached_tools TEXT DEFAULT '[]' NOT NULL,
+      share_caller INTEGER DEFAULT 0 NOT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -566,6 +567,18 @@ function migrateMcpTables(db: Database): void {
       FOREIGN KEY (server_id) REFERENCES mcp_servers (id) ON DELETE CASCADE
     );
   `);
+
+  const columns = db
+    .prepare<{ name: string }, SQLQueryBindings[]>(
+      "PRAGMA table_info(mcp_servers)"
+    )
+    .all();
+
+  if (!columns.some((column) => column.name === "share_caller")) {
+    db.exec(
+      "ALTER TABLE mcp_servers ADD COLUMN share_caller INTEGER DEFAULT 0 NOT NULL;"
+    );
+  }
 }
 
 function migrateSkillsTables(db: Database): void {

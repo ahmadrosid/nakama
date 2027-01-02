@@ -26,6 +26,7 @@ test.each(["http", "stdio"] as const)(
       id: "server",
       lastError: null,
       name: "Demo",
+      shareCaller: true,
       status: "disconnected",
       toolCount: 0,
       transport,
@@ -82,7 +83,9 @@ test.each(["http", "stdio"] as const)(
           ? { args: ["--verbose"], command: "demo", env: { TOKEN: "" } }
           : { headers: { Authorization: "" }, url: "https://example.com/mcp" }
       );
+      expect(requests[0]?.shareCaller).toBe(true);
       await act(async () => {
+        state.setShareCaller(false);
         state.setArgs([]);
         state.setEnv([{ key: " ", value: "" }]);
         state.setHeaders([{ key: " ", value: "" }]);
@@ -95,6 +98,8 @@ test.each(["http", "stdio"] as const)(
           ? { args: [], command: "demo", env: {} }
           : { headers: {}, url: "https://example.com/mcp" }
       );
+
+      expect(requests[1]?.shareCaller).toBe(false);
 
       if (transport === "http") {
         await act(async () => state.selectKind("signin"));
@@ -127,6 +132,7 @@ test.each(["http", "stdio"] as const)(
           ? { command: "new-command" }
           : { url: "https://example.com/new" }
       );
+      expect(requests.at(-1)?.shareCaller).toBe(false);
 
       if (transport === "http") {
         await act(async () => {
