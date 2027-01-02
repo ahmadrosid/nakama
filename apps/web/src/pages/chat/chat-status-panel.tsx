@@ -26,6 +26,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Link } from "react-router-dom";
 import { useArtifactAttachmentPreviewPanel } from "@/components/chat/use-artifact-attachment-preview-panel";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { CodeArtifactSessionContext } from "@/context/chat-attachment-panel-context-shared";
@@ -52,6 +53,7 @@ import {
 } from "@/lib/chat-history";
 import { groupMessagesIntoTurns } from "@/lib/chat-message-turns";
 import { isMacPlatform, isPrimaryKey } from "@/lib/code-mode";
+import { PAGE_PATHS } from "@/lib/navigation";
 import { canManageAgent } from "@/lib/profiles";
 
 // Only code chats have a pull request, so other chats do not load its code.
@@ -539,6 +541,36 @@ function ChatStatusConnectors({ profileId }: { profileId: string }) {
   );
 }
 
+/** The chat's agent. Opens the agent page for a user who can manage the agent. */
+function ChatStatusAgentRow({
+  profile,
+}: {
+  profile: ProfileSummary | undefined;
+}) {
+  const { activeOrg, user } = useAuth();
+  const icon = profile ? <ProfileAvatar profile={profile} size="xxs" /> : null;
+
+  if (!(profile && canManageAgent(profile, user, activeOrg))) {
+    return (
+      <ChatStatusRow icon={icon}>{profile?.name ?? "Agent"}</ChatStatusRow>
+    );
+  }
+
+  return (
+    <li>
+      <Link
+        className="-mx-1.5 flex min-h-7 items-center gap-2.5 rounded-md px-1.5 text-sm hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        to={`${PAGE_PATHS.profiles}?profile=${encodeURIComponent(profile.id)}`}
+      >
+        <span className="flex size-4 shrink-0 items-center justify-center">
+          {icon}
+        </span>
+        <span className="min-w-0 flex-1 truncate">{profile.name}</span>
+      </Link>
+    </li>
+  );
+}
+
 function ChatStatusBody() {
   const {
     data: {
@@ -579,11 +611,7 @@ function ChatStatusBody() {
       ) : null}
 
       <ChatStatusSection title="Environment">
-        <ChatStatusRow
-          icon={profile ? <ProfileAvatar profile={profile} size="xxs" /> : null}
-        >
-          {profile?.name ?? "Agent"}
-        </ChatStatusRow>
+        <ChatStatusAgentRow profile={profile} />
         <ChatStatusRow icon={<AiBrain01Icon aria-hidden className="size-4" />}>
           {modelLabel}
         </ChatStatusRow>
