@@ -1,5 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import type { CodePullRequestDetail } from "@nakama/core/contract";
+import type {
+  CodePullRequestDetail,
+  ProfileSummary,
+} from "@nakama/core/contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -26,7 +29,7 @@ afterEach(async () => {
   }
 });
 
-async function renderStatus(codeSessionId?: string) {
+async function renderStatus(codeSessionId?: string, profile?: ProfileSummary) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -61,7 +64,7 @@ async function renderStatus(codeSessionId?: string) {
                   contextUsage: null,
                   messages: [],
                   modelLabel: "Model",
-                  profile: undefined,
+                  profile,
                   profileId: "profile-1",
                 }}
               >
@@ -263,4 +266,37 @@ test("a merged pull request shows as merged, not with its old checks", async () 
 
   expect(text).toContain("Merged");
   expect(text).not.toContain("check failed");
+});
+
+/** Opens the panel for user "u" on an agent that `ownerUserId` owns. */
+async function openAgentStatus(ownerUserId: string) {
+  const { button, container } = await renderStatus(
+    undefined,
+    /* SAFETY: the agent row reads only these fields. */
+    {
+      id: "profile-1",
+      isSuper: false,
+      name: "Theo",
+      ownerUserId,
+      sharedWithTeam: true,
+    } as ProfileSummary
+  );
+
+  await act(async () => button.click());
+
+  return container;
+}
+
+test("the agent row opens the agent page", async () => {
+  const container = await openAgentStatus("u");
+  const link = container.querySelector('a[href="/profiles?profile=profile-1"]');
+
+  expect(link?.textContent).toContain("Theo");
+});
+
+test("the agent row is not a link for a member who cannot manage the agent", async () => {
+  const container = await openAgentStatus("someone-else");
+
+  expect(container.textContent).toContain("Theo");
+  expect(container.querySelector('a[href^="/profiles"]')).toBeNull();
 });
