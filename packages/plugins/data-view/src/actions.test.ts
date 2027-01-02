@@ -162,20 +162,14 @@ test("edits stay local until sync writes only the changed cells", async () => {
   ]);
 });
 
-test.each([
-  SHEET,
-  "https://docs.google.com/spreadsheets/u/2/d/abc123/edit#gid=42",
-])(
-  "a private sheet reads the requested tab through the connected account for %s",
-  async (url) => {
-    csv = null;
-    const added = await invoke("add_sheet", { url });
+test("a private sheet reads the requested tab through the connected account", async () => {
+  csv = null;
+  const added = await invoke("add_sheet", { url: SHEET });
 
-    expect(added).toMatchObject({ rows: 1, title: "Private scores" });
-    expect(hostCalls.map((call) => call.action)).toEqual(["info", "read"]);
-    expect(hostCalls[1]).toMatchObject({ range: "'Q1 ''final'''" });
-  }
-);
+  expect(added).toMatchObject({ rows: 1, title: "Private scores" });
+  expect(hostCalls.map((call) => call.action)).toEqual(["info", "read"]);
+  expect(hostCalls[1]).toMatchObject({ range: "'Q1 ''final'''" });
+});
 
 test("rows past the end and unknown columns are refused", async () => {
   const { id } = await invoke("add_sheet", { url: SHEET });

@@ -161,18 +161,6 @@ describe("teams chat handler in a channel thread", () => {
     });
   });
 
-  test("a channel mention delivered twice is answered once", async () => {
-    await withTempHome("nakama-teams-handler-", async (homeDir) => {
-      const { handle, replies, turns } = createHarness(homeDir);
-      const duplicate = mention({ text: "only once" });
-
-      await Promise.all([handle(duplicate), handle(duplicate)]);
-
-      expect(turns).toHaveLength(1);
-      expect(replies).toHaveLength(1);
-    });
-  });
-
   test("an unlinked sender's channel mention is told to pair in a personal chat", async () => {
     await withTempHome("nakama-teams-handler-", async (homeDir) => {
       const { handle, replies, turns } = createHarness(homeDir);

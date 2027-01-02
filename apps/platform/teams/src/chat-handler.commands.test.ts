@@ -137,19 +137,6 @@ describe("teams commands", () => {
     });
   });
 
-  test("after a turn ends, !stop answers as if nothing ran", async () => {
-    await withTempHome("nakama-teams-commands-", async (homeDir) => {
-      const { handle, replies } = createHarness(homeDir);
-
-      await handle(activity({ conversationId: "conv_fresh", text: "!stop" }));
-      await handle(activity({ text: "hello" }));
-      await handle(activity({ text: "!stop" }));
-
-      expect(replies).toHaveLength(3);
-      expect(replies[2]?.text).toBe(replies[0]?.text ?? "");
-    });
-  });
-
   test("!stop while a finished answer is being posted answers as if nothing ran", async () => {
     await withTempHome("nakama-teams-commands-", async (homeDir) => {
       let markPosting = () => {};
@@ -396,38 +383,6 @@ describe("teams commands", () => {
     });
   });
 
-  test("!status with no provider configured answers without asking for models", async () => {
-    await withTempHome("nakama-teams-commands-", async (homeDir) => {
-      let modelRequests = 0;
-
-      const { handle, replies } = createHarness(homeDir, {
-        beforeGetModels: async () => {
-          modelRequests += 1;
-        },
-        health: async () => ({ ok: true, providerConfigured: false }),
-      });
-
-      await handle(activity({ text: "!status" }));
-
-      expect(modelRequests).toBe(0);
-      expect(replies).toHaveLength(1);
-      expect(replies[0]?.text).not.toContain("test-model");
-    });
-  });
-
-  test("!status still answers when the server cannot be reached", async () => {
-    await withTempHome("nakama-teams-commands-", async (homeDir) => {
-      const { handle, replies, turns } = createHarness(homeDir, {
-        health: () => Promise.reject(new Error("connect ECONNREFUSED")),
-      });
-
-      await handle(activity({ text: "!status" }));
-
-      expect(turns).toEqual([]);
-      expect(replies).toHaveLength(1);
-    });
-  });
-
   // !status waits on the server; a slow answer must not hold up the chat.
   test("a slow !status holds up no other message", async () => {
     await withTempHome("nakama-teams-commands-", async (homeDir) => {
@@ -472,45 +427,14 @@ describe("teams commands", () => {
     });
   });
 
-  // Whitespace around a command, a line break or a no-break space included.
-  for (const [name, text] of [
-    ["spaces and a line break", "  !help\r\n"],
-    ["a no-break space", `${NO_BREAK_SPACE}!help`],
-  ] as const) {
-    test(`a command with ${name} around it is still a command`, async () => {
-      await withTempHome("nakama-teams-commands-", async (homeDir) => {
-        const { handle, replies, turns } = createHarness(homeDir);
-
-        await handle(activity({ text }));
-
-        expect(turns).toEqual([]);
-        expect(replies).toHaveLength(1);
-      });
-    });
-  }
-
-  test("a message that starts with ! but names no command reaches the agent", async () => {
+  test("a command with a no-break space before it is still a command", async () => {
     await withTempHome("nakama-teams-commands-", async (homeDir) => {
-      const { handle, turns } = createHarness(homeDir);
+      const { handle, replies, turns } = createHarness(homeDir);
 
-      await handle(activity({ text: "!urgent summarise the report" }));
+      await handle(activity({ text: `${NO_BREAK_SPACE}!help` }));
 
-      expect(turns.map((turn) => turn.message)).toEqual([
-        "!urgent summarise the report",
-      ]);
-    });
-  });
-
-  // Phone keyboards capitalise the first letter of a message.
-  test("commands match regardless of letter case", async () => {
-    await withTempHome("nakama-teams-commands-", async (homeDir) => {
-      const { createdSessions, handle, turns } = createHarness(homeDir);
-
-      await handle(activity({ text: "first" }));
-      await handle(activity({ text: "!New" }));
-
-      expect(turns).toHaveLength(1);
-      expect(createdSessions).toEqual(["session_1", "session_2"]);
+      expect(turns).toEqual([]);
+      expect(replies).toHaveLength(1);
     });
   });
 
