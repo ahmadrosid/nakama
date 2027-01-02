@@ -4029,6 +4029,8 @@ export interface McpServerSummary {
 export interface McpServerDetail extends McpServerSummary {
   cachedTools: CachedMcpToolSummary[];
   config: McpServerConfig;
+  /** Tools that declare `nakamaContext` get the caller's identity. */
+  shareCaller: boolean;
   /** Authenticated by a browser sign-in rather than by headers. */
   usesOAuth: boolean;
 }
@@ -4053,6 +4055,7 @@ export interface CreateMcpServerRequest {
   name: string;
   /** When testing an existing server, merges blank header/env values with stored secrets. */
   serverId?: string;
+  shareCaller?: boolean;
   /** Start the browser sign-in even when the server answers without credentials. */
   signIn?: boolean;
   transport: McpTransport;
@@ -4062,6 +4065,7 @@ export interface UpdateMcpServerRequest {
   config?: McpServerConfig;
   enabled?: boolean;
   name?: string;
+  shareCaller?: boolean;
   transport?: McpTransport;
 }
 

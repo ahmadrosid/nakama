@@ -425,7 +425,21 @@ describe("AgentService audit trail", () => {
     });
 
     const server = {
-      cachedTools: [{ description: "Read a file", name: "read_file" }],
+      cachedTools: [
+        {
+          description: "Read a file",
+          inputSchema: {
+            properties: {
+              nakamaContext: {
+                type: "object",
+                "x-nakama-context": "current-chat",
+              },
+            },
+            type: "object",
+          },
+          name: "read_file",
+        },
+      ],
       config: { url: "https://example.invalid/mcp" },
       createdAt: profile.createdAt,
       enabled: true,
@@ -433,6 +447,7 @@ describe("AgentService audit trail", () => {
       lastError: null,
       name: "files",
       orgId: TEST_ORG_ID,
+      shareCaller: true,
       status: "connected" as const,
       transport: "http" as const,
       updatedAt: profile.updatedAt,
@@ -443,7 +458,7 @@ describe("AgentService audit trail", () => {
 
     const mcp = new McpService(db, new McpClientManager());
 
-    using _call = spyOn(mcp, "callTool").mockImplementation(async () => ({
+    using call = spyOn(mcp, "callTool").mockImplementation(async () => ({
       ok: true,
     }));
 
@@ -507,5 +522,19 @@ describe("AgentService audit trail", () => {
       resourceId: "files__read_file",
       resourceType: "tool",
     });
+
+    // The MCP server can name the same person in its own audit log.
+    expect(call.mock.calls.map((args) => args[2])).toEqual([
+      {
+        nakamaContext: {
+          caller: {
+            orgId: TEST_ORG_ID,
+            orgRole: "member",
+            sessionId,
+            userId: "member",
+          },
+        },
+      },
+    ]);
   });
 });

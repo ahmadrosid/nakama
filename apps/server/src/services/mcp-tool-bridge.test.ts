@@ -563,4 +563,153 @@ describe("mcp tool bridge", () => {
     expect(result).toEqual({ error: expect.any(String) });
     expect(called).toBe(false);
   });
+
+  describe("caller identity", () => {
+    const chat = {
+      orgId: "org_1",
+      orgRole: "member" as const,
+      profileId: "profile_test",
+      sessionId: "session_1",
+      userId: "user_1",
+    };
+
+    const forged = { caller: { userId: "forged" } };
+
+    function inspectTool({
+      declares = true,
+      shareCaller,
+    }: {
+      declares?: boolean;
+      shareCaller?: boolean;
+    }) {
+      const calls: unknown[] = [];
+
+      const server: StoredMcpServerRecord = {
+        ...discoveryServer(),
+        cachedTools: [
+          {
+            description: "Inspect",
+            inputSchema: {
+              properties: declares
+                ? {
+                    nakamaContext: {
+                      type: "object",
+                      "x-nakama-context": "current-chat",
+                    },
+                  }
+                : { query: { type: "string" } },
+              type: "object",
+            },
+            name: "inspect",
+          },
+        ],
+        shareCaller,
+      };
+
+      const stored = [server];
+
+      const tool = buildMcpToolDefinitions(
+        [server],
+        {
+          async callTool(_server, _name, args) {
+            calls.push(args);
+
+            return { ok: true };
+          },
+        },
+        serverLookup(stored),
+        "org_1",
+        "profile_test"
+      )[0]!;
+
+      return { calls, server, stored, tool };
+    }
+
+    test("replaces a model-supplied caller with the trusted one", async () => {
+      const { calls, tool } = inspectTool({ shareCaller: true });
+
+      await tool.run({ nakamaContext: forged, query: "x" }, chat);
+
+      expect(calls).toEqual([
+        {
+          nakamaContext: {
+            caller: {
+              orgId: "org_1",
+              orgRole: "member",
+              sessionId: "session_1",
+              userId: "user_1",
+            },
+          },
+          query: "x",
+        },
+      ]);
+    });
+
+    test("leaves out fields the run does not have", async () => {
+      const { calls, tool } = inspectTool({ shareCaller: true });
+
+      await tool.run({}, { orgId: "org_1", profileId: "profile_test" });
+
+      expect(calls).toEqual([
+        { nakamaContext: { caller: { orgId: "org_1" } } },
+      ]);
+    });
+
+    test("names the actor and plugin for a plugin action", async () => {
+      const { calls, tool } = inspectTool({ shareCaller: true });
+
+      await tool.run(
+        {},
+        {
+          callerPlugin: { actorId: "user_1", pluginId: "notes" },
+          orgId: "org_1",
+          orgRole: "admin",
+          profileId: "profile_test",
+        }
+      );
+
+      expect(calls).toEqual([
+        {
+          nakamaContext: {
+            caller: {
+              actorId: "user_1",
+              orgId: "org_1",
+              orgRole: "admin",
+              pluginId: "notes",
+            },
+          },
+        },
+      ]);
+    });
+
+    test("sends no caller when sharing is off", async () => {
+      const { calls, tool } = inspectTool({});
+
+      await tool.run({ nakamaContext: forged, query: "x" }, chat);
+
+      expect(calls).toEqual([{ query: "x" }]);
+    });
+
+    test("does not change a tool that declares no context", async () => {
+      const { calls, tool } = inspectTool({
+        declares: false,
+        shareCaller: true,
+      });
+
+      await tool.run({ query: "x" }, chat);
+
+      expect(calls).toEqual([{ query: "x" }]);
+    });
+
+    test("follows the saved setting in a chat that is already open", async () => {
+      const { calls, server, stored, tool } = inspectTool({
+        shareCaller: true,
+      });
+
+      stored[0] = { ...server, shareCaller: false };
+      await tool.run({ query: "x" }, chat);
+
+      expect(calls).toEqual([{ query: "x" }]);
+    });
+  });
 });
