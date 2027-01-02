@@ -1,9 +1,12 @@
 /* Adapted from AIcss Thinking State (https://www.aicss.dev/components/thinking-state) — licensed component. */
-.shimmer {
-  --c-muted: var(--muted-foreground);
+.text {
   font-size: 13px;
   font-weight: 500;
   line-height: 18px;
+}
+
+.shimmer {
+  --c-muted: var(--muted-foreground);
   color: transparent;
   -webkit-text-fill-color: transparent;
   background: linear-gradient(
