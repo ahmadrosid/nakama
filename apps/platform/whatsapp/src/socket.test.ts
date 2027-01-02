@@ -772,12 +772,11 @@ describe("WhatsApp Web version", () => {
     beforeEach(() => {
       sockets.length = 0;
       now = Date.now();
-      clock = spyOn(Date, "now").mockImplementation(() => now);
     });
 
     afterEach(() => {
-      jest.useRealTimers();
       clock.mockRestore();
+      jest.useRealTimers();
     });
 
     async function startRefusable(onRefused?: () => void) {
@@ -788,6 +787,8 @@ describe("WhatsApp Web version", () => {
 
       await handle.start();
       jest.useFakeTimers();
+      // Fake timers bring their own clock, so replace Date.now after them.
+      clock = spyOn(Date, "now").mockImplementation(() => now);
 
       return handle;
     }

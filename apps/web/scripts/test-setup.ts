@@ -1,6 +1,10 @@
 import { afterAll } from "bun:test";
 import { Window } from "happy-dom";
 
+// With this, React's development build times renders and reads every prop. That
+// hides a query result with a missed update, which the production build shows.
+Reflect.deleteProperty(console, "timeStamp");
+
 // Base UI chooses its layout hook at import time, before individual tests run.
 const dom = new Window({ url: "http://localhost" });
 
