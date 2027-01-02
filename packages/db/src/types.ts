@@ -489,6 +489,8 @@ export interface StoredMcpServerRecord {
   lastError: string | null;
   name: string;
   orgId?: string | null;
+  /** Send the caller's identity to tools that declare `nakamaContext`. */
+  shareCaller?: boolean;
   status: McpServerStatus;
   transport: McpTransport;
   updatedAt: string;

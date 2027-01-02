@@ -445,6 +445,7 @@ interface McpServerRow {
   id: string;
   last_error: string | null;
   name: string;
+  share_caller: number;
   status: string;
   transport: string;
   updated_at: string;
@@ -2148,9 +2149,9 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
 
   const upsertMcpServerStmt = db.prepare(`
     INSERT INTO mcp_servers (
-      id, name, transport, config, enabled, status, last_error, cached_tools, created_at, updated_at
+      id, name, transport, config, enabled, status, last_error, cached_tools, share_caller, created_at, updated_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
       transport = excluded.transport,
@@ -2159,6 +2160,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       status = excluded.status,
       last_error = excluded.last_error,
       cached_tools = excluded.cached_tools,
+      share_caller = excluded.share_caller,
       updated_at = excluded.updated_at
   `);
 
@@ -7959,6 +7961,7 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
         record.status,
         record.lastError,
         JSON.stringify(record.cachedTools ?? []),
+        record.shareCaller ? 1 : 0,
         record.createdAt,
         record.updatedAt
       );
@@ -8309,6 +8312,7 @@ async function toMcpServerRecord(
     id: row.id,
     lastError: row.last_error,
     name: row.name,
+    shareCaller: row.share_caller !== 0,
     // SAFETY: The adapter writes this row value through its typed contract.
     status: row.status as StoredMcpServerRecord["status"],
     // SAFETY: The adapter writes this row value through its typed contract.

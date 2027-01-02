@@ -210,6 +210,7 @@ for (const kind of [
         id: "server",
         lastError: null,
         name: "Updated server",
+        shareCaller: false,
         status: "connected" as const,
         toolCount: 1,
         transport: "http" as const,

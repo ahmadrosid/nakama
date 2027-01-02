@@ -119,10 +119,12 @@ function McpServerDialogCreateForm({
           state.clearTestResult();
         }}
         onOpenImport={state.openImportDialog}
+        onShareCallerChange={state.setShareCaller}
         onUrlChange={(value) => {
           state.setUrl(value);
           state.clearTestResult();
         }}
+        shareCaller={state.shareCaller}
         showKindPicker={showKindPicker}
         submitError={state.submitError}
         testResult={state.testResult}

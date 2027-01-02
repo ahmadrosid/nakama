@@ -360,6 +360,37 @@ describe("McpService", () => {
     expect(listed.servers[0]?.toolCount).toBe(0);
   });
 
+  test("keeps caller sharing off until set, without a reconnect to change it", async () => {
+    const db = createInMemoryDatabaseAdapter();
+    const manager = new McpClientManager();
+    const service = new McpService(db, manager);
+    using disconnect = spyOn(manager, "disconnect");
+
+    const create = (name: string, shareCaller?: boolean) =>
+      service.createServer({
+        config: { url: "https://example.com/mcp" },
+        connect: false,
+        name,
+        shareCaller,
+        transport: "http",
+      });
+
+    expect((await create("shared", true)).server.shareCaller).toBe(true);
+
+    const { server } = await create("demo");
+    expect(server.shareCaller).toBe(false);
+
+    const on = await service.updateServer(server.id, { shareCaller: true });
+    expect(on.server.shareCaller).toBe(true);
+
+    const renamed = await service.updateServer(server.id, { name: "renamed" });
+    expect(renamed.server.shareCaller).toBe(true);
+
+    const off = await service.updateServer(server.id, { shareCaller: false });
+    expect(off.server.shareCaller).toBe(false);
+    expect(disconnect).not.toHaveBeenCalled();
+  });
+
   test("updates MCP server config while preserving blank header values", async () => {
     const db = createInMemoryDatabaseAdapter();
     const service = new McpService(db, new McpClientManager());

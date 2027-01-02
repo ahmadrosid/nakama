@@ -253,6 +253,7 @@ export class McpService {
       id: createId("mcp"),
       lastError: null,
       name,
+      shareCaller: request.shareCaller ?? false,
       status: "disconnected",
       transport,
       updatedAt: now,
@@ -369,6 +370,7 @@ export class McpService {
         config,
         enabled: request.enabled ?? server.enabled,
         name: nextName,
+        shareCaller: request.shareCaller ?? server.shareCaller,
         transport,
         updatedAt: new Date().toISOString(),
       };
@@ -898,6 +900,7 @@ function toMcpServerDetail(
     ...toMcpServerSummary(server, assignedProfileCount),
     cachedTools: toCachedMcpToolSummaries(server.cachedTools),
     config: redactMcpConfig(server.transport, server.config),
+    shareCaller: server.shareCaller === true,
     usesOAuth: Boolean(readMcpOAuthGrant(server.config)),
   };
 }

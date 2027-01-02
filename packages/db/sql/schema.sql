@@ -329,6 +329,7 @@ CREATE TABLE IF NOT EXISTS mcp_servers (
   status TEXT NOT NULL DEFAULT 'disconnected',
   last_error TEXT,
   cached_tools TEXT DEFAULT '[]' NOT NULL,
+  share_caller INTEGER DEFAULT 0 NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

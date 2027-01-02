@@ -1068,6 +1068,24 @@ describe("install-wide name uniqueness", () => {
     ).run(id, name);
   }
 
+  test("an old mcp_servers table gets caller sharing, off, and keeps its rows", () => {
+    const db = new Database(":memory:");
+
+    try {
+      migrateDatabase(db);
+      db.exec("ALTER TABLE mcp_servers DROP COLUMN share_caller");
+      insertServer(db, "mcp_old", "github");
+
+      migrateDatabase(db);
+
+      expect(
+        db.query("SELECT id, share_caller FROM mcp_servers").all()
+      ).toEqual([{ id: "mcp_old", share_caller: 0 }]);
+    } finally {
+      db.close();
+    }
+  });
+
   test("rejects a second tool or MCP server with the same name", () => {
     const db = new Database(":memory:");
 
