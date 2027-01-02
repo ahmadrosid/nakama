@@ -13,7 +13,7 @@ export function ThinkingState({
   return (
     <span
       aria-live="polite"
-      className={cn(styles.shimmer, className)}
+      className={cn(styles.text, styles.shimmer, className)}
       role="status"
     >
       {label}
