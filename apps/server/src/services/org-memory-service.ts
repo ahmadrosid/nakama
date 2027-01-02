@@ -338,37 +338,6 @@ export class OrgMemoryService {
     });
   }
 
-  async addRecentLogFact(
-    orgId: string,
-    bullet: string,
-    dateUtc: string,
-    change?: OrgMemoryChangeContext
-  ): Promise<void> {
-    const text = this.normalizeBullet(bullet);
-    await this.locked(orgId, async () => {
-      const content = await this.getMemory(orgId);
-      const parsedBefore = parseOrgMemoryContent(content);
-
-      if (this.bulletExistsInMemory(parsedBefore, text)) {
-        return;
-      }
-
-      const next = applyApprovedOrgMemoryBullet(content, text, {
-        dateUtc,
-        pin: false,
-      });
-
-      await this.commitMemory(
-        orgId,
-        next,
-        change ?? {
-          action: "add_fact",
-          label: `Added recent log fact: ${truncateLabel(text)}`,
-        }
-      );
-    });
-  }
-
   /** Pin an existing bullet (move to pinned if dated, or add). */
   async pinFact(
     orgId: string,
@@ -817,27 +786,6 @@ export class OrgMemoryService {
           ),
       query,
     };
-  }
-
-  private bulletExistsInMemory(
-    parsed: ReturnType<typeof parseOrgMemoryContent>,
-    text: string
-  ): boolean {
-    const dedupKey = normalizeOrgMemoryDedupKey(text);
-
-    if (
-      parsed.pinned.some(
-        (bullet) => normalizeOrgMemoryDedupKey(bullet) === dedupKey
-      )
-    ) {
-      return true;
-    }
-
-    return parsed.sections.some((section) =>
-      section.bullets.some(
-        (bullet) => normalizeOrgMemoryDedupKey(bullet) === dedupKey
-      )
-    );
   }
 
   private collectArchiveBullets(content: string): string[] {

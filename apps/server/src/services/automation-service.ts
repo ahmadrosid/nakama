@@ -659,14 +659,6 @@ export class AutomationService {
     );
   }
 
-  async getActiveRun(
-    automationId: string
-  ): Promise<AutomationRunRecord | null> {
-    const run = await this.db.getActiveAutomationRun(automationId);
-
-    return run ? toRunRecord(run) : null;
-  }
-
   async createRun(
     automationId: string,
     webhook?: { input: string }

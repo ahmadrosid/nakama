@@ -1160,9 +1160,6 @@ export interface DatabaseAdapter {
     profileId: string,
     sourcePath: string
   ): Promise<StoredArtifactShareRecord | null>;
-  getActiveAutomationRun(
-    automationId: string
-  ): Promise<StoredAutomationRunRecord | null>;
   getArtifactRecord(
     orgId: string,
     profileId: string,
