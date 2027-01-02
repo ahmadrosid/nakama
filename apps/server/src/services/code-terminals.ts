@@ -1,6 +1,6 @@
 import { userInfo } from "node:os";
 import path from "node:path";
-import type { CodeTerminal } from "@nakama/core";
+import { type CodeTerminal, NakamaApiError } from "@nakama/core";
 import type { ServerWebSocket, Subprocess, WebSocketHandler } from "bun";
 import { z } from "zod";
 import { getToolExecutionEnv } from "../lib/ensure-process-path";
@@ -23,6 +23,13 @@ const MAX_ROWS = 200;
 
 /** Time a stopped job gets to end by itself. */
 const JOB_STOP_GRACE_MS = 2000;
+
+/**
+ * On macOS, Bun before 1.4.4 can block the whole server for ever when a
+ * command prints and ends at once: it waits for the exit, and the exit waits
+ * for Bun to read the output. https://github.com/oven-sh/bun/issues/45300
+ */
+const MIN_MACOS_BUN_VERSION = "1.4.4";
 
 /** How the agent's background command starts, and who hears that it ended. */
 interface TerminalJob {
@@ -215,6 +222,16 @@ export class CodeTerminalService {
       run?: string;
     }
   ): CodeTerminal | null {
+    if (
+      process.platform === "darwin" &&
+      Bun.semver.order(Bun.version, MIN_MACOS_BUN_VERSION) < 0
+    ) {
+      throw new NakamaApiError(
+        `Terminals and background jobs on macOS need Bun ${MIN_MACOS_BUN_VERSION} or later. This server runs Bun ${Bun.version}. Run "bun upgrade" and start the server again.`,
+        501
+      );
+    }
+
     if (this.terminals.size >= MAX_TERMINALS) {
       const allEnded = [...this.terminals.values()].filter(
         (terminal) => terminal.exitCode !== null

@@ -47,7 +47,7 @@ Past reviews found these most often. Check them before you open a PR.
 
 ## Dev
 
-- Bun 1.4+: `bun install`, `bun run`, `bun test`
+- Bun 1.4.4+ (older ones hang the PTY tests on macOS): `bun install`, `bun run`, `bun test`
 - Servers: `bun run dev:server` | `dev:web` | `cli`
 - Live LLM tests: `*.llm.test.ts` with MSW cassettes — see [CONTRIBUTING.md](./CONTRIBUTING.md#llm-cassette-tests-msw)
 - Format / lint / types: `bun fmt` | `bun lint` | `bun check` (TS 7; never add a line to `typecheck-baseline.txt`) | `bun run check:ci` (lint, format, Biome and types; CI also runs tests and Knip) | `bun run fix`; unused exports: `bun run knip` (CI fails on findings)
