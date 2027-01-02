@@ -2,11 +2,12 @@ import { cn } from "@nakama/ui/utils";
 import { BrainIcon } from "hugeicons-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ThinkingState } from "@/components/chat/ThinkingState";
+import { RunningBars } from "@/components/CodeModeSessionRow";
 import { useRafCoalescedValue } from "@/hooks/use-raf-coalesced-value";
 import { workedLabel } from "@/lib/elapsed-time";
 import { splitThinkingLines } from "@/lib/thinking-text";
 import styles from "./ThinkingReasoning.module.css";
+import shimmerStyles from "./ThinkingState.module.css";
 
 const MAX_H = 100;
 
@@ -220,6 +221,13 @@ export function WorkLine({
   moreSteps?: number;
   onToggle: () => void;
 }) {
+  // The bars outlive the work by one animation, so the label can slide over.
+  const [showBars, setShowBars] = useState(active);
+
+  if (active && !showBars) {
+    setShowBars(true);
+  }
+
   return (
     <button
       aria-expanded={expanded}
@@ -228,13 +236,17 @@ export function WorkLine({
       onClick={onToggle}
       type="button"
     >
-      {active ? (
+      {showBars ? (
         <span
-          aria-hidden
-          className="mr-0.5 size-1.5 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
-        />
+          className={cn(styles.bars, !active && styles.barsLeaving)}
+          onAnimationEnd={() => setShowBars(active)}
+        >
+          <RunningBars />
+        </span>
       ) : null}
-      <span className={styles.label}>{label}</span>
+      <span className={cn(styles.label, active && shimmerStyles.shimmer)}>
+        {label}
+      </span>
       {moreSteps > 0 ? (
         <span className={styles.more}>{`+${moreSteps}`}</span>
       ) : null}
@@ -334,7 +346,6 @@ export function ThinkingReasoning({
   toolLabel,
 }: ThinkingReasoningProps) {
   const displayText = useRafCoalescedValue(text, isThinkingStreaming);
-  const trimmed = displayText.trim();
 
   const sentences = useMemo(
     () => splitThinkingLines(displayText),
@@ -352,10 +363,6 @@ export function ThinkingReasoning({
       : workElapsed;
 
   const { done, expanded, toggle } = useThinkingCollapse(isWorkActive, hasBody);
-
-  if (isWorkActive && isThinkingStreaming && !trimmed && toolCount === 0) {
-    return <ThinkingState className={className} />;
-  }
 
   if (!(hasBody || isWorkActive)) {
     return null;
