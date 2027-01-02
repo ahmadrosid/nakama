@@ -972,7 +972,6 @@ describe("AutomationService", () => {
       "completed"
     );
     expect(runs.find((run) => run.id === secondRun.id)?.status).toBe("running");
-    expect((await service.getActiveRun(automation.id))?.id).toBe(secondRun.id);
   });
 
   test("rejects invalid stored delivery status without changing the run", async () => {
@@ -1515,7 +1514,6 @@ describe("AutomationRunner", () => {
     const result = await runner.run(automation.id);
     expect(result.output).toBe("Hello from automation");
     expect(createAttempts).toBe(2);
-    expect(await service.getActiveRun(automation.id)).toBeNull();
     expect((await service.listRuns(automation.id))[0]?.status).toBe(
       "completed"
     );

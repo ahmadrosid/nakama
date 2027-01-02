@@ -179,7 +179,7 @@ describe("McpService", () => {
 
     const profileId = await seedProfile(db);
 
-    await service.assignServerToProfile(profileId, created.server.id);
+    await db.assignMcpServerToProfile(profileId, created.server.id);
 
     const existingTools = buildMcpToolDefinitions(
       await db.listMcpServersForProfile(profileId),
@@ -565,7 +565,7 @@ describe("McpService", () => {
     });
 
     const profileId = await seedProfile(db);
-    await service.assignServerToProfile(profileId, created.server.id);
+    await db.assignMcpServerToProfile(profileId, created.server.id);
 
     await expect(service.deleteServer(created.server.id)).rejects.toMatchObject(
       {
@@ -617,7 +617,7 @@ describe("McpService", () => {
     });
 
     const profileId = await seedProfile(db);
-    await service.assignServerToProfile(profileId, created.server.id);
+    await db.assignMcpServerToProfile(profileId, created.server.id);
 
     const listed = await service.listServers();
 
@@ -683,7 +683,7 @@ describe("McpService", () => {
     expect(startupConnections).toEqual([]);
 
     const profileId = await seedProfile(db);
-    await service.assignServerToProfile(profileId, created.server.id);
+    await db.assignMcpServerToProfile(profileId, created.server.id);
     const orgId = "org_test";
     expect(server).not.toBeNull();
 

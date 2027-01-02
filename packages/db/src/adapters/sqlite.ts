@@ -1017,16 +1017,6 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
     LIMIT ?
   `);
 
-  const getActiveAutomationRunStmt = db.prepare<
-    AutomationRunRow,
-    SQLQueryBindings[]
-  >(`
-    SELECT * FROM automation_runs
-    WHERE automation_id = ? AND status = 'running'
-    ORDER BY started_at DESC
-    LIMIT 1
-  `);
-
   const getAutomationRunStmt = db.prepare<
     AutomationRunRow,
     SQLQueryBindings[]
@@ -6071,12 +6061,6 @@ export function createSqliteDatabaseAdapter(db: Database): DatabaseAdapter {
       );
 
       return row ? toArtifactShareRecord(row) : null;
-    },
-
-    async getActiveAutomationRun(automationId) {
-      const row = getActiveAutomationRunStmt.get(automationId);
-
-      return row ? toAutomationRunRecord(row) : null;
     },
 
     async getArtifactRecord(orgId, profileId, filename) {
