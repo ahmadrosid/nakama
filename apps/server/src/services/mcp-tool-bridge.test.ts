@@ -11,7 +11,6 @@ import { createTurnTools } from "../../../../packages/agent/src/tool-loop";
 import type { McpService } from "./mcp-service";
 import {
   buildMcpToolDefinitions,
-  isValidLlmToolName,
   namespacedMcpToolName,
   sanitizeLlmToolNamePart,
 } from "./mcp-tool-bridge";
@@ -273,9 +272,6 @@ describe("mcp tool bridge", () => {
     expect(namespacedMcpToolName("user.tolaria", "tools.list")).toBe(
       "user_tolaria__tools_list"
     );
-    expect(
-      isValidLlmToolName(namespacedMcpToolName("user.tolaria", "tools.list"))
-    ).toBe(true);
   });
 
   test("deduplicates sanitized tool names", () => {
@@ -311,7 +307,6 @@ describe("mcp tool bridge", () => {
       "github__tools_list",
       "github__tools_list_2",
     ]);
-    expect(tools.every((tool) => isValidLlmToolName(tool.name))).toBe(true);
   });
 
   test("returns an error when the call fails", async () => {

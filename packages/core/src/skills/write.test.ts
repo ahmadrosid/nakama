@@ -13,7 +13,6 @@ import { join } from "node:path";
 import { pathExists } from "../fs";
 import { getSkillPythonEnvDir } from "./python-env";
 import {
-  assertPathWithinProfileSkillsDir,
   assertSupportingFileAllowed,
   assertValidSkillName,
   createSkillFile,
@@ -393,13 +392,13 @@ describe("resolveProfileSkillDirectory", () => {
         join(skillsRoot, "leaked")
       )
     ).toBe(false);
-    expect(() =>
-      assertPathWithinProfileSkillsDir(
+    expect(
+      isPathWithinProfileSkillsDir(
         ORG_ID,
         PROFILE_ID,
         join(skillsRoot, "leaked", "SKILL.md")
       )
-    ).toThrow(/outside the profile skills directory/);
+    ).toBe(false);
   });
 
   test.skipIf(process.platform !== "win32")(

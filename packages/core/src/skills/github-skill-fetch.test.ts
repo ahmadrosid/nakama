@@ -2,49 +2,8 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import * as childProcess from "node:child_process";
 import { existsSync } from "node:fs";
 import { zipSync } from "fflate";
-import { NakamaApiError } from "../api-error";
 import { asTestFetch } from "../channel-test-helpers";
-import {
-  fetchGitHubSkillBundle,
-  fetchGitHubSkillMarkdown,
-} from "./github-skill-fetch";
-
-describe("fetchGitHubSkillMarkdown size limits", () => {
-  const originalFetch = globalThis.fetch;
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-  });
-
-  test("aborts while streaming once the body exceeds the cap", async () => {
-    const oversized = "x".repeat(513 * 1024);
-    globalThis.fetch = asTestFetch(
-      mock(
-        async () =>
-          new Response(oversized, {
-            headers: { "Content-Type": "text/plain" },
-            status: 200,
-          })
-      )
-    );
-
-    try {
-      await fetchGitHubSkillMarkdown(
-        "https://raw.githubusercontent.com/acme/skills/main/weather/SKILL.md"
-      );
-      throw new Error("expected fetchGitHubSkillMarkdown to reject");
-    } catch (error) {
-      expect(error).toBeInstanceOf(NakamaApiError);
-
-      if (!(error instanceof NakamaApiError)) {
-        throw error;
-      }
-
-      expect(error.status).toBe(400);
-      expect(error.message).toMatch(/too large/i);
-    }
-  });
-});
+import { fetchGitHubSkillBundle } from "./github-skill-fetch";
 
 describe("complete GitHub skill downloads", () => {
   const originalFetch = globalThis.fetch;

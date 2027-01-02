@@ -24,14 +24,6 @@ export function createDiscordWorkerHeartbeat(scope: ChannelConfigScope = null) {
   });
 }
 
-const store = createDiscordWorkerHeartbeat();
-
-export const parseDiscordWorkerHeartbeat = store.parse;
-
-export const readDiscordWorkerHeartbeat = store.read;
-
-export const clearDiscordWorkerHeartbeat = store.clear;
-
 export function resolveDiscordWorkerStatus(
   settings: DiscordSettingsPublic,
   running: boolean,
@@ -42,23 +34,6 @@ export function resolveDiscordWorkerStatus(
   const ok = !configured || running;
 
   return { configured, connected, ok, paired, running };
-}
-
-export async function writeDiscordWorkerHeartbeat(
-  pid = process.pid,
-  updatedAt = new Date().toISOString(),
-  connected?: boolean
-): Promise<void> {
-  const heartbeat: DiscordWorkerHeartbeat = {
-    pid,
-    updatedAt,
-  };
-
-  if (connected !== undefined) {
-    heartbeat.connected = connected;
-  }
-
-  await store.write(heartbeat);
 }
 
 export async function getDiscordWorkerStatus(
