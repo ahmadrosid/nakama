@@ -16,7 +16,6 @@ import {
 } from "../tools/paths";
 import { getUserConfigDir } from "../user-config";
 import { BUNDLED_SKILL_NAMES } from "./bundled-names";
-import { isGlobalSkillSourcePath } from "./dedupe";
 import { parseSkillMarkdown } from "./parse";
 import {
   getGlobalSkillsDir,
@@ -184,24 +183,6 @@ export function resolveProfileSkillDirectory(
   }
 
   return directory;
-}
-
-export function assertPathWithinProfileSkillsDir(
-  orgId: string,
-  profileId: string,
-  targetPath: string
-): string {
-  const resolved = resolveWithRealpath(targetPath);
-
-  if (!isPathWithinProfileSkillsDir(orgId, profileId, resolved)) {
-    throw new Error("Path is outside the profile skills directory.");
-  }
-
-  if (isGlobalSkillSourcePath(resolved)) {
-    throw new Error("Global skills cannot be modified by agents.");
-  }
-
-  return resolved;
 }
 
 export function assertSupportingFileAllowed(filePath: string): void {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  parseDiscordWorkerHeartbeat,
+  createDiscordWorkerHeartbeat,
   resolveDiscordWorkerStatus,
 } from "./discord-worker";
 
@@ -74,10 +74,12 @@ describe("resolveDiscordWorkerStatus", () => {
   });
 });
 
-describe("parseDiscordWorkerHeartbeat", () => {
+describe("createDiscordWorkerHeartbeat", () => {
+  const { parse } = createDiscordWorkerHeartbeat();
+
   test("parses valid JSON with connected flag", () => {
     expect(
-      parseDiscordWorkerHeartbeat(
+      parse(
         JSON.stringify({
           connected: true,
           pid: 12,
@@ -92,7 +94,7 @@ describe("parseDiscordWorkerHeartbeat", () => {
   });
 
   test("returns null for invalid payloads", () => {
-    expect(parseDiscordWorkerHeartbeat("not json")).toBeNull();
-    expect(parseDiscordWorkerHeartbeat("{}")).toBeNull();
+    expect(parse("not json")).toBeNull();
+    expect(parse("{}")).toBeNull();
   });
 });

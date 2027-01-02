@@ -5,8 +5,6 @@ import type { McpToolArguments } from "./mcp-client-manager";
 import { parseMcpToolArguments } from "./mcp-client-manager";
 import type { McpService } from "./mcp-service";
 
-const LLM_TOOL_NAME_PATTERN = /^[a-zA-Z0-9_-]+$/;
-
 const CURRENT_CHAT_CONTEXT = "x-nakama-context";
 
 export function buildMcpToolDefinitions(
@@ -175,10 +173,6 @@ export function namespacedMcpToolName(
   toolName: string
 ): string {
   return `${sanitizeLlmToolNamePart(serverName)}__${sanitizeLlmToolNamePart(toolName)}`;
-}
-
-export function isValidLlmToolName(name: string): boolean {
-  return LLM_TOOL_NAME_PATTERN.test(name);
 }
 
 function uniqueLlmToolName(base: string, usedNames: Set<string>): string {
