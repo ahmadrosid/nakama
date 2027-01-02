@@ -176,6 +176,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
       enabled: z.boolean().optional(),
       name: z.string(),
       serverId: z.string().optional(),
+      shareCaller: z.boolean().optional(),
       signIn: z.boolean().optional(),
       transport: transportSchema,
     })
@@ -191,6 +192,7 @@ export function registerMcpRoutes(app: HonoApp, options: ServerOptions): void {
       config: configSchema.optional(),
       enabled: z.boolean().optional(),
       name: z.string().optional(),
+      shareCaller: z.boolean().optional(),
       transport: transportSchema.optional(),
     })
     .passthrough()

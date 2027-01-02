@@ -258,6 +258,7 @@ describe("seed preinstalled MCP servers", () => {
       },
       enabled: false,
       lastError: "previous error",
+      shareCaller: true,
       status: "error",
       updatedAt: now,
     });
@@ -280,6 +281,7 @@ describe("seed preinstalled MCP servers", () => {
       url: "https://mcp.firecrawl.dev/v2/mcp",
     });
     expect(reseededFirecrawl?.enabled).toBe(false);
+    expect(reseededFirecrawl?.shareCaller).toBe(true);
     expect(reseededFirecrawl?.cachedTools).toEqual([
       { description: "search", name: "firecrawl_search" },
     ]);
