@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { AssistantTurnSegmentView } from "./assistant-tool-group";
-import { ThinkingReasoning } from "./ThinkingReasoning";
+import { ThinkingReasoning, WorkLine } from "./ThinkingReasoning";
 
 test("activity stays closed when tools arrive and keeps the user's choice", async () => {
   const container = document.createElement("div");
@@ -97,6 +97,68 @@ for (const withThinking of [false, true]) {
     }
   });
 }
+
+test("a working line shows the running bars, then lets them leave", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  const line = (active: boolean) => (
+    <WorkLine
+      active={active}
+      expanded={false}
+      label="Step"
+      onToggle={() => undefined}
+    />
+  );
+
+  const bars = () => container.querySelector('[data-slot="running-bars"]');
+
+  document.body.append(container);
+
+  try {
+    await act(async () => root.render(line(true)));
+    expect(bars()).not.toBeNull();
+
+    await act(async () => root.render(line(false)));
+    await act(async () => {
+      bars()?.dispatchEvent(
+        new window.Event("animationend", { bubbles: true })
+      );
+    });
+    expect(bars()).toBeNull();
+
+    await act(async () => root.render(line(true)));
+    expect(bars()).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+test("the running bars show before the first thinking text, not on old work", async () => {
+  for (const working of [true, false]) {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+
+    try {
+      await act(async () =>
+        root.render(
+          <ThinkingReasoning
+            isThinkingStreaming={working}
+            isWorkActive={working}
+            text={working ? "" : "Planning the work"}
+          />
+        )
+      );
+      expect(container.querySelector("button")).not.toBeNull();
+      expect(
+        container.querySelector('[data-slot="running-bars"]') !== null
+      ).toBe(working);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  }
+});
 
 test("one finished tool call names its target in the activity header", async () => {
   const container = document.createElement("div");
