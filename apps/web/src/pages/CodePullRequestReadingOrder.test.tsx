@@ -29,10 +29,11 @@ beforeEach(() => {
 const PATHS = ["src/chat.ts", "src/contract.ts", "src/extra.ts"];
 
 async function openFiles(
-  order: () => Promise<CodePullRequestReadingOrderResponse>
+  order: () => Promise<CodePullRequestReadingOrderResponse>,
+  filesReady = Promise.resolve()
 ) {
   const start = cleanups.length;
-  const { container } = await renderPage("/repo", true);
+  const { container, queryClient } = await renderPage("/repo", true);
 
   const read = spyOn(
     client,
@@ -45,9 +46,13 @@ async function openFiles(
       pullRequest: { ...PULL_REQUEST, changedFiles: PATHS.length },
       status: "ready",
     }),
-    spyOn(client, "listCodePullRequestFiles").mockResolvedValue({
-      files: PATHS.map((path) => ({ ...changedFile, path })),
-      status: "ready",
+    spyOn(client, "listCodePullRequestFiles").mockImplementation(async () => {
+      await filesReady;
+
+      return {
+        files: PATHS.map((path) => ({ ...changedFile, path })),
+        status: "ready",
+      };
     }),
     spyOn(client, "listCodePullRequestThreads").mockResolvedValue({
       cursor: null,
@@ -72,6 +77,7 @@ async function openFiles(
       }
     },
     container,
+    queryClient,
     read,
   };
 }
@@ -181,4 +187,24 @@ test("a failed order can be asked for again", async () => {
   await buttonNamed("By folder", container);
   await clickNamed("Try again", container);
   await waitFor(() => container.querySelector("ol [aria-expanded]"));
+});
+
+test("an order that fails before the files load still shows its error", async () => {
+  const files = Promise.withResolvers<void>();
+
+  const { container, queryClient } = await openFiles(
+    () => Promise.reject(new Error("The model took too long.")),
+    files.promise
+  );
+
+  await waitFor(() =>
+    queryClient
+      .getQueryCache()
+      .getAll()
+      .find(({ state }) => state.status === "error")
+  );
+  expect(container.querySelector("[role=alert]")).toBeNull();
+
+  files.resolve();
+  await waitFor(() => container.querySelector("[role=alert]"));
 });

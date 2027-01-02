@@ -53,6 +53,8 @@ export function useReadingOrder(
   const query = useQuery({
     enabled: shown && fits && !byFolder,
     gcTime: 60 * 60_000,
+    // A child reads the error, maybe only after it came. Tracked props miss that.
+    notifyOnChangeProps: "all",
     // No abort signal: the model call is paid for, so keep its reply.
     queryFn: async () => {
       const reply = await client.createCodePullRequestReadingOrder(

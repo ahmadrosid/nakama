@@ -458,7 +458,10 @@ if __name__ == "__main__":
 
     await writeFile(
       path.join(toolsDir, "stubborn.js"),
+      // The interval keeps the process alive: with no work left, Bun ends it.
       `export async function run(input, context) {
+  process.on("SIGTERM", () => process.exit(0));
+  setInterval(() => {}, 1000);
   await new Promise(() => {});
 }
 `,
