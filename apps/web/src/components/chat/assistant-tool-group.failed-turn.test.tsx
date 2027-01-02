@@ -127,6 +127,9 @@ test("an unavailable provider keeps its technical error under Details", async ()
       (button) => button.textContent === "Retry"
     );
 
+    expect(retry).toBeDefined();
+    expect(retry?.querySelector("svg")).toBeNull();
+
     await act(async () => retry?.click());
     expect(onRetry).toHaveBeenCalledTimes(1);
   } finally {
