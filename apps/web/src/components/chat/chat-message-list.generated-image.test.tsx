@@ -210,7 +210,7 @@ async function renderReplyNamingScreenshot(
   };
 }
 
-test("an image file in a reply shows the image in its file card", async () => {
+test("an image file in a reply shows only the image, which opens its preview", async () => {
   const { container } = await renderReplyNamingScreenshot(async () => ({
     contentType: "image/png",
     data: new Uint8Array([137, 80, 78, 71]).buffer,
@@ -222,11 +222,11 @@ test("an image file in a reply shows the image in its file card", async () => {
 
   expect(image.getAttribute("src")).toStartWith("blob:");
   expect(
-    container.querySelector('[aria-label="Download shot.png"]')
-  ).not.toBeNull();
+    container.querySelectorAll('button[aria-label$="shot.png"]').length
+  ).toBe(1);
 });
 
-test("an image card that fails to load turns back into the plain file card", async () => {
+test("an image card that fails to load turns back into the file chip", async () => {
   let failLoad: (error: Error) => void = () => {};
 
   const { container } = await renderReplyNamingScreenshot(

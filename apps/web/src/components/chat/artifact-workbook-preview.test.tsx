@@ -38,12 +38,11 @@ const workbook = {
   ],
 };
 
-test("file card opens its preview and offers a separate download action", async () => {
+test("a file chip is one button that opens its preview", async () => {
   const element = document.createElement("div");
   document.body.append(element);
   const root = createRoot(element);
   let previews = 0;
-  let downloads = 0;
 
   try {
     await act(async () =>
@@ -58,30 +57,18 @@ test("file card opens its preview and offers a separate download action", async 
           }}
           isImage={false}
           isVideo={false}
-          onDownload={() => {
-            downloads++;
-          }}
           onOpen={() => {
             previews++;
           }}
         />
       )
     );
-    expect(element.querySelectorAll("button:not([disabled])").length).toBe(2);
+    expect(element.querySelectorAll("button").length).toBe(1);
     await act(async () =>
       element
         .querySelector<HTMLButtonElement>('[aria-label="Open report.xlsx"]')!
         .click()
     );
-    expect(previews).toBe(1);
-    await act(async () =>
-      element
-        .querySelector<HTMLButtonElement>(
-          '[aria-label="Download report.xlsx"]'
-        )!
-        .click()
-    );
-    expect(downloads).toBe(1);
     expect(previews).toBe(1);
   } finally {
     await act(async () => root.unmount());

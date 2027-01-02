@@ -3,7 +3,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@nakama/ui/tooltip";
 import { cn } from "@nakama/ui/utils";
 import {
   Csv02Icon,
-  Download04Icon,
   File01Icon,
   Globe02Icon,
   Image01Icon,
@@ -11,16 +10,12 @@ import {
   ViewIcon,
   Xls02Icon,
 } from "hugeicons-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useArtifactAttachmentPreviewPanel } from "@/components/chat/use-artifact-attachment-preview-panel";
 import { useAuthenticatedImagePreview } from "@/components/chat/use-artifact-preview-content";
 import { useCodeArtifactSessionId } from "@/context/chat-attachment-panel-context-shared";
 import { isXlsxFile } from "@/lib/artifact-spreadsheet";
-import {
-  buildArtifactContentUrl,
-  type ChatArtifactRef,
-} from "@/lib/chat-artifacts";
-import { client } from "@/lib/client";
+import type { ChatArtifactRef } from "@/lib/chat-artifacts";
 import { formatBytes } from "@/lib/knowledge-base-files";
 
 interface ArtifactAttachmentPreviewProps {
@@ -49,7 +44,7 @@ export function ArtifactAttachmentPreview({
     profileId: ownerProfileId,
   });
 
-  // An image file card shows the image itself; only the chip variant does.
+  // An image file shows the image itself; only the chip variant does.
   const showImage = isImage && variant === "chip";
 
   const image = useAuthenticatedImagePreview(
@@ -101,167 +96,61 @@ export function ArtifactAttachmentPreview({
     <FilePreviewCard
       artifact={artifact}
       className={className}
-      // A failed load falls back to the plain file card.
+      // A failed load falls back to the file chip.
       imageUrl={showImage && !image.error ? (image.url ?? "") : null}
       isImage={isImage}
       isVideo={isVideo}
-      onDownload={() => {
-        const link = document.createElement("a");
-        link.href = `${client.baseUrl}${buildArtifactContentUrl(ownerProfileId, artifact.path, false, codeSessionId)}`;
-        link.download = artifact.filename;
-        document.body.append(link);
-        link.click();
-        link.remove();
-      }}
       onOpen={openPanel}
     />
   );
 }
 
-/** Cells of the small sheet sketch in a spreadsheet file card. */
-const SHEET_CELLS = Array.from({ length: 12 }, (_, cell) => cell);
+const SHEET_ICON_COLOR = "text-emerald-700 dark:text-emerald-300";
 
-/** The label, icon and icon color a file card shows for one file. */
+/** The icon and icon color that stand for one file. */
 function fileCardKind(
   artifact: ChatArtifactRef,
   isImage: boolean,
   isVideo: boolean
 ) {
-  const excel = isXlsxFile(artifact.filename, artifact.mimeType);
   const extension = artifact.filename.split(".").pop()?.toLowerCase() ?? "";
 
-  const fileTypes = new Map<string, string>([
-    ["csv", "CSV"],
-    ["doc", "Word"],
-    ["docx", "Word"],
-    ["htm", "Website"],
-    ["html", "Website"],
-    ["json", "JSON"],
-    ["markdown", "Markdown"],
-    ["md", "Markdown"],
-    ["pdf", "PDF"],
-    ["ppt", "PowerPoint"],
-    ["pptx", "PowerPoint"],
-    ["tsv", "TSV"],
-    ["txt", "Text"],
-    ["zip", "Archive"],
-  ]);
+  if (extension === "csv") {
+    return { Icon: Csv02Icon, iconColor: SHEET_ICON_COLOR, sheet: true };
+  }
 
-  const label = excel
-    ? "Excel"
-    : isImage
-      ? "Image"
-      : isVideo
-        ? "Video"
-        : (fileTypes.get(extension) ??
-          (extension === artifact.filename.toLowerCase()
-            ? "File"
-            : extension.toUpperCase()));
+  if (extension === "tsv" || isXlsxFile(artifact.filename, artifact.mimeType)) {
+    return { Icon: Xls02Icon, iconColor: SHEET_ICON_COLOR, sheet: true };
+  }
 
-  const Icon =
-    new Map([
-      ["Image", Image01Icon],
-      ["Video", Video01Icon],
-      ["Website", Globe02Icon],
-    ]).get(label) ?? File01Icon;
+  if (!(isImage || isVideo) && ["htm", "html"].includes(extension)) {
+    return { Icon: Globe02Icon, iconColor: "text-sky-500", sheet: false };
+  }
 
-  const iconColor =
-    new Map([
-      ["Excel", "text-emerald-600 dark:text-emerald-400"],
-      ["Website", "text-sky-500"],
-    ]).get(label) ?? "text-muted-foreground";
-
-  return { excel, extension, Icon, iconColor, label };
+  return {
+    Icon: isImage ? Image01Icon : isVideo ? Video01Icon : File01Icon,
+    iconColor: "text-muted-foreground",
+    sheet: false,
+  };
 }
 
-/** Colors of the small preview tile, by kind of file. */
-const PREVIEW_TILE = {
-  doc: {
-    line: "bg-border",
-    lineStrong: "bg-muted-foreground/40",
-    page: "border-border",
-    tile: "border-border bg-muted px-2 pt-1",
-  },
-  media: {
-    tile: "items-center justify-center border-border bg-muted text-muted-foreground",
-  },
-  pdf: {
-    line: "bg-orange-200 dark:bg-orange-800",
-    lineStrong: "bg-orange-300 dark:bg-orange-700",
-    page: "border-orange-200 dark:border-orange-800",
-    tile: "border-orange-100 bg-orange-50 px-2 pt-1 dark:border-orange-900 dark:bg-orange-950",
-  },
-  sheet: {
-    tile: "grid grid-cols-4 grid-rows-3 border-emerald-200 bg-background dark:border-emerald-900",
-  },
-  web: {
-    tile: "items-end gap-0.5 border-sky-100 bg-sky-50 p-1 dark:border-sky-900 dark:bg-sky-950",
-  },
-} as const;
-
-type PreviewTileKind = keyof typeof PREVIEW_TILE;
-
-/** A small sketch of the file's content. */
-function FilePreviewTile({
-  Icon,
-  kind,
-}: {
-  Icon: ReturnType<typeof fileCardKind>["Icon"];
-  kind: PreviewTileKind;
-}) {
-  const style = PREVIEW_TILE[kind];
-
-  let sketch: ReactNode = <Icon className="size-4" />;
-
-  if (kind === "web") {
-    sketch = (
-      <>
-        <span className="h-2/5 flex-1 rounded-[1px] bg-sky-300 dark:bg-sky-700" />
-        <span className="h-[70%] flex-1 rounded-[1px] bg-sky-300 dark:bg-sky-700" />
-        <span className="h-[55%] flex-1 rounded-[1px] bg-sky-300 dark:bg-sky-700" />
-        <span className="h-[95%] flex-1 rounded-[1px] bg-sky-600 dark:bg-sky-500" />
-      </>
-    );
-  } else if (kind === "sheet") {
-    sketch = SHEET_CELLS.map((cell) => (
-      <span
-        className={
-          cell < 4
-            ? "bg-emerald-100 dark:bg-emerald-900"
-            : "border-emerald-100 border-t border-r dark:border-emerald-900"
-        }
-        key={cell}
-      />
-    ));
-  } else if (kind === "pdf" || kind === "doc") {
-    const page = PREVIEW_TILE[kind];
-    sketch = (
-      <span
-        className={cn(
-          "flex size-full flex-col gap-0.5 rounded-t-[2px] border border-b-0 bg-background p-[3px]",
-          page.page
-        )}
-      >
-        <span className={cn("h-0.5 w-[70%]", page.lineStrong)} />
-        <span className={cn("h-0.5 w-full", page.line)} />
-        <span className={cn("h-0.5 w-[90%]", page.line)} />
-      </span>
-    );
-  }
+/** A long name is cut before its last letters, so the file type stays visible. */
+function FileName({ filename }: { filename: string }) {
+  const nameEnd = filename.match(/.{0,6}(\.\w{1,8})?$/u)?.[0] ?? "";
+  const nameStart = filename.slice(0, filename.length - nameEnd.length);
 
   return (
     <span
-      aria-hidden
-      className={cn(
-        "flex h-9 w-11 shrink-0 overflow-hidden rounded-md border",
-        style.tile
-      )}
+      className="flex min-w-0 whitespace-pre font-medium text-13 text-foreground"
+      title={filename}
     >
-      {sketch}
+      <span className="overflow-hidden text-ellipsis">{nameStart}</span>
+      <span className="shrink-0">{nameEnd}</span>
     </span>
   );
 }
 
+/** A file the agent sent: a chip that opens it, or the image on its own. */
 export function FilePreviewCard({
   artifact,
   className,
@@ -269,110 +158,29 @@ export function FilePreviewCard({
   isImage,
   isVideo,
   onOpen,
-  onDownload,
 }: {
   artifact: ChatArtifactRef;
   className?: string;
-  /** Shows the image above the file row; "" while it loads. */
+  /** Shows the image in place of the chip; "" while it loads. */
   imageUrl?: string | null;
   isImage: boolean;
   isVideo: boolean;
   onOpen: () => void;
-  onDownload: () => void;
 }) {
-  const { excel, extension, Icon, label } = fileCardKind(
-    artifact,
-    isImage,
-    isVideo
-  );
-
   const { filename } = artifact;
 
-  const kinds: [boolean, PreviewTileKind][] = [
-    [excel || label === "CSV" || label === "TSV", "sheet"],
-    [isImage || isVideo, "media"],
-    [label === "Website", "web"],
-    [label === "PDF", "pdf"],
-  ];
-
-  const kind = kinds.find(([match]) => match)?.[1] ?? "doc";
-
-  const type =
-    extension && extension !== filename.toLowerCase()
-      ? extension.toUpperCase().slice(0, 4)
-      : label.toUpperCase();
-
-  const media = imageUrl != null;
-
-  const row = (
-    <div
-      className={cn(
-        "flex min-w-0 max-w-full items-center gap-2.5 p-1.5",
-        media
-          ? // Width 0 so a long name never widens the card past the image.
-            "w-0 min-w-full border-border border-t pl-3"
-          : "rounded-xl border border-border bg-background dark:bg-secondary",
-        media ? null : cn("w-full", className)
-      )}
-    >
-      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        {media ? null : <FilePreviewTile Icon={Icon} kind={kind} />}
-        <span className="flex min-w-0 flex-1 items-baseline gap-2">
-          <span
-            className="min-w-0 truncate font-medium text-foreground text-sm"
-            title={filename}
-          >
-            {filename}
-          </span>
-          <span className="shrink-0 text-muted-foreground text-xs">
-            {artifact.sizeBytes > 0
-              ? `${type} · ${formatBytes(artifact.sizeBytes)}`
-              : type}
-          </span>
-        </span>
-      </div>
-      <div className="flex shrink-0">
-        <Button
-          aria-label={`Open ${filename}`}
-          className="h-10 rounded-r-none px-3 text-xs sm:h-8"
-          onClick={onOpen}
-          variant="outline"
-        >
-          Open
-        </Button>
-        <Button
-          aria-label={`Download ${filename}`}
-          className="h-10 w-8 rounded-l-none border-l-0 sm:h-8"
-          onClick={onDownload}
-          size="icon"
-          variant="outline"
-        >
-          <Download04Icon aria-hidden className="size-3.5" />
-        </Button>
-      </div>
-    </div>
-  );
-
-  if (!media) {
-    return row;
-  }
-
-  return (
-    <div
-      className={cn(
-        "flex min-w-64 max-w-full flex-col overflow-hidden rounded-xl border border-border bg-background dark:bg-secondary",
-        // As wide as the image, so a narrow or small image gets no side bars.
-        // While it loads, hold a full-width 16:9 slot (an agent-browser
-        // screenshot is 1280x720), so the reply does not jump on load.
-        imageUrl ? "w-fit" : "w-full",
-        className
-      )}
-    >
+  if (imageUrl != null) {
+    return (
       <button
         aria-label={`View ${filename}`}
         className={cn(
-          "flex w-full cursor-pointer items-center justify-center bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
-          imageUrl ? null : "aspect-video max-h-96"
+          // The border keeps a white screenshot visible on a white page.
+          "flex max-w-[min(100%,22.5rem)] cursor-pointer overflow-hidden rounded-2xl border border-border bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+          // As wide as the image, so a narrow or small image gets no side bars.
+          // While it loads, hold a 16:9 slot (an agent-browser screenshot is
+          // 1280x720), so the reply does not jump on load.
+          imageUrl ? "w-fit" : "aspect-video w-full",
+          className
         )}
         onClick={onOpen}
         type="button"
@@ -385,8 +193,29 @@ export function FilePreviewCard({
           />
         ) : null}
       </button>
-      {row}
-    </div>
+    );
+  }
+
+  const { Icon, iconColor } = fileCardKind(artifact, isImage, isVideo);
+
+  return (
+    <button
+      aria-label={`Open ${filename}`}
+      className={cn(
+        "flex h-10 w-fit max-w-full cursor-pointer items-center gap-2 rounded-full bg-muted pr-4 pl-3.5 text-left outline-none transition-colors hover:bg-foreground/10 focus-visible:ring-3 focus-visible:ring-ring/50",
+        className
+      )}
+      onClick={onOpen}
+      type="button"
+    >
+      <Icon aria-hidden className={cn("size-4 shrink-0", iconColor)} />
+      <FileName filename={filename} />
+      {artifact.sizeBytes > 0 ? (
+        <span className="shrink-0 text-13 text-muted-foreground">
+          {formatBytes(artifact.sizeBytes)}
+        </span>
+      ) : null}
+    </button>
   );
 }
 
@@ -408,18 +237,8 @@ export function CompactFileCard({
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
-  const { excel, Icon, iconColor, label } = fileCardKind(
-    artifact,
-    isImage,
-    isVideo
-  );
-
-  const sheet = excel || label === "CSV" || label === "TSV";
-  const FileIcon = label === "CSV" ? Csv02Icon : sheet ? Xls02Icon : Icon;
+  const { Icon, iconColor, sheet } = fileCardKind(artifact, isImage, isVideo);
   const { filename } = artifact;
-  // A long name is cut before its last letters, so the file type stays visible.
-  const nameEnd = filename.match(/.{0,6}(\.\w{1,8})?$/u)?.[0] ?? "";
-  const nameStart = filename.slice(0, filename.length - nameEnd.length);
   const thumbnail = isImage && imageUrl && imageUrl !== failedUrl;
 
   return (
@@ -448,19 +267,14 @@ export function CompactFileCard({
             className={cn(
               "flex size-8 shrink-0 items-center justify-center rounded-lg",
               sheet
-                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                : cn("bg-muted dark:bg-foreground/10", iconColor)
+                ? "bg-emerald-50 dark:bg-emerald-950"
+                : "bg-muted dark:bg-foreground/10",
+              iconColor
             )}
           >
-            <FileIcon aria-hidden className="size-4" />
+            <Icon aria-hidden className="size-4" />
           </span>
-          <span
-            className="flex min-w-0 whitespace-pre font-medium text-13 text-foreground"
-            title={filename}
-          >
-            <span className="overflow-hidden text-ellipsis">{nameStart}</span>
-            <span className="shrink-0">{nameEnd}</span>
-          </span>
+          <FileName filename={filename} />
         </>
       )}
     </button>
