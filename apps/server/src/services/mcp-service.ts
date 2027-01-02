@@ -831,20 +831,6 @@ export class McpService {
     }
   }
 
-  async assignServerToProfile(
-    profileId: string,
-    serverId: string
-  ): Promise<void> {
-    const profile = await this.db.getProfile(profileId);
-
-    if (!profile) {
-      throw new Error("Profile not found.");
-    }
-
-    await this.requireServer(serverId);
-    await this.db.assignMcpServerToProfile(profileId, serverId);
-  }
-
   async getStatusSummary(): Promise<{
     serverCount: number;
     connectedCount: number;

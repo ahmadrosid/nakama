@@ -275,8 +275,10 @@ describe("OrgMemoryService", () => {
 
   test("search tags pinned and recent-log tiers", async () => {
     const service = await setup();
-    await service.addFact("org_a", "pinned fact", { pin: true });
-    await service.addRecentLogFact("org_a", "dated fact", "2026-07-31");
+    await service.setMemory(
+      "org_a",
+      `${ORG_MEMORY_PREAMBLE}\n\n- pinned fact\n\n## 2026-07-31\n\n- dated fact\n`
+    );
     const result = await service.search("org_a", "fact");
     expect(result.matches.some((match) => match.tier === "pinned")).toBe(true);
     expect(
@@ -425,13 +427,14 @@ describe("OrgMemoryService", () => {
           pin: true,
         })
       ),
-      second.addRecentLogFact("org_a", "logged fact", "2026-01-01"),
+      second.pinFact("org_a", "added fact"),
     ]);
 
     const parsed = parseOrgMemoryContent(await service.getMemory("org_a"));
-    expect(parsed.pinned.sort()).toEqual(["approved one", "approved two"]);
-    expect(parsed.sections.flatMap((section) => section.bullets)).toEqual([
-      "logged fact",
+    expect(parsed.pinned.sort()).toEqual([
+      "added fact",
+      "approved one",
+      "approved two",
     ]);
   });
 });

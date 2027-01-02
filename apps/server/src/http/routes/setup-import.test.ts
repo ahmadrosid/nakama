@@ -11,7 +11,7 @@ import {
 import * as dataPortability from "../../services/data-portability";
 import {
   createNakamaDataExport,
-  decodeArchiveRequestBytes,
+  decodeArchiveRequestData,
   MAX_IMPORT_ARCHIVE_BYTES,
   MAX_IMPORT_ENTRIES,
 } from "../../services/data-portability";
@@ -522,10 +522,14 @@ describe("setup import routes", () => {
     await writeFile(configPath, "keep");
     const archive = Buffer.alloc(MAX_IMPORT_ARCHIVE_BYTES + 1);
 
+    const base64Archive = "A".repeat(
+      Math.ceil(MAX_IMPORT_ARCHIVE_BYTES / 3) * 4 + 1
+    );
+
     let genericError = "";
 
     try {
-      decodeArchiveRequestBytes(archive);
+      decodeArchiveRequestData(base64Archive);
     } catch (error) {
       genericError = error instanceof Error ? error.message : "";
     }
@@ -552,7 +556,7 @@ describe("setup import routes", () => {
     const base64 = await app.fetch(
       new Request("http://localhost:4310/v1/auth/setup/import/preview", {
         body: JSON.stringify({
-          data: "A".repeat(Math.ceil(MAX_IMPORT_ARCHIVE_BYTES / 3) * 4 + 1),
+          data: base64Archive,
         }),
         headers: { "Content-Type": "application/json" },
         method: "POST",
