@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   consumeTerminalInput,
-  isIncompleteEscapeSequence,
   isMouseEventReport,
   isTerminalResponse,
   stripCursorPositionReports,
@@ -54,35 +53,26 @@ describe("consumeTerminalInput", () => {
     });
   });
 
-  test("keeps Kitty key events intact across chunk boundaries", () => {
-    const sequence = "\x1b[104:72;2:1u";
-
-    for (let split = 1; split < sequence.length; split++) {
-      const first = consumeTerminalInput(sequence.slice(0, split));
-      expect(first.events).toEqual([]);
-      expect(
-        consumeTerminalInput(first.pending + sequence.slice(split))
-      ).toEqual({
-        events: [sequence],
-        pending: "",
-      });
+  test.each(["\x1b[104:72;2:1u", "\x1b]0;title\x07"])(
+    "keeps the sequence %j intact across chunk boundaries",
+    (sequence) => {
+      for (let split = 1; split < sequence.length; split++) {
+        const first = consumeTerminalInput(sequence.slice(0, split));
+        expect(first.events).toEqual([]);
+        expect(
+          consumeTerminalInput(first.pending + sequence.slice(split))
+        ).toEqual({
+          events: [sequence],
+          pending: "",
+        });
+      }
     }
-  });
+  );
 
   test("recovers from malformed ESC instead of leaking pending", () => {
     const consumed = consumeTerminalInput("\x1bxmore");
 
     expect(consumed.events).toEqual(["\x1b", "x", "m", "o", "r", "e"]);
     expect(consumed.pending).toBe("");
-  });
-});
-
-describe("isIncompleteEscapeSequence", () => {
-  test("treats CSI and OSC prefixes as incomplete", () => {
-    expect(isIncompleteEscapeSequence("\x1b")).toBe(true);
-    expect(isIncompleteEscapeSequence("\x1b[")).toBe(true);
-    expect(isIncompleteEscapeSequence("\x1b[1;2")).toBe(true);
-    expect(isIncompleteEscapeSequence("\x1b]0;title")).toBe(true);
-    expect(isIncompleteEscapeSequence("\x1bx")).toBe(false);
   });
 });

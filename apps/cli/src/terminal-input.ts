@@ -102,7 +102,7 @@ export function isMouseEventReport(chunk: string): boolean {
 }
 
 /** True when more bytes may still complete a valid ESC sequence. */
-export function isIncompleteEscapeSequence(pending: string): boolean {
+function isIncompleteEscapeSequence(pending: string): boolean {
   if (pending === "\x1b" || pending === "\x1b[" || pending === "\x1b(") {
     return true;
   }

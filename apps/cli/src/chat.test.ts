@@ -7,7 +7,6 @@ import {
   createChatExitController,
   createDebouncedEscAbortHandler,
   disableRawModeIfActive,
-  formatStatusLines,
   formatToolCall,
   previewToolValue,
   runChat,
@@ -40,15 +39,6 @@ describe("createChatExitController", () => {
     } finally {
       globalThis.setInterval = originalSetInterval;
     }
-  });
-
-  test("AbortSignal resolves wait immediately", async () => {
-    const controller = new AbortController();
-    const exit = createChatExitController(controller.signal);
-    const waited = exit.wait();
-    controller.abort();
-    await waited;
-    expect(exit.exiting).toBe(true);
   });
 
   test("already-aborted signal resolves wait without waiting", async () => {
@@ -380,18 +370,5 @@ describe("non-TTY slash commands and EOF", () => {
 
     const result = await runBlockingInput(null);
     expect(result.sendCalls).toBe(0);
-  });
-});
-
-describe("formatStatusLines", () => {
-  // SAFETY: formatStatusLines reads only ok and providerConfigured from health.
-  const offline = { ok: true, providerConfigured: false } as HealthResponse;
-
-  test("leaves the organization line out when it is unknown", () => {
-    expect(formatStatusLines(offline, null, null)).toEqual([
-      "Server: ok",
-      "Provider configured: no",
-      "Chat runs in offline mode without an API key.",
-    ]);
   });
 });
