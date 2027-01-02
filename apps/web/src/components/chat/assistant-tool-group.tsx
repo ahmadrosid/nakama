@@ -36,7 +36,6 @@ import {
   Plug01Icon,
   PropertySearchIcon,
   PuzzleIcon,
-  Refresh04Icon,
   Robot01Icon,
   Search01Icon,
   SearchList01Icon,
@@ -302,7 +301,6 @@ function FailedTurnActions({
         type="button"
         variant={canReconnect ? "outline" : "default"}
       >
-        <Refresh04Icon aria-hidden />
         Retry
       </Button>
       {canReconnect ? (
